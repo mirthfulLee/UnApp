@@ -505,20 +505,26 @@ test("Runtime config persists ACP settings with 0600 permissions and blocks unsa
   }
 });
 
-test("Local read-only probe detects installed Mac CLIs (agy & claude) and validates /api/status schema with zero inference", async () => {
+test("Local read-only probe detects installed host CLIs and validates /api/status schema with zero inference", async () => {
   const detected = probeAcpRegistry();
   const byId = new Map(detected.map((p) => [p.id, p]));
   assert.equal(detected.length, 14);
-  assert.equal(byId.get("antigravity-acp")?.installed, true);
-  assert.equal(byId.get("claude-acp")?.installed, true);
+  const installedIds = detected.filter((p) => p.installed).map((p) => p.id);
 
   const statusPayload = await allProviderStatuses(AbortSignal.timeout(8000));
-  assert.equal(statusPayload.acp.available, true);
-  assert.ok(statusPayload.acp.installedCount >= 2);
-  assert.ok(statusPayload.acp.installedAgents.includes("antigravity-acp"));
-  assert.ok(statusPayload.acp.installedAgents.includes("claude-acp"));
-  assert.equal(statusPayload.providers.acp.available, true);
+  assert.equal(statusPayload.acp.installedCount, installedIds.length);
+  assert.deepEqual(statusPayload.acp.installedAgents, installedIds);
+  assert.equal(statusPayload.providers.acp.available, statusPayload.acp.available);
   assert.equal(statusPayload.providers.acp.streamingOps, true);
+  if (installedIds.length === 0) {
+    assert.equal(statusPayload.acp.available, false);
+  }
+  if (byId.get("antigravity-acp")?.installed) {
+    assert.ok(statusPayload.acp.installedAgents.includes("antigravity-acp"));
+  }
+  if (byId.get("claude-acp")?.installed) {
+    assert.ok(statusPayload.acp.installedAgents.includes("claude-acp"));
+  }
 
   // Ensure /api/status response strictly conforms to src/protocol.ts statuses schema
   const parsed = statuses.safeParse(statusPayload);
