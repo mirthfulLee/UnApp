@@ -1,0 +1,667 @@
+import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Plugin } from "vite";
+import { request } from "../src/collaboration.ts";
+import { languages } from "./locale.ts";
+import { command, assignment, maxBytes, streamCommand, type Command } from "../src/protocol.ts";
+import { reflectionInput } from "../src/reflection.ts";
+import { BridgeError } from "./codex.ts";
+import {
+  activeProviderId,
+  allProviderStatuses,
+  listPublicAcpPresets,
+  readAcpConfig,
+  readAntigravityConfig,
+  resolveProvider,
+  type ModelProviderId,
+  type StreamFaultMode,
+} from "./providers/index.ts";
+import {
+  allowed,
+  allowedAuth,
+  allowedRuntimeSettings,
+  allowedWorkspace,
+  beginSse,
+  isAuthUrl,
+  isRuntimeSettingsUrl,
+  isStreamIntentUrl,
+  isWorkspaceUrl,
+  maxWorkspaceBytes,
+  parseViewportHint,
+  readBody,
+  send,
+  validateIntentPayloadGuards,
+  writeSse,
+} from "./http.ts";
+import { getWorkspaceDb } from "./workspaceDb.ts";
+import { closeHosts, handleMcp, resetServiceLinks } from "./host.ts";
+import {
+  RuntimeConfigError,
+  effectiveLocalFilesRoot,
+  readRuntimeConfig,
+  summarizeMcpConnectors,
+  updateRuntimeSettings,
+} from "./runtimeConfig.ts";
+import { resolveWorkspaceRoot } from "./localFiles.ts";
+import { resolve } from "node:path";
+import { callback, google, resetGoogleSessions } from "./google.ts";
+import { mockGoogle } from "./googleMock.ts";
+import {
+  accessAuth,
+  assertAccessPolicy,
+  configuredWorkspaceScope,
+  isAccessAuthRequired,
+  isAllowedRequestHost,
+  isLoopbackRemoteAddress,
+  resolveEffectiveWorkspaceScope,
+} from "./accessAuth.ts";
+import { clearVault, getVaultSummary } from "./sessionVault.ts";
+
+const PROVIDERS = new Set<ModelProviderId>([
+  "codex",
+  "antigravity",
+  "acp",
+  "openai-compatible",
+  "demo-stream",
+]);
+const FAULTS = new Set<StreamFaultMode>([
+  "none",
+  "out_of_order",
+  "duplicate",
+  "abort",
+  "error",
+  "malicious",
+]);
+
+function parseStreamQuery(url: string): {
+  provider?: ModelProviderId;
+  delayMs?: number;
+  fault?: StreamFaultMode;
+} {
+  const idx = url.indexOf("?");
+  if (idx === -1) return {};
+  const params = new URLSearchParams(url.slice(idx + 1));
+  const out: {
+    provider?: ModelProviderId;
+    delayMs?: number;
+    fault?: StreamFaultMode;
+  } = {};
+  const p = params.get("provider");
+  if (p && PROVIDERS.has(p as ModelProviderId)) out.provider = p as ModelProviderId;
+  const d = params.get("delayMs");
+  if (d !== null && /^\d+$/.test(d)) {
+    const n = Number(d);
+    if (n >= 0 && n <= 2000) out.delayMs = n;
+  }
+  const f = params.get("fault");
+  if (f && FAULTS.has(f as StreamFaultMode)) out.fault = f as StreamFaultMode;
+  return out;
+}
+
+const optStr = (v: unknown) => (typeof v === "string" ? v : undefined);
+
+function remoteAllowed(req: IncomingMessage): boolean {
+  if (isAccessAuthRequired()) return true;
+  return isLoopbackRemoteAddress(req.socket.remoteAddress);
+}
+
+function resolveScopeOverride(
+  requested: string | undefined,
+  unifiedScope: string | null,
+): string | undefined {
+  if (!unifiedScope) return requested;
+  if (!requested || requested === "default") return unifiedScope;
+  return requested;
+}
+
+function buildAuthStatusPayload(authenticated: boolean) {
+  const required = isAccessAuthRequired();
+  const effectiveScope = resolveEffectiveWorkspaceScope(process.env, authenticated);
+  const vault = getVaultSummary();
+  return {
+    required,
+    authenticated,
+    mode: required ? ("token" as const) : ("loopback" as const),
+    workspaceScope: authenticated ? effectiveScope : null,
+    unifiedScope: authenticated && Boolean(effectiveScope),
+    vault: authenticated
+      ? vault
+      : {
+          enabled: vault.enabled,
+        },
+  };
+}
+
+async function handleAuthRoute(req: IncomingMessage, res: ServerResponse) {
+  if (!remoteAllowed(req) || !allowedAuth(req)) {
+    return send(res, { error: "input" }, 403);
+  }
+  res.setHeader("X-Unapp-Usage", "none");
+  if (req.url === "/api/auth/status" && req.method === "GET") {
+    const authenticated = accessAuth.isAuthenticated(req);
+    return send(res, buildAuthStatusPayload(authenticated));
+  }
+  if (req.url === "/api/auth/login" && req.method === "POST") {
+    try {
+      const raw = await readBody(req, maxBytes);
+      const body = JSON.parse(raw) as { token?: unknown };
+      const result = accessAuth.login(req, body?.token);
+      if (!result.ok) {
+        if (result.retryAfterSec) {
+          res.setHeader("Retry-After", String(result.retryAfterSec));
+        }
+        return send(
+          res,
+          {
+            ok: false,
+            error: result.error,
+            ...(result.retryAfterSec ? { retryAfterSec: result.retryAfterSec } : {}),
+          },
+          result.status,
+        );
+      }
+      res.setHeader("Set-Cookie", result.cookie);
+      return send(res, { ok: true, ...buildAuthStatusPayload(true) }, 200);
+    } catch {
+      return send(res, { ok: false, error: "invalid_input" }, 400);
+    }
+  }
+  if (req.url === "/api/auth/logout" && req.method === "POST") {
+    try {
+      await readBody(req, maxBytes);
+    } catch {
+      return send(res, { error: "input" }, 400);
+    }
+    const clearCookie = accessAuth.logout(req);
+    res.setHeader("Set-Cookie", clearCookie);
+    return send(res, {
+      ok: true,
+      ...buildAuthStatusPayload(!isAccessAuthRequired()),
+    });
+  }
+  if (req.url === "/api/auth/vault/clear" && req.method === "POST") {
+    if (isAccessAuthRequired() && !accessAuth.isAuthenticated(req)) {
+      return send(res, { error: "unauthorized", authRequired: true }, 401);
+    }
+    try {
+      await readBody(req, maxBytes);
+    } catch {
+      return send(res, { error: "input" }, 400);
+    }
+    clearVault();
+    closeHosts();
+    resetGoogleSessions();
+    return send(res, { ok: true, vault: getVaultSummary() });
+  }
+  return send(res, { error: "input" }, 404);
+}
+
+async function handleWorkspaceRoute(
+  req: IncomingMessage,
+  res: ServerResponse,
+  unifiedScope: string | null,
+) {
+  if (!remoteAllowed(req) || !allowedWorkspace(req)) {
+    return send(res, { error: "input" }, 403);
+  }
+  if (isAccessAuthRequired() && !accessAuth.isAuthenticated(req)) {
+    return send(res, { error: "unauthorized", authRequired: true }, 401);
+  }
+  res.setHeader("X-Unapp-Usage", "none");
+  try {
+    const parsedUrl = new URL(req.url!, "http://127.0.0.1:4217");
+    const db = getWorkspaceDb();
+    const qs = (k: string) => parsedUrl.searchParams.get(k) ?? undefined;
+    if (parsedUrl.pathname === "/api/workspace/status" && req.method === "GET") {
+      return send(res, db.status(resolveScopeOverride(qs("scope"), unifiedScope)));
+    }
+    if (parsedUrl.pathname === "/api/workspace/state" && req.method === "GET") {
+      return send(res, {
+        ok: true,
+        ...db.readState({
+          scopeId: resolveScopeOverride(qs("scope"), unifiedScope),
+          paId: qs("paId"),
+          workspaceKey: qs("workspaceKey"),
+        }),
+      });
+    }
+    const body = JSON.parse(await readBody(req, maxWorkspaceBytes)) as Record<
+      string,
+      unknown
+    >;
+    const writeBase = {
+      scopeId: resolveScopeOverride(optStr(body.scopeId), unifiedScope),
+      paId: optStr(body.paId),
+      workspaceKey: optStr(body.workspaceKey),
+      workspace: body.workspace,
+      uiChoices: body.uiChoices,
+      datasets: body.datasets,
+      harness: body.harness,
+    };
+    if (parsedUrl.pathname === "/api/workspace/state" && req.method === "PUT") {
+      const w = db.writeState({
+        ...writeBase,
+        expectedVersion:
+          typeof body.expectedVersion === "number" ? body.expectedVersion : undefined,
+        activate: body.activate === true,
+      });
+      return w.ok
+        ? send(res, w)
+        : send(
+            res,
+            {
+              error: "conflict",
+              currentVersion: w.currentVersion,
+              updatedAt: w.updatedAt,
+              state: w.state,
+            },
+            409,
+          );
+    }
+    if (parsedUrl.pathname === "/api/workspace/migrate" && req.method === "POST") {
+      const entries =
+        body.entries && typeof body.entries === "object" && !Array.isArray(body.entries)
+          ? (body.entries as Record<string, unknown>)
+          : undefined;
+      return send(
+        res,
+        db.migrateFromBrowser({
+          ...writeBase,
+          entries,
+          activate: body.activate !== false,
+        }),
+      );
+    }
+    if (parsedUrl.pathname === "/api/workspace/mode" && req.method === "POST") {
+      const scopeId = resolveScopeOverride(optStr(body.scopeId), unifiedScope);
+      db.setEnabled(scopeId, body.enabled === true);
+      return send(res, db.status(scopeId));
+    }
+    return send(res, { error: "input" }, 404);
+  } catch (err) {
+    if ((err as { status?: number })?.status === 413)
+      return send(res, { error: "input" }, 413);
+    return send(
+      res,
+      {
+        error: "input",
+        detail: err instanceof Error ? err.message : "invalid workspace request",
+      },
+      400,
+    );
+  }
+}
+
+async function buildRuntimeSettingsResponse(signal: AbortSignal) {
+  const statusInfo = await allProviderStatuses(signal);
+  const cfg = readRuntimeConfig();
+  const env = process.env;
+  const effRoot = effectiveLocalFilesRoot(env);
+  let effectiveLabel = "sample-workspace";
+  let mode: "custom" | "sample" = "sample";
+  try {
+    const resolved = resolveWorkspaceRoot(
+      resolve("bridge/sample-workspace"),
+      effRoot.root,
+    );
+    effectiveLabel = resolved.rootLabel;
+    mode = resolved.mode;
+  } catch {
+    effectiveLabel = "sample-workspace";
+    mode = "sample";
+  }
+  const hasEnvKey = Boolean(env.UNAPP_API_KEY?.trim());
+  const hasCfgKey = Boolean(cfg.openaiCompatible?.apiKey?.trim());
+  const agCfg = readAntigravityConfig(env);
+  const acpCfg = readAcpConfig(env);
+  const acpPresets = listPublicAcpPresets(env);
+  const hasEnvAgToken = Boolean(env.UNAPP_ANTIGRAVITY_TOKEN?.trim());
+  const hasCfgAgToken = Boolean(cfg.antigravity?.authToken?.trim());
+  const effectiveScope = resolveEffectiveWorkspaceScope(process.env, true);
+  return {
+    activeProvider: cfg.activeProvider ?? "codex",
+    effectiveProvider: activeProviderId(env),
+    envOverrides: {
+      provider: Boolean(env.UNAPP_PROVIDER?.trim()),
+      antigravityMode: Boolean(env.UNAPP_ANTIGRAVITY_MODE?.trim()),
+      antigravityModel: Boolean(env.UNAPP_ANTIGRAVITY_MODEL?.trim()),
+      antigravityEffort: Boolean(env.UNAPP_ANTIGRAVITY_EFFORT?.trim()),
+      antigravityUrl: Boolean(env.UNAPP_ANTIGRAVITY_URL?.trim()),
+      antigravityToken: hasEnvAgToken,
+      acpAgent: Boolean(env.UNAPP_ACP_AGENT?.trim()),
+      acpBin: Boolean(env.UNAPP_ACP_BIN?.trim()),
+      acpModel: Boolean(env.UNAPP_ACP_MODEL?.trim()),
+      openaiBase: Boolean(env.UNAPP_API_BASE?.trim()),
+      openaiModel: Boolean(env.UNAPP_MODEL?.trim()),
+      openaiKey: hasEnvKey,
+      localFilesRoot: Boolean(env.UNAPP_LOCAL_FILES_ROOT?.trim()),
+    },
+    antigravity: {
+      mode: agCfg.mode,
+      model: agCfg.model ?? "",
+      effort: agCfg.effort ?? "",
+      endpointUrl: agCfg.endpointUrl ?? "",
+      hasAuthToken: hasEnvAgToken || hasCfgAgToken,
+      tokenSource: hasEnvAgToken ? "env" : hasCfgAgToken ? "config" : "none",
+    },
+    acp: {
+      agentId: acpCfg.agentId,
+      customCommand: acpCfg.customCommand ?? "",
+      customArgs: acpCfg.customArgs ?? [],
+      model: acpCfg.model ?? "",
+      installedCount: statusInfo.acp.installedCount,
+      installedAgents: statusInfo.acp.installedAgents,
+      presets: acpPresets,
+    },
+    openaiCompatible: {
+      apiBase: env.UNAPP_API_BASE?.trim() || cfg.openaiCompatible?.apiBase || "",
+      model: env.UNAPP_MODEL?.trim() || cfg.openaiCompatible?.model || "",
+      hasApiKey: hasEnvKey || hasCfgKey,
+      keySource: hasEnvKey ? "env" : hasCfgKey ? "config" : "none",
+    },
+    localFiles: {
+      configuredRoot: cfg.localFilesRoot ?? null,
+      effectiveLabel,
+      mode,
+      source: effRoot.source,
+    },
+    accessSecurity: {
+      mode: isAccessAuthRequired(env) ? ("token" as const) : ("loopback" as const),
+      required: isAccessAuthRequired(env),
+      authenticated: true,
+      workspaceScope: effectiveScope ?? "default",
+      unifiedScope: Boolean(effectiveScope),
+    },
+    vault: getVaultSummary(env),
+    providers: statusInfo.providers,
+    provider: statusInfo.provider,
+    codex: statusInfo.codex,
+    mcpConnectors: summarizeMcpConnectors(),
+  };
+}
+
+async function handleRuntimeSettingsRoute(
+  req: IncomingMessage,
+  res: ServerResponse,
+) {
+  if (!remoteAllowed(req) || !allowedRuntimeSettings(req)) {
+    return send(res, { error: "input" }, 403);
+  }
+  if (isAccessAuthRequired() && !accessAuth.isAuthenticated(req)) {
+    return send(res, { error: "unauthorized", authRequired: true }, 401);
+  }
+  res.setHeader("X-Unapp-Usage", "none");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  res.once("close", () => controller.abort());
+  try {
+    if (req.method === "GET") {
+      return send(res, await buildRuntimeSettingsResponse(controller.signal));
+    }
+    const raw = await readBody(req, maxBytes);
+    const body = JSON.parse(raw);
+    const { localFilesRootChanged } = updateRuntimeSettings(body);
+    if (localFilesRootChanged) resetServiceLinks("local-files");
+    return send(res, await buildRuntimeSettingsResponse(controller.signal));
+  } catch (err) {
+    if ((err as { status?: number })?.status === 413) {
+      return send(res, { error: "input" }, 413);
+    }
+    if (err instanceof RuntimeConfigError) {
+      return send(res, { error: "input", detail: err.message }, 400);
+    }
+    return send(
+      res,
+      {
+        error: "input",
+        detail: err instanceof SyntaxError ? "Invalid JSON body." : "Invalid runtime settings request.",
+      },
+      400,
+    );
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export const privateBridge: Plugin = {
+  name: "personal-agent-local-codex",
+  configurePreviewServer(server) {
+    assertAccessPolicy(process.env, server.config.preview.host);
+    const team = new Set<AbortController>();
+    let foreground: AbortController | undefined;
+    let background: AbortController | undefined;
+    const distIndexPath = resolve(
+      server.config.root,
+      server.config.build.outDir,
+      "index.html",
+    );
+    server.middlewares.use((req, res, next) =>
+      languages.run(req.headers["x-unapp-language"] === "zh" ? "zh" : "en", async () => {
+        if (!req.url?.startsWith("/api/")) {
+          const authRequired = isAccessAuthRequired();
+          const hasConfiguredScope = Boolean(configuredWorkspaceScope());
+          const pathname = (req.url || "/").split("?")[0];
+          if (
+            (authRequired || hasConfiguredScope) &&
+            req.method === "GET" &&
+            (pathname === "/" || pathname === "/index.html") &&
+            existsSync(distIndexPath)
+          ) {
+            const rawHtml = readFileSync(distIndexPath, "utf8");
+            const metaTag = `<meta name="unapp-auth" content="${authRequired ? "required" : "scope"}" />`;
+            const html = rawHtml.includes("</head>")
+              ? rawHtml.replace("</head>", `  ${metaTag}\n  </head>`)
+              : rawHtml;
+            const previewHeaders = server.config.preview.headers ?? {};
+            for (const [hk, hv] of Object.entries(previewHeaders)) {
+              if (hv !== undefined) res.setHeader(hk, hv as string);
+            }
+            res.writeHead(200, {
+              "Content-Type": "text/html; charset=utf-8",
+              "Cache-Control": "no-store",
+            });
+            res.end(html);
+            return;
+          }
+          return next();
+        }
+        if (isAuthUrl(req.url)) return handleAuthRoute(req, res);
+        const authenticated = accessAuth.isAuthenticated(req);
+        const unifiedScope = resolveEffectiveWorkspaceScope(
+          process.env,
+          authenticated,
+        );
+        if (
+          req.url.startsWith("/api/google/callback?") &&
+          req.method === "GET" &&
+          remoteAllowed(req) &&
+          isAllowedRequestHost(req.headers.host) &&
+          req.url.length <= 8192
+        ) {
+          if (isAccessAuthRequired() && !authenticated) {
+            return send(res, { error: "unauthorized", authRequired: true }, 401);
+          }
+          return callback(req, res, { scopeKey: unifiedScope ?? undefined });
+        }
+        if (isWorkspaceUrl(req.url))
+          return handleWorkspaceRoute(req, res, unifiedScope);
+        if (isRuntimeSettingsUrl(req.url))
+          return handleRuntimeSettingsRoute(req, res);
+        if (!remoteAllowed(req) || !allowed(req)) {
+          return send(res, { error: "input" }, 403);
+        }
+        if (isAccessAuthRequired() && !authenticated) {
+          return send(res, { error: "unauthorized", authRequired: true }, 401);
+        }
+        res.setHeader("X-Unapp-Usage", "none");
+        const streamingIntent = isStreamIntentUrl(req.url);
+        const mcp =
+          req.url === "/api/mcp" ||
+          req.url === "/api/google" ||
+          req.url === "/api/mock-google";
+        const isForegroundJob =
+          req.url === "/api/intent" || streamingIntent || req.url === "/api/delegate";
+        if (isForegroundJob && foreground) {
+          const previous = foreground;
+          const start = Date.now();
+          while (
+            foreground === previous &&
+            Date.now() - start < (previous.signal.aborted ? 2000 : 160)
+          ) {
+            await new Promise((r) => setTimeout(r, 20));
+          }
+          if (res.destroyed || req.destroyed) return;
+        }
+        if (!mcp && foreground) return send(res, { error: "busy" });
+        const coordinating = req.url === "/api/coordinate";
+        if (!mcp && team.size && (!coordinating || team.size >= 2))
+          return send(res, { error: "busy" });
+        const reflecting = req.url === "/api/reflect";
+        if (reflecting && background) return send(res, { error: "busy" });
+
+        const controller = new AbortController();
+        if (coordinating) {
+          team.add(controller);
+          background?.abort();
+        } else if (reflecting) background = controller;
+        else if (!mcp) {
+          foreground = controller;
+          if (isForegroundJob) background?.abort();
+        }
+        const timeout = setTimeout(() => controller.abort(), 60000);
+        res.once("close", () => controller.abort());
+
+        try {
+          const raw = await readBody(req);
+          if (req.url === "/api/mock-google")
+            return send(res, await mockGoogle(JSON.parse(raw), controller.signal));
+          if (req.url === "/api/google")
+            return send(
+              res,
+              await google(req, res, JSON.parse(raw), controller.signal, {
+                scopeKey: unifiedScope ?? undefined,
+              }),
+            );
+          if (mcp)
+            return send(
+              res,
+              await handleMcp(JSON.parse(raw), controller.signal, {
+                scopeKey: unifiedScope ?? undefined,
+              }),
+            );
+          if (req.url === "/api/status") {
+            if (raw !== "{}") return send(res, { error: "input" });
+            const info = await allProviderStatuses(controller.signal);
+            return send(res, controller.signal.aborted ? { error: "timeout" } : info);
+          }
+          if (streamingIntent) {
+            const parsed = streamCommand.safeParse(JSON.parse(raw));
+            if (!parsed.success || !validateIntentPayloadGuards(parsed.data))
+              return send(res, { error: "input" });
+            const query = parseStreamQuery(req.url);
+            const provider = resolveProvider(query.provider ?? parsed.data.provider);
+            const streamMeta = parsed.data.stream;
+            const runId = streamMeta?.runId ?? randomUUID();
+            const surfaceId = streamMeta?.surfaceId ?? randomUUID();
+            const baseRevision = streamMeta?.baseRevision ?? 0;
+            const cmd: Command = { ...parsed.data, provider: "codex" };
+            delete (cmd as Record<string, unknown>).stream;
+            let lastSeq = 0;
+            beginSse(res);
+            try {
+              await provider.inferStream(
+                cmd,
+                {
+                  runId,
+                  surfaceId,
+                  baseRevision,
+                  lang: parsed.data.lang,
+                  viewport: parseViewportHint(parsed.data.viewport),
+                  delayMs: query.delayMs ?? streamMeta?.delayMs,
+                  fault: query.fault ?? streamMeta?.fault,
+                },
+                (ev) => {
+                  if (res.destroyed || res.writableEnded || controller.signal.aborted)
+                    return;
+                  if (ev.seq > lastSeq) lastSeq = ev.seq;
+                  writeSse(res, ev.type, ev, ev.seq);
+                },
+                controller.signal,
+                (h) => {
+                  if (!res.headersSent) res.setHeader("X-Unapp-Usage", h);
+                },
+              );
+            } catch (err) {
+              if (!res.destroyed && !res.writableEnded) {
+                const code = controller.signal.aborted
+                  ? "timeout"
+                  : err instanceof BridgeError
+                    ? err.code
+                    : "failed";
+                writeSse(
+                  res,
+                  "error",
+                  {
+                    type: "error",
+                    runId,
+                    surfaceId,
+                    baseRevision,
+                    seq: lastSeq + 1,
+                    code,
+                  },
+                  lastSeq + 1,
+                );
+              }
+            } finally {
+              if (!res.destroyed && !res.writableEnded) res.end();
+            }
+            return;
+          }
+          const schema = coordinating
+            ? request
+            : reflecting
+              ? reflectionInput
+              : req.url === "/api/delegate"
+                ? assignment
+                : req.url === "/api/intent"
+                  ? command
+                  : null;
+          const data = schema ? schema.safeParse(JSON.parse(raw)) : null;
+          if (
+            (data && !data.success) ||
+            (!data && raw !== "{}") ||
+            (req.url === "/api/intent" &&
+              data?.success &&
+              !validateIntentPayloadGuards(data.data as { attachments?: unknown; surfaceContext?: unknown }))
+          )
+            return send(res, { error: "input" });
+          const answer = await resolveProvider().infer(
+            data!.data,
+            controller.signal,
+            (h) => res.setHeader("X-Unapp-Usage", h),
+          );
+          send(res, controller.signal.aborted ? { error: "timeout" } : answer);
+        } catch (error) {
+          if (!res.headersSent) {
+            const code = controller.signal.aborted
+              ? "timeout"
+              : error instanceof BridgeError
+                ? error.code
+                : error instanceof SyntaxError
+                  ? "input"
+                  : "failed";
+            send(res, { error: code });
+          } else if (!res.destroyed && !res.writableEnded) {
+            res.end();
+          }
+        } finally {
+          clearTimeout(timeout);
+          team.delete(controller);
+          if (reflecting) background = undefined;
+          else if (foreground === controller) foreground = undefined;
+        }
+      }),
+    );
+  },
+};

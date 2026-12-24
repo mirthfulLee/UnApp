@@ -1,0 +1,107 @@
+.choiceSettings {
+  padding: 16px 12px;
+  margin: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.choiceSettings h3 {
+  font-size: 16px;
+}
+.choiceSettings p {
+  margin: 6px 0;
+  color: var(--sub);
+  font-size: 13px;
+}
+.choiceSettings p[role="alert"] {
+  color: #ae3128;
+}
+.choiceToggle {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.choiceToggle input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.choiceSettings button,
+.studio .choiceReset {
+  padding: 6px 8px;
+  color: var(--dark);
+  min-height: 34px;
+  font-size: 13px;
+}
+.studio .choiceReset {
+  order: 1;
+  gap: 5px;
+}
+.studio .choiceReset svg {
+  width: 15px;
+  height: 15px;
+}
+
+.studio > .habitBar,
+.stMainSurface > .habitBar {
+  grid-column: 1 / -1;
+  margin: 0;
+  gap: 8px 12px;
+}
+.studio > .habitBar label,
+.stMainSurface > .habitBar label,
+.studio > .habitBar select,
+.stMainSurface > .habitBar select {
+  min-width: 0;
+}
+/* Let the chart and records share the next free row even when metrics
+   or the limit have been hidden by a Studio edit. */
+@container (min-width:860px) {
+  .studio.cards:has(.st-chart) {
+    grid-auto-flow: row dense;
+  }
+  .studio.cards:has(.habitBar):has(.st-chart) :is(.st-chart, .st-chart + .st-records) {
+    grid-row: auto;
+  }
+}
+.studio:has([data-choice-density="compact"]) {
+  row-gap: 12px;
+}
+.studio:has([data-choice-metrics="compact"]) .stMetrics {
+  padding: 9px 0;
+  row-gap: 8px;
+}
+.studio:has([data-choice-metrics="compact"]) .stMetrics strong {
+  margin-top: 0;
+  font-size: 18px;
+}
+.studio:has([data-choice-chart="compact"]) .stSeries {
+  max-height: 180px;
+  gap: 5px;
+}
+.studio:has([data-choice-records="compact"]) .stCards {
+  gap: 8px;
+}
+.studio:has([data-choice-records="compact"]) .stRow {
+  padding-block: 6px;
+  gap: 5px;
+}
+.studio:has([data-choice-records="compact"]) .stCards .stRow {
+  padding-inline: 10px;
+}
+
+.choiceSettingsHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.choiceViewportBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--edge);
+  background: var(--tint);
+  color: var(--dark);
+  font-size: 12px;
+  font-weight: 500;
+}

@@ -1,0 +1,575 @@
+/* W11: Lazy-loaded daily archetypes (Schedule / Doc / Chart) */
+
+.stDailyToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.stDailyModeToggle,
+.stChartSortGroup,
+.stDocToolbarLeft,
+.stDocToolbarRight {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Schedule */
+.stDayPicker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  margin-bottom: 10px;
+}
+
+.stSchedColumns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.stSchedStream {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.stSchedDay {
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--paper, #fff);
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.stSchedDayHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
+}
+
+.stSchedDayHead h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.stSchedDayHead small {
+  color: var(--sub);
+  font-size: 12px;
+}
+
+.stSchedTimeline {
+  display: grid;
+  gap: 8px;
+}
+
+.stSchedCard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 9px;
+  background: #fff;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.stSchedCard:hover {
+  border-color: var(--accent);
+  background: #f8fcfa;
+}
+
+.stSchedCard.conflict {
+  border-left-color: #b44030;
+  background: #fff8f7;
+}
+
+.stSchedTime {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.stSchedMain {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.stSchedMain h4 {
+  margin: 0;
+  font-size: 14px;
+  word-break: break-word;
+}
+
+.stSchedMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.stSchedAttendees {
+  color: var(--sub);
+  font-size: 12px;
+}
+
+.stSchedNotes {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--sub);
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.stSchedActions {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.stBadgeWarn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+/* Doc */
+.stDailyDoc {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.stDocStatus {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--dark);
+  background: var(--tint);
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+
+.stDocLayout {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.stDoc-three-pane .stDocLayout {
+  grid-template-columns: 200px minmax(0, 1fr) 260px;
+  align-items: start;
+}
+
+.stDoc-drawer-outline .stDocLayout,
+.stDoc-stacked-outline .stDocLayout {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.stDocOutline,
+.stDocAnnotPane {
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--paper, #fff);
+  padding: 10px;
+  min-width: 0;
+}
+
+.stDocOutlineHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+
+.stDocOutlineHead small {
+  margin-left: auto;
+  color: var(--sub);
+}
+
+.stDocOutline ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.stDocOutlineBtn {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--ink);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.stDocOutlineBtn.indent1 {
+  padding-left: 16px;
+}
+
+.stDocOutlineBtn.indent2 {
+  padding-left: 24px;
+}
+
+.stDocOutlineBtn:hover,
+.stDocOutlineBtn.on {
+  background: var(--tint);
+  color: var(--dark);
+  font-weight: 600;
+}
+
+.stDocHasNote {
+  color: var(--accent);
+}
+
+.stDocOutlineDrawer {
+  margin-bottom: 6px;
+}
+
+.stDocReader {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.stDocSection {
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: #fff;
+  padding: 14px 16px;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.stDocSection.active {
+  border-color: var(--accent);
+}
+
+.stDocSectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.stDocSectionHead > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.stDocHeading {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.stDocBodyBlocks {
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.65;
+  min-width: 0;
+}
+
+.stDocPara {
+  margin: 0;
+  word-break: break-word;
+}
+
+.stDocSubHead {
+  margin: 4px 0 0;
+  font-weight: 600;
+}
+
+.stDocH1 {
+  font-size: 16px;
+}
+
+.stDocH2 {
+  font-size: 15px;
+}
+
+.stDocH3 {
+  font-size: 14px;
+}
+
+.stDocCodeBlock {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f4f6f8;
+  border: 1px solid var(--line);
+  overflow-x: auto;
+  max-width: 100%;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.stDocInlineCode {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #eef2f6;
+  font-size: 0.9em;
+}
+
+.stDocMark {
+  background: #fef3c7;
+  color: inherit;
+  padding: 0 3px;
+  border-radius: 3px;
+}
+
+.stDocQuote {
+  margin: 0;
+  padding: 6px 12px;
+  border-left: 3px solid var(--accent);
+  background: #f6faf8;
+  color: var(--sub);
+  border-radius: 0 6px 6px 0;
+}
+
+.stDocList {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+}
+
+.stDocNoteCallout {
+  margin-top: 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f5fbf8;
+  border: 1px dashed var(--accent);
+  font-size: 13px;
+}
+
+.stDocNoteCallout p {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.stDocAnnotTarget {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  color: var(--sub);
+}
+
+.stDocAnnotInput {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  font-family: inherit;
+  margin-bottom: 8px;
+}
+
+.stDocAnnotActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Chart */
+.stDailyChart {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.stChartBody {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.stChart-split-kpi .stChartBody {
+  grid-template-columns: 220px minmax(0, 1fr);
+  align-items: start;
+}
+
+.stChart-compact-grid .stChartBody,
+.stChart-stacked-toggle .stChartBody {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.stChartKpiGrid {
+  display: grid;
+  gap: 8px;
+}
+
+.stChart-split-kpi .stChartKpiGrid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.stChart-compact-grid .stChartKpiGrid,
+.stChart-stacked-toggle .stChartKpiGrid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.stChartKpiCard {
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: #fff;
+  padding: 10px 12px;
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.stChartKpiCard span,
+.stChartKpiCard small {
+  font-size: 12px;
+  color: var(--sub);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stChartKpiCard strong {
+  font-size: 20px;
+  line-height: 1.2;
+}
+
+.stChartSvgWrap {
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: #fff;
+  padding: 10px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.stDailySvg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+}
+
+.stSvgGrid {
+  stroke: #e5e7eb;
+  stroke-width: 1;
+}
+
+.stSvgTick,
+.stSvgLabel {
+  fill: #64748b;
+  font-size: 11px;
+}
+
+.stSvgVal {
+  fill: #0f172a;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.stSvgPoint {
+  cursor: pointer;
+}
+
+.stSvgPoint:hover rect,
+.stSvgPoint:hover circle {
+  opacity: 0.85;
+}
+
+.stSvgArea {
+  fill: rgba(17, 129, 106, 0.14);
+}
+
+.stSvgTrendLine {
+  fill: none;
+  stroke: #11816a;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.stSvgTargetLine,
+.stSvgTargetMark {
+  fill: none;
+  stroke: #d38b2a;
+  stroke-width: 1.8;
+  stroke-dasharray: 4 3;
+}
+
+.stChartTableWrap {
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: #fff;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.stChartTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.stChartTable th,
+.stChartTable td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.stChartTable tbody tr {
+  cursor: pointer;
+}
+
+.stChartTable tbody tr:hover {
+  background: #f8fcfa;
+}
+
+.stChartTableTools {
+  display: inline-flex;
+  gap: 2px;
+}
+
+@media (max-width: 639px) {
+  .stChartTable th:nth-child(2),
+  .stChartTable td:nth-child(2),
+  .stChartTable th:nth-child(5),
+  .stChartTable td:nth-child(5) {
+    display: none;
+  }
+}

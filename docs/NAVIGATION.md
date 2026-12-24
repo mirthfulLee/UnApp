@@ -1,0 +1,42 @@
+# Multi-View Navigation, Controlled Overlays & Dynamic Sub-Surfaces
+
+[Back to README](../README.md) · [Docs Index](README.md) · [简体中文](NAVIGATION.zh-CN.md)
+
+UnApp micro-apps are not limited to a single static canvas. The declarative navigation layer provides **multi-view navigation**, a **zero-remount back stack with `ViewState` preservation**, **controlled overlays (`modal` / `drawer` / `confirm`)**, **cross-app workspace jumps with one-click return**, and **on-demand local dynamic sub-surface streaming**.
+
+## 1. Pure Declarative Protocol (`src/ui/navigation.ts`)
+
+Zero React, DOM, storage, or i18n side effects:
+
+- **Named Sub-Views (`ViewDefinition` / `views`)**: Apps declare named sub-views (`main`, `detail`, `compare`, `editor`, `custom`) with layouts, controlled slot components (`detailCard`, `compareGrid`, `triageBar`, `dynamicSlot`, `actionBar`, etc.), `DataBinding` declarations, and whitelisted `actions`.
+- **Whitelisted `UiAction` union**:
+  - `navigate`: `{ type: "navigate", viewId, label?, params?, dynamicPrompt? }` — pushes onto the in-app `navStack`, snapshots the current `ViewState` (search, filters, month, sort order, selection, and `scrollTop`), and renders breadcrumbs.
+  - `back`: `{ type: "back" }` — pops the `navStack` and restores the previous view's exact `ViewState` and scroll position without remounting the underlying main surface.
+  - `openOverlay`: `{ type: "openOverlay", kind: "modal" | "drawer" | "confirm", title, viewId?, body?, params?, confirmHostAction?, dynamicPrompt? }` — opens a controlled Radix Dialog layer without touching `navStack` or remounting the underlying main view.
+  - `closeOverlay`: `{ type: "closeOverlay" }` — dismisses the active overlay cleanly (ESC, backdrop click, close button, or action).
+  - `openWorkspaceTask`: `{ type: "openWorkspaceTask", targetTaskId?, targetPinName?, params? }` — jumps to another active/pinned workspace app with read-only context params (e.g., `search`, `filter_*`) and displays a top cross-app return banner to jump back to the origin app and state.
+- **Streaming & Incremental Patch Integration**:
+  - `src/ui/stream.ts` supports `defineView`, `defineOverlay`, and `setViewAction` stream ops under strict validation and purity red lines.
+  - `src/studioPatch.ts` supports OpenAI-strict `upsertView`, `upsertOverlay`, and `setViewAction` patch ops with full `undoPatch` rollback support.
+
+## 2. Security Red Lines
+
+All navigation configs, views, overlays, actions, stream ops, and patch ops pass strict validation (`assertSafeNavigationPayload` + `assertPureViewSpec` + Zod `strictObject`):
+
+1. **No Prototype Pollution**: Rejects `__proto__`, `constructor`, `prototype`, and any `Object.prototype` key at every nesting depth.
+2. **No Arbitrary JS or URL Injection**: Rejects callback/script keys (`onClick`, `handler`, `callback`, `eval`, `script`, `code`, `href`, `url`, `src`, `redirect`, `innerHTML`, etc.) as well as `javascript:`, `vbscript:`, `data:`, `blob:`, `file:`, `http://`, `https://`, `//...`, and inline JS strings (`eval(...)`, `window.`, `=> {`).
+3. **No Embedded Business Data or Permission Grants**: Inherits Data-View separation red lines forbidding `rows`, `data`, `items`, `payload`, `records`, `grant`, `allowWrite`, `saveRow`, `deleteRow`, etc.
+4. **Host-Controlled Writes Only**: Confirm overlays **must** declare a whitelisted `confirmHostAction` (`"saveRow" | "removeRow" | "undoPatch" | "triageRow" | "mcpConfirm"`). Declarative actions can never mutate data directly or bypass host confirmation.
+
+## 3. On-Demand Dynamic Sub-Surface Streaming (`src/SubSurfaceStream.tsx`)
+
+- Opening a `detail` / `compare` sub-view or overlay hydrates **instantly** from local `Dataset` bindings (zero latency).
+- When a view or overlay carries a `dynamicPrompt` (e.g., clicking **Expand dynamic comparison analysis** inside `explore`'s compare view or modal), an isolated local stream runs against `/api/intent/stream` (working offline via zero-config `demo-stream`) inside the sub-surface slot only.
+- **Zero remount & clean abort**: The outer main view never remounts. Closing the overlay or navigating back immediately aborts the `AbortController`, cancels the SSE request, ignores late frames, and **never** writes to `personal-agent.templates.2` or `personal-agent.semantic.1`.
+
+## 4. Classic Archetype Flows (`inbox` / `board` / `explore`)
+
+- **`inbox`**: Inline detail panel plus controlled **Detail drawer** (`drawer`), **Full view** (`detail` sub-view with breadcrumbs & Back), and controlled delete confirmation (`confirm`).
+- **`board`**: Clicking a task card opens a right-hand controlled **Task detail** `drawer` with status advancement, controlled edit `modal` (`saveRow`), full view, and delete confirmation (`confirm`) while preserving board filters and scroll position.
+- **`explore`**: Multi-select checkboxes with **Compare view** (`compare` sub-view) and **Compare modal** (`modal`), both offering instant `Dataset` side-by-side comparison and an offline **Expand dynamic comparison analysis** stream slot.
+- **Persistence & Pure Core**: Multi-view and overlay definitions persist across Pin, browser `localStorage`, and SQLite workspace storage, and work in full under `?extensions=none` pure Core mode.

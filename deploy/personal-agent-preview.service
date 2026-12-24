@@ -1,0 +1,14 @@
+[Unit]
+Description=Personal Agent local preview and Codex adapter
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projects/personal-agent
+Environment=PATH=%h/.nvm/versions/node/v24.18.0/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.nvm/versions/node/v24.18.0/bin/node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4217 --strictPort
+Restart=on-failure
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=default.target

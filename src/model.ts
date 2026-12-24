@@ -1,0 +1,259 @@
+import { addDays, format, isValid, parseISO } from "date-fns";
+import { tr } from "./i18n.ts";
+import { blank } from "./personal.ts";
+
+export type Slot = { date: string; start: string; end: string };
+export type Appointment = Slot & { id: string; title: string };
+type Base = { id: string; title: string; input: string; note: string };
+export type Plan = Base & {
+  kind: "plan";
+  date: string;
+  status: "draft" | "confirmed" | "cancelled";
+  request: Slot;
+  choice: Slot;
+};
+export type Todo = { id: string; label: string; done: boolean; important: boolean };
+export type List = Base & {
+  kind: "list";
+  items: Todo[];
+  entry: string;
+  filter: "全部" | "未完成" | "已完成" | "重要";
+  edit?: { id: string; value: string };
+};
+export type PinRefreshInterval = "off" | "1m" | "5m" | "15m";
+export type PinRefreshMeta = {
+  interval: PinRefreshInterval;
+  baselineFingerprint?: string;
+  baselineRowHashes?: Record<string, string>;
+  lastRefreshedAt?: string;
+};
+export type Task = (
+  | import("./collaboration.ts").Decision
+  | Plan
+  | List
+  | import("./services.ts").Flow
+  | import("./studio.ts").Mini
+  | import("./discover.ts").Discover
+) & {
+  position?: number;
+  archived?: number;
+  alias?: string;
+  pin?: { kind: "app" | "task" | "view"; read?: string; refresh?: PinRefreshMeta };
+  turns?: import("./transcript.ts").Turn[];
+  intentKey?: string;
+  intentSignature?: string;
+  datasets?: import("./ui/datasets.ts").DatasetMap;
+  bindings?: import("./ui/datasets.ts").DataBinding[];
+};
+export type Workspace = {
+  personal: import("./scenes.ts").Personal;
+  tasks: Task[];
+  active: string;
+  events: Appointment[];
+  goal: string;
+  question: string;
+};
+
+export const uid = () => crypto.randomUUID();
+export const iso = (d = new Date()) => format(d, "yyyy-MM-dd");
+export const shift = (day: string, n: number) => iso(addDays(parseISO(day), n));
+export const relative = (day: string) =>
+  !day
+    ? tr("请选择日期")
+    : day === iso()
+      ? tr("今天")
+      : day === shift(iso(), 1)
+        ? tr("明天")
+        : format(parseISO(day), tr("M月d日"));
+export const mins = (time: string) =>
+  time ? 60 * Number(time.slice(0, 2)) + Number(time.slice(3)) : NaN;
+export const clock = (n: number) =>
+  n >= 0 && n < 1440
+    ? `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`
+    : "";
+export const range = (s: Slot) => s.start + " – " + s.end;
+export const slot = (date: string, start: string, length = 60): Slot => ({
+  date,
+  start,
+  end: clock(mins(start) + length),
+});
+export const same = (a: Slot, b: Slot) =>
+  a.date === b.date && a.start === b.start && a.end === b.end;
+export const duration = (s: Slot) => mins(s.end) - mins(s.start);
+export const active = (s: Workspace) => s.tasks.find((t) => t.id === s.active)!;
+export const original = (s: Workspace, p: Plan) => s.events.find((e) => e.id === p.id);
+export const valid = (s: Slot) =>
+  /^\d{4}-\d\d-\d\d$/.test(s.date) &&
+  isValid(parseISO(s.date)) &&
+  /^([01]\d|2[0-3]):[0-5]\d$/.test(s.start) &&
+  /^([01]\d|2[0-3]):[0-5]\d$/.test(s.end) &&
+  duration(s) > 0 &&
+  mins(s.end) < 1440 &&
+  mins(s.start) >= 0;
+
+export const overlap = (s: Workspace, id: string, d: Slot) =>
+  s.events.find(
+    (e) => e.id !== id && e.date === d.date && e.start < d.end && e.end > d.start,
+  );
+
+export function issue(s: Workspace, p: Plan) {
+  if (!valid(p.choice)) return tr("请选择有效日期，结束时间须晚于开始时间。");
+  const clash = overlap(s, p.id, p.choice);
+  if (clash) return tr("与「") + clash.title + tr("」") + " " + range(clash);
+  const prev = original(s, p);
+  if (prev && same(p.choice, prev)) return tr("新时间与原日程相同，请重新选择。");
+  return "";
+}
+
+export function options(s: Workspace, p: Plan) {
+  const req = p.request;
+  const result: Slot[] = [];
+  if (!valid(req)) return result;
+  const previous = original(s, p);
+  const length = duration(req);
+  const consider = (c: Slot) => {
+    if (
+      !valid(c) ||
+      overlap(s, p.id, c) ||
+      (previous && same(previous, c)) ||
+      result.some((r) => r.date === c.date && r.start < c.end && c.start < r.end)
+    )
+      return;
+    result.push(c);
+  };
+  consider(req);
+  const start = mins(req.start);
+  for (
+    let i = Math.ceil(start / 30) * 30;
+    i + length <= 1080 && result.length < 2;
+    i += 30
+  )
+    consider(slot(req.date, clock(i), length));
+  for (let i = Math.floor(start / 30) * 30; i >= 540 && result.length < 2; i -= 30)
+    consider(slot(req.date, clock(i), length));
+  for (let i = 540; i + length <= 1080 && result.length < 2; i += 30)
+    consider(slot(shift(req.date, 1), clock(i), length));
+  return result;
+}
+
+export function propose(s: Workspace, p: Plan, d: Slot) {
+  p.request = d;
+  p.status = "draft";
+  p.choice = options(s, p)[0] ?? d;
+  p.date = p.choice.date || p.date;
+  p.note = "";
+}
+
+export function finish(s: Workspace, p: Plan, confirm: boolean) {
+  if (p.status !== "draft") return;
+  if (confirm) {
+    const problem = issue(s, p);
+    if (problem) {
+      p.note = problem;
+      return;
+    }
+    s.events = s.events.filter((e) => e.id !== p.id);
+    s.events.push({ ...p.choice, id: p.id, title: p.title });
+  }
+  p.status = confirm ? "confirmed" : "cancelled";
+  p.date = original(s, p)?.date || p.date;
+  p.note = "";
+}
+
+export function openTask(s: Workspace, id: string) {
+  const task = s.tasks.find((t) => t.id === id);
+  if (!task) return;
+  let pos = Math.max(0, ...s.tasks.map((t) => t.position ?? 0));
+  for (const t of s.tasks) t.position ??= ++pos;
+  delete task.archived;
+  s.active = id;
+  s.tasks = [task, ...s.tasks.filter((t) => t.id !== id)];
+  s.question = "";
+}
+
+export function startPlan(s: Workspace, event: Appointment, request?: Slot) {
+  let p = s.tasks.find((t) => t.id === event.id) as Plan | undefined;
+  if (!p) {
+    const { date, start, end, id, title } = event;
+    const initial = { date, start, end };
+    p = {
+      kind: "plan",
+      id,
+      title,
+      date,
+      input: "",
+      note: "",
+      status: "draft",
+      request: initial,
+      choice: initial,
+    };
+    s.tasks.push(p);
+    request ??= slot(date, end, duration(event));
+  }
+  if (request) propose(s, p, request);
+  openTask(s, p.id);
+  return p;
+}
+
+export function createList(s: Workspace, title: string, labels: string[] = []) {
+  const list: List = {
+    kind: "list",
+    id: uid(),
+    title,
+    items: [],
+    filter: "全部",
+    entry: "",
+    note: "",
+    input: "",
+  };
+  s.tasks.push(list);
+  labels.forEach((label) => addItem(list, label));
+  openTask(s, list.id);
+  return list;
+}
+
+export function addItem(list: List, label: string) {
+  if (!label.trim()) return;
+  list.items.push({ id: uid(), label: label.trim(), important: false, done: false });
+  list.filter = "全部";
+  list.note = "";
+}
+
+export const blankWorkspace = (): Workspace => ({
+  personal: { version: 1, demo: blank(), personal: blank(), scenes: [] },
+  active: "",
+  tasks: [],
+  goal: "",
+  question: "",
+  events: [],
+});
+
+export function seed(): Workspace {
+  const day = iso();
+  const event = (title: string, start: string, length = 60, date = day) => ({
+    ...slot(date, start, length),
+    title,
+    id: uid(),
+  });
+  const meeting = event(tr("项目评审会"), "14:00");
+  const s = blankWorkspace();
+  s.events = [
+    event(tr("设计同步"), "11:00"),
+    meeting,
+    event(tr("客户沟通"), "15:00"),
+    event(tr("健身训练"), "18:00"),
+    event(tr("团队周会"), "10:00", 60, shift(day, 1)),
+  ];
+  createList(s, tr("出差准备"), [tr("确认高铁车次"), tr("预订酒店"), tr("整理演示材料")]);
+  const list = createList(s, tr("今日待办"), [
+    tr("整理评审材料"),
+    tr("回复客户邮件"),
+    tr("更新项目进度"),
+    tr("预约牙医"),
+    tr("发出周会邀请"),
+  ]);
+  list.items[0].important = true;
+  list.items[4].done = true;
+  startPlan(s, meeting, slot(day, "15:00"));
+  return s;
+}

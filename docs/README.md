@@ -1,0 +1,60 @@
+# UnApp Documentation Index
+
+[Back to README](../README.md) · [简体中文](README.zh-CN.md)
+
+Welcome to the **UnApp** documentation hub. Active guides are maintained in English (`*.md`) and Simplified Chinese (`*.zh-CN.md`) and stay aligned with the current codebase.
+
+---
+
+## Getting Started & Daily Operations
+
+| Guide | Summary | 中文 |
+| --- | --- | --- |
+| [Workspace, Pins & Shortcuts](WORKSPACE.md) | Creating and resuming micro-apps, pinning, request queuing, public views, and keyboard shortcuts. | [工作区与快捷键](WORKSPACE.zh-CN.md) |
+| [Deployment, Vault & LaunchAgent](DEPLOYMENT.md) | AES-256-GCM restart-safe vault, LAN/Tailscale multi-device auth, live pinned refresh, and macOS LaunchAgent CLI. | [部署、加密库与常驻服务](DEPLOYMENT.zh-CN.md) |
+
+---
+
+## Core Architecture & UI Protocols
+
+| Guide | Summary | 中文 |
+| --- | --- | --- |
+| [Architecture Overview](ARCHITECTURE.md) | Core vs. Extensions boundary, Four-Level Resolution Ladder, lightweight AG-UI runtime, SQLite persistence, and 5-minute codebase map. | [核心架构总览](ARCHITECTURE.zh-CN.md) |
+| [Classic App Archetypes](ARCHETYPES.md) | Pure UI protocol, 8 versioned v1 archetypes (`progress`, `budget`, `inbox`, `board`, `explore`, `schedule`, `doc`, `chart`), `Archetype + Delta`, and drop-to-archetype routing. | [经典 App 骨架](ARCHETYPES.zh-CN.md) |
+| [Data-View Separation](DATASETS.md) | Four-layer separation (`ViewSpec`, `Dataset`, `DataBinding`, `ViewState`), independent hydration, local fault tolerance, and revoke-to-clear. | [数据与视图分离](DATASETS.zh-CN.md) |
+| [Streaming Op Patch & Providers](STREAMING.md) | SSE Op Patch envelope, `DirtyStateTracker`, stable `nodeId` merge, and `ModelProvider` setup (`codex`, `antigravity`, universal `acp`, `openai-compatible`, `demo-stream`). | [流式协议与多模型提供方](STREAMING.zh-CN.md) |
+| [Multi-View Navigation & Overlays](NAVIGATION.md) | Declarative `views`, `navStack`, controlled Radix overlays (`modal`/`drawer`/`confirm`), cross-app jumps, and abort-on-close dynamic slots. | [多视图导航与受控覆盖层](NAVIGATION.zh-CN.md) |
+| [Multi-Viewport Responsive Rendering](RESPONSIVE.md) | Desktop/Tablet/Mobile breakpoints, component adaptation matrix, zero-remount resize, per-viewport `uiChoices`, and `viewport` intent hints. | [多端自适应渲染](RESPONSIVE.zh-CN.md) |
+
+---
+
+## Managed MCP Connectors & Local Intelligence
+
+| Guide | Summary | 中文 |
+| --- | --- | --- |
+| [Managed MCP Connectors](MCP_CONNECTORS.md) | `local-files` and `github` connectors, `realpath`/symlink/secret guards, two-phase write confirmation (`write_preview` → `confirm`), and revoke-to-clear. | [受控 MCP 连接器](MCP_CONNECTORS.zh-CN.md) |
+| [Service Workflows & Custom HTTPS MCP](MCP.md) | Multi-service workflow composition, sample stdio services, live OSRM driving routes, and `~/.config/unapp/services.json` external HTTPS overrides. | [跨服务工作流与外部 MCP](MCP.zh-CN.md) |
+| [Google Workspace Connector](GOOGLE.md) | Read-only Google Workspace MCP endpoints, Web OAuth + PKCE setup, minimal scopes, and session token boundaries. | [Google Workspace 只读连接器](GOOGLE.zh-CN.md) |
+| [Google Offline Mock](GOOGLE-MOCK.md) | Zero-network fixture adapter (`/api/mock-google`) for deterministic testing and fault simulation. | [Google 离线 Mock](GOOGLE-MOCK.zh-CN.md) |
+| [Display Preferences (`uiChoices`)](UI-CHOICES.md) | Per-viewport global defaults, similarity-based preference learning, precedence rules, and reset controls. | [界面显示偏好](UI-CHOICES.zh-CN.md) |
+| [Local Semantic Cache](SEMANTIC-CACHE.md) | Zero-PII bilingual int8 embedding lookup, independent validator, scope digests, and offline benchmarks. | [本地语义缓存](SEMANTIC-CACHE.zh-CN.md) |
+
+---
+
+## Pluggable Extensions
+
+| Guide | Summary | 中文 |
+| --- | --- | --- |
+| [Declarative Harness Self-Evolution](HARNESS_EVOLUTION.md) | L1/L2 editable harness surface, Immutable Security Kernel, structural traces, offline Shadow Replay verification, and surgical ledger rollback. | [声明式 Harness 自演化](HARNESS_EVOLUTION.zh-CN.md) |
+| [Multi-PA Collaboration](MULTI-PA.md) | Optional `multi-pa` extension: PA directory, shared style/habit defaults, daily plans, delegation inbox, and isolation limits. | [多位个人助手协作](MULTI-PA.zh-CN.md) |
+| [Task Conversations](CONVERSATION.md) | Per-task message history, read-only archive inspection, and action receipts. | [任务对话记录](CONVERSATION.zh-CN.md) |
+
+---
+
+## Governance & Community
+
+- [Contributing Guide](../CONTRIBUTING.md) — Prerequisites, directory boundaries, offline verification commands, and PR checklist.
+- [Security Policy](../SECURITY.md) — Trust model, security invariants, and private vulnerability reporting.
+- [Code of Conduct](../CODE_OF_CONDUCT.md) — Community standards and enforcement.
+- [Changelog](../CHANGELOG.md) — Public release history.
+- [MIT License](../LICENSE) — Licensing terms.

@@ -1,0 +1,199 @@
+.providerTabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  background: #f3f5f4;
+  border-radius: 8px;
+}
+.providerTabs button {
+  font-size: 13px;
+  padding: 8px 4px;
+  line-height: 1.4;
+}
+.providerTabs [aria-pressed="true"] {
+  background: white;
+  color: var(--dark);
+  box-shadow: 0 1px 3px #19282722;
+}
+.flow h1 {
+  margin: 10px 0 6px;
+}
+.flow h2,
+.agendaLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+}
+.flow h2 svg {
+  color: var(--accent);
+}
+.flowTrail,
+.flow small,
+.manage small,
+.agendaLine {
+  color: var(--sub);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.flowTrail {
+  margin-bottom: 16px;
+}
+.flow section,
+.linkRow {
+  border-top: 1px solid var(--line);
+  padding: 10px 0 14px;
+}
+.linkRow:first-of-type {
+  margin-top: 14px;
+}
+.flow label {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  color: var(--sub);
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+.flow input,
+.flow select {
+  font: inherit;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: white;
+  color: var(--ink);
+  padding: 7px 9px;
+  min-height: 36px;
+  min-width: 0;
+  max-width: 100%;
+}
+.flow input:focus,
+.flow select:focus {
+  outline: 2px solid #86c7b6;
+}
+.flowActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.flowActions label {
+  margin: 0;
+}
+.pick {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(166px, 100%), 1fr));
+  gap: 9px;
+  margin-top: 10px;
+}
+.pick button {
+  align-items: flex-start;
+  flex-direction: column;
+  padding: 13px 11px;
+  text-align: left;
+  border: 1px solid var(--edge);
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.pick button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--tint);
+  color: var(--dark);
+}
+.pick span {
+  color: var(--accent);
+  font-weight: 600;
+}
+.flow .clear,
+.clash,
+.needs,
+.receipt,
+.flowFeedback {
+  padding: 12px 14px;
+  border-radius: 7px;
+  line-height: 1.75;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.flow .clear,
+.receipt {
+  color: var(--dark);
+  background: var(--tint);
+}
+.flow .clash,
+.needs,
+.flowFeedback {
+  color: #804615;
+  background: #fff5e6;
+}
+.needs button {
+  margin-top: 10px;
+}
+.flowFeedback {
+  position: sticky;
+  bottom: 0;
+  box-shadow: 0 1px 6px #19282718;
+}
+.datasetNotice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 7px;
+  margin: 8px 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #804615;
+  background: #fff5e6;
+}
+.datasetNotice[data-status="loading"] {
+  color: var(--sub);
+  background: #f5f8f7;
+}
+.flow table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  margin: 8px 0;
+}
+.flow tr:first-child {
+  background: #f5f8f7;
+  font-weight: 600;
+}
+.flow td {
+  padding: 9px 6px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.flow .field {
+  margin-top: 12px;
+  width: 100%;
+}
+.flow iframe {
+  width: 100%;
+  border: none;
+  height: 80px;
+}
+.flow .secondary,
+.manage .secondary,
+.manage .primary {
+  min-height: 34px;
+  height: auto;
+  padding: 7px 12px;
+  font-size: 13px;
+}
+@media (max-width: 540px) {
+  .flow h1 {
+    font-size: 22px;
+  }
+  .pick button {
+    gap: 3px;
+    padding: 10px;
+  }
+  .flow .row {
+    flex-wrap: wrap;
+  }
+}

@@ -1,0 +1,79 @@
+.home:has(.preparation) {
+  padding-top: clamp(16px, 5vh, 60px);
+}
+.home:has(.preparation) > img,
+.home:has(.preparation) > .suggestions {
+  display: none;
+}
+.home:has(.preparation) > h1 {
+  font-size: 22px;
+  margin: 0 0 16px;
+}
+.preparation section,
+.earlyRecord {
+  margin: 18px 0 8px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid var(--edge);
+  text-align: left;
+  background: #f8fbfa;
+  overflow-wrap: anywhere;
+}
+.preparation h2,
+.earlyRecord h2 {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--dark);
+  font-size: 16px;
+  margin: 0;
+}
+.preparation p,
+.earlyRecord p {
+  font-size: 13px;
+  color: var(--sub);
+  margin: 5px 0 12px;
+}
+.prepFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 12px;
+}
+.prepFields label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  min-width: 0;
+}
+.prepFields .field {
+  width: 100%;
+  min-width: 0;
+  background: white;
+  font-size: 16px;
+}
+.preparation button,
+.earlyRecord button {
+  margin: 4px 6px 0 0;
+}
+@media (max-width: 550px) {
+  .preparation section,
+  .earlyRecord {
+    padding: 12px;
+  }
+  .prepFields {
+    gap: 8px;
+  }
+}
+.studio .earlyRecord {
+  grid-column: 1/-1;
+  margin: 0;
+}
+.studio:has(.earlyRecord) > .stBlock {
+  grid-row: auto !important;
+}
+.preparation[data-density="compact"] .prepFields {
+  gap: 8px;
+}
+.preparation[data-density="compact"] section {
+  padding: 12px;
+}

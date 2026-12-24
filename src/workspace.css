@@ -1,0 +1,531 @@
+main:focus {
+  outline: none;
+}
+nav .recents {
+  flex: 1;
+  min-height: 0;
+}
+nav .recents small {
+  display: block;
+  margin: 4px 13px;
+  color: var(--sub);
+}
+nav .recents h2 {
+  font-weight: 600;
+  margin-top: 24px;
+}
+.recents [data-current="true"] {
+  background: var(--tint);
+  color: var(--dark);
+}
+.recents [data-current="true"] svg {
+  color: var(--accent);
+}
+kbd {
+  font: 12px system-ui;
+  color: var(--sub);
+  padding: 2px 6px;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  margin-left: auto;
+  white-space: nowrap;
+  background: white;
+}
+.home {
+  max-width: 730px;
+  padding: clamp(30px, 18vh, 190px) 30px 30px;
+  margin: auto;
+  text-align: center;
+}
+.home h1 {
+  font-size: 30px;
+  margin: 16px 0 28px;
+}
+.home .composer {
+  min-height: 68px;
+  font-size: 16px;
+}
+.suggestions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 20px;
+}
+.suggestions button,
+.homeBack {
+  padding: 8px;
+  color: var(--sub);
+  font-size: 13px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.homeBack {
+  margin-top: 24px;
+  color: var(--accent);
+}
+.settingsList,
+.cmdList {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.settingsList button,
+.cmdList button,
+.cmdInfo,
+.settingsList > .row,
+.historyList button {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 10px 12px;
+  min-height: 42px;
+  overflow-wrap: anywhere;
+  flex: none;
+}
+.settingsList small,
+.cmdList small {
+  color: var(--sub);
+}
+.cmdSearch {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  margin-bottom: 10px;
+}
+.cmdList {
+  max-height: 60dvh;
+  overflow: auto;
+}
+.repoTools {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 18px 0 10px;
+}
+.repoTools input {
+  flex: 1;
+  min-width: 125px;
+}
+.repoTools select {
+  height: 36px;
+  background: white;
+  color: var(--ink);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  padding: 0 8px;
+  max-width: 100%;
+}
+.repos.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr));
+  gap: 12px;
+}
+.repos.cards article {
+  padding: 12px 16px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.repos article > div {
+  margin-top: auto;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 12px;
+  color: var(--sub);
+}
+.repos article > div svg {
+  width: 15px;
+  height: 15px;
+  color: #976715;
+}
+.repos article p {
+  font-size: 13px;
+  line-height: 1.55;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.repos article h3 {
+  margin-top: 0;
+}
+@media (max-width: 660px) {
+  .home {
+    padding: 12dvh 18px 28px;
+  }
+  .home h1 {
+    font-size: 24px;
+  }
+  .home .composer {
+    gap: 7px;
+    padding-left: 10px;
+    font-size: 14px;
+    min-height: 56px;
+  }
+  .suggestions {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  header .icon {
+    width: 29px;
+  }
+  header .save.error {
+    font-size: 0;
+    gap: 0;
+  }
+  .repoTools input {
+    flex-basis: 100%;
+  }
+  .repoTools select {
+    font-size: 12px;
+    padding: 0 3px;
+  }
+}
+@media (max-width: 390px) {
+  .shell main header .language {
+    display: none;
+  }
+}
+
+.spaceTitle {
+  display: flex;
+  align-items: center;
+  margin: 18px 0 3px;
+}
+nav .recents .spaceTitle h2 {
+  margin: 0 auto 0 13px;
+}
+nav .recents .spaceTitle button {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  justify-content: center;
+}
+
+.uiStats {
+  margin-top: 18px;
+  border-top: 1px solid var(--edge);
+  padding-top: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.uiStats p {
+  line-height: 1.55;
+  margin: 8px 0;
+}
+.uiStats section > p:nth-child(3) {
+  background: var(--tint);
+  color: var(--dark);
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-weight: 600;
+}
+.uiStats details {
+  border-bottom: 1px solid var(--line);
+}
+.uiStats summary {
+  padding: 9px 2px;
+  font-weight: 500;
+}
+.uiStats details p {
+  font-size: 13px;
+  padding-inline-start: 18px;
+}
+.uiStats button {
+  margin-top: 14px;
+}
+nav {
+  overflow-y: auto;
+}
+nav .recents {
+  min-height: 78px;
+}
+.habitBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+}
+.habitBar label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--sub);
+  font-size: 13px;
+}
+.habitBar select {
+  max-width: 100%;
+  min-height: 34px;
+  border: 1px solid var(--edge);
+  background: white;
+  border-radius: 6px;
+  padding: 4px 9px;
+  color: var(--ink);
+  font: inherit;
+}
+nav .new,
+nav h2 {
+  margin-top: 15px;
+}
+nav .demo svg:last-child {
+  margin-left: 0;
+  width: 18px;
+}
+.inner:has(.explore) {
+  max-width: 890px;
+}
+.manualFlow {
+  margin-top: 16px;
+  color: var(--sub);
+  font-size: 13px;
+}
+.manualFlow summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.manualFlow label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+}
+.manualFlow input {
+  accent-color: var(--accent);
+}
+.manualFlow button {
+  margin-top: 12px;
+}
+@media (max-width: 540px) {
+  nav .new,
+  nav h2 {
+    margin-top: 16px;
+  }
+}
+.paSwitch {
+  background: var(--tint);
+  color: var(--dark);
+  font-weight: 600;
+  max-width: 170px;
+  min-width: 58px;
+  flex-shrink: 0;
+  padding: 7px 10px;
+}
+.paSwitch span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.paSwitch b {
+  font-size: 11px;
+  background: var(--accent);
+  color: white;
+  border-radius: 16px;
+  padding: 0 5px;
+}
+.paSwitch svg {
+  width: 14px;
+  height: 14px;
+}
+@media (max-width: 850px) {
+  .paSwitch {
+    max-width: 110px;
+  }
+}
+@media (max-width: 660px) {
+  .paSwitch {
+    max-width: 82px;
+    min-width: 38px;
+    flex-shrink: 1;
+    gap: 3px;
+    padding: 6px;
+    font-size: 12px;
+  }
+  .paSwitch svg {
+    display: none;
+  }
+}
+
+.coord {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.55;
+  text-align: left;
+  border-radius: 14px;
+  margin: 12px 0;
+  background: var(--tint);
+  color: var(--dark);
+}
+.coord > div {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--dark);
+}
+.coord button {
+  margin-left: auto;
+  color: var(--dark);
+  font-weight: 600;
+  font-size: 13px;
+  padding: 6px 9px;
+}
+
+.coord {
+  max-height: 28dvh;
+  overflow: auto;
+  font-size: 13px;
+  padding: 10px 14px;
+}
+.coord > div {
+  min-height: 23px;
+  flex-wrap: wrap;
+}
+.coord .rejected,
+.coord small {
+  color: #973d18;
+}
+.coordHint {
+  font-size: 12px;
+  color: var(--sub);
+  margin: 8px 0;
+}
+.routingNote {
+  font-size: 13px;
+  color: var(--dark);
+  font-weight: 500;
+  line-height: 1.5;
+  margin: 8px 0;
+}
+.board,
+.agendaModal .timeline,
+.modelChoices span,
+.cmdSearch input,
+.coord span {
+  flex: 1;
+}
+.status.confirmed,
+.filters [aria-pressed="true"],
+.cmdList [aria-selected="true"] {
+  background: var(--tint);
+  color: var(--dark);
+}
+.fields input,
+nav .findCmd {
+  margin-top: 6px;
+}
+.review svg,
+.summary > svg,
+.daily button,
+.empty svg,
+.suggestions svg,
+.uiStats summary::marker {
+  color: var(--accent);
+}
+.pinTitle {
+  margin-top: 20px;
+}
+.pinBadge {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  flex-shrink: 0;
+}
+.stPinRefreshLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--sub);
+}
+.stPinRefreshLabel select {
+  width: auto;
+  min-width: 66px;
+  padding: 4px 6px;
+  font-size: 12px;
+}
+@keyframes unappSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+.spin {
+  animation: unappSpin 0.9s linear infinite;
+}
+.authBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(4px);
+}
+.authCard {
+  width: min(400px, 100%);
+  display: grid;
+  gap: 12px;
+  padding: 22px;
+  border-radius: 14px;
+  border: 1px solid var(--edge);
+  background: var(--paper, #fff);
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.22);
+}
+.authHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--dark);
+}
+.authHead h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.authHint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--sub);
+}
+.authField {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--sub);
+}
+.authField span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.authError {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: #b91c1c;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+}
+.authActions {
+  display: flex;
+  justify-content: flex-end;
+}

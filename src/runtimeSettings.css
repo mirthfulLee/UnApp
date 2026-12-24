@@ -1,0 +1,213 @@
+.rtPanel {
+  display: grid;
+  gap: 16px;
+}
+
+.rtSection {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--paper);
+}
+
+.rtSectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rtSectionHead h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 14px;
+}
+
+.rtProviders {
+  display: grid;
+  gap: 8px;
+}
+
+.rtProviderBtn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--bg);
+  text-align: left;
+}
+
+.rtProviderBtn[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--tint);
+}
+
+.rtProviderInfo {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rtProviderInfo strong {
+  font-size: 13px;
+}
+
+.rtProviderInfo small {
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.rtBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid var(--edge);
+  background: var(--paper);
+  color: var(--sub);
+}
+
+.rtBadge.ok {
+  border-color: var(--accent);
+  background: var(--tint);
+  color: var(--dark);
+}
+
+.rtBadge.warn {
+  border-color: #d97706;
+  color: #92400e;
+}
+
+.rtFormGrid {
+  display: grid;
+  gap: 8px;
+}
+
+.rtSubCard {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.rtAcpGroup {
+  display: grid;
+  gap: 6px;
+}
+
+.rtAcpGroupLabel {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sub);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.rtChipRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rtChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background: var(--paper);
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.rtChip small {
+  font-size: 10px;
+  color: var(--sub);
+}
+
+.rtChip.active {
+  border-color: var(--accent);
+  background: var(--tint);
+  color: var(--dark);
+}
+
+.rtFormGrid label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.rtFormGrid input,
+.rtFormGrid select {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.rtInline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.rtConnectors {
+  display: grid;
+  gap: 6px;
+}
+
+.rtConnectorRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: var(--bg);
+  font-size: 12px;
+}
+
+.rtConnectorRow code {
+  font-weight: 600;
+}
+
+.rtHint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--sub);
+  line-height: 1.45;
+}
+
+.rtNotice {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dark);
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: var(--tint);
+}
+
+.rtError {
+  margin: 0;
+  font-size: 12px;
+  color: #b91c1c;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+}

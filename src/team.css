@@ -1,0 +1,180 @@
+.modal.team {
+  width: min(600px, calc(100% - 24px));
+  overflow-wrap: anywhere;
+}
+.teamTabs {
+  display: flex;
+  gap: 4px;
+  background: #f2f5f4;
+  padding: 4px;
+  border-radius: 12px;
+  margin-bottom: 18px;
+}
+.teamTabs button {
+  flex: 1;
+  padding: 9px 2px;
+  color: var(--sub);
+  font-size: 13px;
+  gap: 5px;
+}
+.teamTabs [aria-pressed="true"] {
+  background: white;
+  color: var(--dark);
+  font-weight: 600;
+  box-shadow: 0 1px 4px #17362c14;
+}
+.team p {
+  font-size: 14px;
+  color: var(--sub);
+  margin: 10px 0;
+  white-space: pre-wrap;
+}
+.team p[role="alert"] {
+  color: #a1391b;
+  background: #fff5ed;
+  padding: 8px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.teamRow,
+.teamActions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 10px 0;
+}
+.teamActions {
+  flex-wrap: wrap;
+}
+.teamRow,
+.teamForm,
+.thread {
+  padding: 14px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  margin: 12px 0;
+}
+.teamRow[data-self="true"] {
+  background: #f3faf7;
+  color: var(--dark);
+  border-color: #b1ded0;
+}
+.paAvatar {
+  display: grid;
+  place-items: center;
+  background: var(--tint);
+  color: var(--dark);
+  border-radius: 50%;
+  font-size: 16px;
+  font-weight: 600;
+  width: 38px;
+  height: 38px;
+  flex: none;
+}
+.paGrow {
+  flex: 1;
+  min-width: 0;
+}
+.team small {
+  display: block;
+  font-size: 13px;
+  color: var(--sub);
+  line-height: 1.6;
+}
+.team input:not([type="checkbox"]),
+.team textarea,
+.team select {
+  background: white;
+  color: var(--ink);
+  border: 1px solid var(--edge);
+  padding: 8px 10px;
+  border-radius: 8px;
+  font: inherit;
+  max-width: 100%;
+}
+.team textarea {
+  resize: vertical;
+  display: block;
+  width: 100%;
+  min-height: 108px;
+  margin: 10px 0;
+}
+.team input:focus,
+.team textarea:focus {
+  outline: 2px solid #8dc9b8;
+}
+.team input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+.team label {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 8px;
+}
+.thread .teamActions:first-child {
+  margin-top: 0;
+}
+.teamActions:last-child {
+  margin-bottom: 0;
+}
+.paState {
+  color: var(--dark);
+  font-size: 12px;
+  padding: 3px 9px;
+  background: var(--tint);
+  border-radius: 20px;
+  margin-left: auto;
+}
+.paReply {
+  background: #f5f8f7;
+  padding: 10px 14px;
+  border-radius: 10px;
+  margin-bottom: 10px;
+}
+.thread p {
+  color: var(--ink);
+}
+.paReply p {
+  margin: 4px 0;
+}
+@media (max-width: 660px) {
+  .teamTabs button {
+    flex-direction: column;
+    font-size: 12px;
+  }
+  .teamRow,
+  .teamForm,
+  .thread {
+    padding: 10px;
+  }
+  .modal.team {
+    padding: 14px;
+  }
+  .team .secondary,
+  .team .primary {
+    padding: 6px 9px;
+  }
+  .teamRow {
+    gap: 6px;
+  }
+  .paAvatar {
+    width: 28px;
+    height: 28px;
+  }
+}
+.team .permissions {
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  padding: 10px;
+  margin: 8px 0;
+  font-size: 14px;
+}
+.team .permissions label {
+  display: inline-flex;
+  align-items: center;
+  margin: 6px 10px 4px 0;
+}

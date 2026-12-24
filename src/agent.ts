@@ -1,0 +1,772 @@
+import type { Flight } from "./coordinate.ts";
+import { extensions, type ExtensionRegistry } from "./extensions/index.ts";
+import { scoped } from "./identity.ts";
+import { lang, tr, local } from "./i18n.ts";
+import { AbstractAgent } from "@ag-ui/client";
+import { EventType, type BaseEvent, type RunAgentInput } from "@ag-ui/core";
+import { Observable } from "rxjs";
+import { route, remember } from "./templates.ts";
+import {
+  countOpUi,
+  markCommitUi,
+  markFirstBindUi,
+  markFirstOpUi,
+  markUi,
+  type UiPath,
+} from "./uiMetrics.ts";
+import { localPatch } from "./studioPatch.ts";
+import {
+  messages,
+  parsePureIntent,
+  post,
+  postStream,
+  result,
+  savedStreamMode,
+  savedStreamParams,
+  type Failure,
+  type Intent,
+  type StreamCommand,
+  type StreamMode,
+  type StreamProviderId,
+} from "./protocol.ts";
+import { interpret } from "./command.ts";
+import { active, blankWorkspace, seed, openTask, uid, type Workspace } from "./model.ts";
+import { demoArchetype, demoDesign } from "./demoDesign.ts";
+import { context, preview } from "./intents.ts";
+import { localGoal } from "./services.ts";
+import { migrate } from "./scenes.ts";
+import { buildProvisionalMini, tree, type Mini } from "./studio.ts";
+import {
+  makeArchetypeSelection,
+  compileArchetype,
+} from "./ui/archetypes.ts";
+import {
+  parseCsvToChartRows,
+  parseMarkdownToDocRows,
+  routeAttachmentArchetype,
+  setEphemeralMiniRows,
+  toWireAttachment,
+  type DraftAttachment,
+} from "./attachments.ts";
+import type { LiveSurfaceState } from "./surfaceContext.ts";
+import { stripControlMarkup } from "./ui/guards.ts";
+import {
+  beginDiscoverDataset,
+  failDiscoverDataset,
+  readMiniBinding,
+  resolveDiscoverDataset,
+  type DiscoverDatasetSlot,
+} from "./data/store.ts";
+import {
+  applyStreamEvent,
+  createStreamSession,
+  finalizeStreamSpec,
+  projectDraftSpec,
+  type DirtyStateTracker,
+  type StreamFinalized,
+} from "./ui/stream.ts";
+import {
+  localDiscovery,
+  adjustProjects,
+  inputs,
+  outputs,
+  term,
+  type Discover,
+  type Tool,
+  type Data,
+} from "./discover.ts";
+import type { z } from "zod/v4";
+
+export async function lookup<T extends Tool>(
+  task: Discover,
+  tool: T,
+  args: z.infer<(typeof inputs)[T]>,
+  signal: AbortSignal,
+): Promise<Data<T>> {
+  const raw = await post(
+    "mcp",
+    {
+      workspace: task.id,
+      action: { op: "lookup", tool, mode: task.mode, args: inputs[tool].parse(args) },
+    },
+    AbortSignal.any([signal, AbortSignal.timeout(24000)]),
+  );
+  if (
+    raw &&
+    typeof raw === "object" &&
+    "problem" in raw &&
+    typeof raw.problem === "string"
+  )
+    throw Error(raw.problem);
+  if (!raw || typeof raw !== "object" || !("value" in raw))
+    throw Error(tr("服务未返回结果"));
+  return outputs[tool].parse(raw.value) as Data<T>;
+}
+
+export type Review = { review: string; next: Workspace };
+export type Outcome = {
+  paused?: boolean;
+  error?: string;
+  pending?: Review;
+  cancelled?: boolean;
+};
+export type StreamPreviewState = { task: Mini; opCount: number; provider?: string };
+export type PendingTemplateCache = {
+  plan: NonNullable<Awaited<ReturnType<typeof route>>>;
+  intent: Intent;
+  taskId: string;
+};
+
+function applyStreamFinalization(
+  target: Mini,
+  finalized?: StreamFinalized,
+  provisional?: Mini,
+  dirty?: DirtyStateTracker,
+) {
+  const ext = target as Mini & {
+    hidden?: string[];
+    hiddenFields?: string[];
+    density?: "compact" | "comfortable";
+  };
+  if (finalized) {
+    if (finalized.archetype) target.archetype = { ...finalized.archetype };
+    if (finalized.navigation) target.navigation = structuredClone(finalized.navigation);
+    if (finalized.hiddenBlocks.length) ext.hidden = finalized.hiddenBlocks.slice();
+    if (finalized.hiddenFields.length) ext.hiddenFields = finalized.hiddenFields.slice();
+    if (finalized.bindings.length)
+      target.bindings = finalized.bindings.map((b) => ({ ...b }));
+    if (finalized.explicitLayout) target.layout = finalized.explicitLayout;
+    if (finalized.explicitDensity) ext.density = finalized.explicitDensity;
+  }
+  if (provisional?.datasets) target.datasets = structuredClone(provisional.datasets);
+  if (dirty) Object.assign(target, dirty.mergeInto(target));
+  tree(target);
+}
+
+export class LocalAgent extends AbstractAgent {
+  modelPatch?: import("./studioPatch.ts").PatchIntent;
+  onWaiting?: () => void;
+  onStreamPreview?: (preview: StreamPreviewState | null) => void;
+  dirtyTracker?: DirtyStateTracker;
+  streamMode?: StreamMode;
+  attachments?: DraftAttachment[];
+  liveSurface?: LiveSurfaceState;
+  pendingCache?: PendingTemplateCache;
+  flight?: Flight;
+  path: UiPath = "demo";
+  readonly extensions: ExtensionRegistry;
+  private request?: AbortController;
+  override abortRun() {
+    this.request?.abort();
+  }
+  constructor(state: Workspace, registry: ExtensionRegistry = extensions) {
+    super({ agentId: "personal", initialState: state, threadId: "local-workspace" });
+    this.extensions = registry;
+  }
+  override clone() {
+    return new LocalAgent(structuredClone(this.state), this.extensions);
+  }
+  run(input: RunAgentInput): Observable<BaseEvent> {
+    const message = input.messages.at(-1);
+    if (message?.role !== "user" || typeof message.content !== "string")
+      throw Error(tr("缺少指令"));
+    const text = message.content;
+    const fresh = !!input.forwardedProps?.newGoal;
+    const mode = input.forwardedProps?.mode ?? "demo";
+    const effectiveStreamMode: StreamMode =
+      this.streamMode ??
+      (input.forwardedProps?.streamMode as StreamMode | undefined) ??
+      savedStreamMode();
+    const ids = { threadId: input.threadId, runId: input.runId };
+    return new Observable<BaseEvent>((observer) => {
+      const controller = new AbortController();
+      this.request = controller;
+      this.pendingCache = undefined;
+      observer.next({ type: EventType.RUN_STARTED, ...ids });
+      const finish = (outcome: Outcome = {}, snapshot?: Workspace) => {
+        if (controller.signal.aborted) outcome = { cancelled: true };
+        else if (snapshot) observer.next({ type: EventType.STATE_SNAPSHOT, snapshot });
+        observer.next({ type: EventType.RUN_FINISHED, ...ids, result: outcome });
+        observer.complete();
+      };
+      const run = async () => {
+        const feedbackNext = this.extensions.handleFeedback(
+          input.state,
+          text,
+          mode,
+          fresh,
+        );
+        if (feedbackNext) return finish({}, feedbackNext);
+        if (!fresh) {
+          const next: Workspace = structuredClone(input.state);
+          const t = active(next);
+          if (t.kind === "discover" && t.view === "repos") {
+            adjustProjects(t[t.mode], text);
+            t.input = "";
+            t.note = "";
+            return finish({}, next);
+          }
+        }
+        this.modelPatch = undefined;
+        const state: Workspace = input.state;
+        const currentTask = active(state);
+        const runAttachments = this.attachments;
+        if (runAttachments?.length && (fresh || mode === "demo")) {
+          const attRoute = routeAttachmentArchetype(runAttachments, text);
+          if (attRoute && attRoute.attachment.textContent !== undefined) {
+            const att = attRoute.attachment;
+            const attText = attRoute.attachment.textContent;
+            const rawBase = att.name.replace(/\.[^.]+$/, "");
+            const safeTitle =
+              stripControlMarkup(rawBase, 24) ||
+              (attRoute.archetype === "doc"
+                ? local("Document Reader", "文档阅读")
+                : local("Chart Insights", "指标图表"));
+            const selection = makeArchetypeSelection({
+              id: attRoute.archetype,
+              title: safeTitle,
+              params: {
+                preset: attRoute.archetype === "doc" ? "markdown" : "kpi",
+              },
+            });
+            const compiled = compileArchetype(selection, lang);
+            const parsedRows =
+              attRoute.archetype === "doc"
+                ? parseMarkdownToDocRows(att.name, attText, compiled.spec)
+                : parseCsvToChartRows(att.name, attText, compiled.spec);
+            if (parsedRows.length > 0) {
+              this.path = "demo";
+              const draft = preview(
+                state,
+                { action: "archetype", archetype: selection },
+                true,
+                local("Local attachment", "本地附件"),
+                { registry: this.extensions },
+              );
+              const created = active(draft.next);
+              if (created.kind === "mini") {
+                const meta = {
+                  name: att.name,
+                  ext: att.ext,
+                  mime: att.mime,
+                  size: att.size,
+                  truncated: att.truncated,
+                };
+                created.ephemeralSource = meta;
+                // Keep serialized Workspace rows empty so ZERO attachment body leaks to localStorage/SQLite
+                created.rows = [];
+                if (created.datasets?.["local:records"]) {
+                  created.datasets["local:records"] = {
+                    ...created.datasets["local:records"],
+                    data: [],
+                  };
+                }
+                setEphemeralMiniRows(created.id, parsedRows, meta);
+                created.note = local(
+                  `Loaded ${att.name} into ${attRoute.archetype} view (memory-only, not persisted).`,
+                  `已在 ${attRoute.archetype === "doc" ? "文档阅读" : "图表对比"} 视图打开 ${att.name}（仅驻留内存，不写入持久化存储）。`,
+                );
+              }
+              return finish({}, draft.next);
+            }
+          }
+        }
+        if (!fresh && currentTask?.kind === "mini") {
+          const patch = localPatch(currentTask, text);
+          if (patch) {
+            if (this.flight) markUi(this.flight.id, "apply");
+            this.path = "edit";
+            return finish(
+              {},
+              preview(state, patch, false, currentTask.source, {
+                registry: this.extensions,
+              }).next,
+            );
+          }
+        }
+        const plan =
+          fresh && !this.flight?.state && !runAttachments?.length
+            ? await route(state, mode, text, controller.signal)
+            : undefined;
+        if (controller.signal.aborted) return finish();
+        if (this.flight) markUi(this.flight.id, "apply");
+        if (plan?.missing)
+          return finish({
+            error: local(
+              "No matching app. Open it from History or create a new one.",
+              "没有匹配的应用。请从历史中打开或创建新应用。",
+            ),
+          });
+        const existing = plan?.existing;
+        if (existing) {
+          this.path = "reopen";
+          const next = structuredClone(state);
+          openTask(next, existing.id);
+          next.goal = "";
+          return finish({}, next);
+        }
+        const apply = async (
+          intent: Intent,
+          source?: string,
+          opts?: { surfaceId?: string; deferCache?: boolean },
+        ) => {
+          const draft = preview(state, intent, fresh, source, {
+            surfaceId: opts?.surfaceId,
+            registry: this.extensions,
+          });
+          const created = active(draft.next);
+          if (
+            plan?.explicitLayout &&
+            created?.kind === "mini" &&
+            (intent.action === "design" || intent.action === "archetype")
+          )
+            created.layout = plan.explicitLayout;
+          if (
+            plan?.hash &&
+            ["design", "archetype", "discover", "compose"].includes(intent.action)
+          ) {
+            const t = active(draft.next);
+            t.intentKey = plan.hash;
+            if (
+              t.kind === "discover" &&
+              t.view === "repos" &&
+              localDiscovery(text)?.query === t[t.mode].query
+            )
+              t[t.mode].initialRead = true;
+            if (!controller.signal.aborted) {
+              if (opts?.deferCache) this.pendingCache = { plan, intent, taskId: t.id };
+              else t.intentSignature = await remember(plan, intent, controller.signal);
+            }
+          }
+          return draft;
+        };
+
+        const buildCommand = (provider: "codex") => {
+          const advisor = this.extensions.getRoutingAdvisor();
+          const wireAttachments = runAttachments?.length
+            ? runAttachments.map(toWireAttachment)
+            : undefined;
+          const data = context(
+            input.state,
+            provider,
+            text,
+            fresh,
+            this.extensions,
+            undefined,
+            {
+              attachments: wireAttachments,
+              liveSurface: this.liveSurface,
+            },
+          );
+          data.routing =
+            fresh && this.flight && advisor && !advisor.isSoloOnly(text)
+              ? "assess"
+              : "solo";
+          return data;
+        };
+
+        const fetchModelIntent = async (notifyWaiting: boolean) => {
+          const data = buildCommand("codex");
+          if (notifyWaiting && (fresh || currentTask?.kind === "mini"))
+            this.onWaiting?.();
+          const value = await post(
+            "intent",
+            data,
+            AbortSignal.any([controller.signal, AbortSignal.timeout(65000)]),
+            this.flight?.id,
+          );
+          if (controller.signal.aborted) return { aborted: true as const };
+          const parsed = result.safeParse(value);
+          if (!parsed.success) return { error: messages.invalid as string };
+          const intent = parsed.data.intent;
+          if (!fresh && intent.action === "patch") this.modelPatch = intent;
+          return { intent };
+        };
+
+        const runStream = async (
+          providerId: StreamProviderId,
+          sourceLabel: string,
+        ): Promise<
+          | { fallback: true }
+          | {
+              fallback: false;
+              outcome?: Outcome;
+              intent?: Intent;
+              surfaceId?: string;
+              finalized?: StreamFinalized;
+              lastProvisional?: Mini;
+            }
+        > => {
+          const isPatch = !fresh && currentTask?.kind === "mini";
+          const surfaceId = isPatch ? currentTask.id : uid();
+          const runId = this.flight?.id ?? uid();
+          const baseRevision = isPatch
+            ? Number(Reflect.get(currentTask, "patchRevision")) || 0
+            : 0;
+          const session = createStreamSession({
+            runId,
+            surfaceId,
+            baseRevision,
+            lang,
+            mode: isPatch ? "patch" : "create",
+            initialSpec: isPatch ? tree(currentTask).spec : undefined,
+            dirty: this.dirtyTracker,
+          });
+          const streamPayload: StreamCommand = {
+            ...buildCommand("codex"),
+            provider: providerId,
+            stream: { runId, surfaceId, baseRevision, ...savedStreamParams() },
+          };
+          let lastProvisional: Mini | undefined = isPatch
+            ? structuredClone(currentTask)
+            : undefined;
+          const metricId = this.flight?.id;
+          if (fresh || currentTask?.kind === "mini") this.onWaiting?.();
+          const streamRes = await postStream(
+            streamPayload,
+            (rawEvent) => {
+              if (controller.signal.aborted) return;
+              const applied = applyStreamEvent(session, rawEvent);
+              if (!applied.accepted) return;
+              if (applied.firstOp && metricId) markFirstOpUi(metricId);
+              if (applied.event?.type !== "op") return;
+              if (metricId) countOpUi(metricId, 1);
+              const proj = projectDraftSpec(session);
+              if (!proj.ready || !proj.spec) return;
+              const provisional = buildProvisionalMini(surfaceId, proj.spec, {
+                source: sourceLabel,
+                lane: providerId === "demo-stream" ? "demo" : "personal",
+                existing: lastProvisional,
+                bindings: proj.bindings,
+                hiddenBlocks: proj.hiddenBlocks,
+                hiddenFields: proj.hiddenFields,
+                archetype: proj.archetype,
+                navigation: proj.navigation,
+                viewOverrides: proj.viewOverrides,
+                dirty: this.dirtyTracker,
+              });
+              if (
+                applied.boundDataset &&
+                metricId &&
+                readMiniBinding(provisional, "records").status === "ready"
+              )
+                markFirstBindUi(metricId);
+              lastProvisional = provisional;
+              this.onStreamPreview?.({
+                task: provisional,
+                opCount: session.opCount,
+                provider: session.provider,
+              });
+            },
+            AbortSignal.any([controller.signal, AbortSignal.timeout(65000)]),
+            metricId,
+          );
+          if (streamRes.fallback) return { fallback: true };
+          const failStream = (outcome: Outcome) => {
+            this.onStreamPreview?.(null);
+            return { fallback: false as const, outcome };
+          };
+          if (controller.signal.aborted || session.status === "aborted")
+            return failStream({ cancelled: true });
+          if (streamRes.json !== undefined) {
+            const parsed = result.safeParse(streamRes.json);
+            return parsed.success
+              ? { fallback: false, intent: parsed.data.intent, surfaceId }
+              : failStream({ error: messages.invalid });
+          }
+          if (session.status === "error") {
+            const code = session.errorCode as Failure | undefined;
+            const errMsg =
+              (code && Object.hasOwn(messages, code)
+                ? messages[code]
+                : session.errorMessage) || messages.failed;
+            return failStream({ error: errMsg });
+          }
+          if (session.status !== "committed")
+            return failStream({ error: messages.invalid });
+          if (metricId) markCommitUi(metricId);
+          if (session.committedIntent !== undefined) {
+            return {
+              fallback: false,
+              intent: parsePureIntent({ intent: session.committedIntent }),
+              surfaceId,
+              lastProvisional,
+            };
+          }
+          const finalized = finalizeStreamSpec(session);
+          return {
+            fallback: false,
+            intent: { action: "design", spec: finalized.spec },
+            surfaceId,
+            finalized,
+            lastProvisional,
+          };
+        };
+
+        const cached = plan?.intent;
+        if (cached)
+          this.path = plan.semantic ? "semantic" : plan.hit ? "cache" : "compose";
+        const discover = fresh && localDiscovery(text);
+        if (
+          discover &&
+          cached?.action !== "design" &&
+          cached?.action !== "archetype" &&
+          (mode === "demo" || /^(离线模拟|模拟|Mock)/i.test(text))
+        ) {
+          const next = (
+            await apply(
+              cached && cached.action === "discover" ? cached : discover,
+              "本地规则",
+            )
+          ).next;
+          const t = active(next);
+          if (t.kind === "discover" && (/^联网/.test(text) || t.mode === "mock")) {
+            const p = t[t.mode];
+            if (!controller.signal.aborted && t.view !== "repos") this.onWaiting?.();
+            const job:
+              | { slot: DiscoverDatasetSlot; tool: Tool; args: Record<string, unknown> }
+              | undefined =
+              t.view === "web" && p.query
+                ? { slot: "web", tool: "webSearch", args: { q: p.query } }
+                : t.view === "shop" && p.query
+                  ? {
+                      slot: "results",
+                      tool: "products",
+                      args: { q: term(p.query).q, store: p.store },
+                    }
+                  : t.view === "nav" && (p.from.q || p.to.q)
+                    ? {
+                        slot: p.from.q ? "fromMatches" : "toMatches",
+                        tool: "findPlace",
+                        args: { q: p.from.q || p.to.q },
+                      }
+                    : undefined;
+            if (job) {
+              const rk = JSON.stringify([t.mode, { tool: job.tool, args: job.args }]);
+              try {
+                beginDiscoverDataset(t, t.mode, job.slot, rk);
+                const data = await lookup(
+                  t,
+                  job.tool,
+                  job.args as never,
+                  controller.signal,
+                );
+                resolveDiscoverDataset(t, t.mode, job.slot, data as never, rk);
+              } catch {
+                const msg = tr("查询失败，可直接修改条件后重试。");
+                failDiscoverDataset(t, t.mode, job.slot, msg);
+                t.note = msg;
+              }
+            }
+          }
+          return finish({}, next);
+        }
+        if (cached) {
+          const { next } = await apply(cached, mode === "demo" ? "本地演示" : "Codex");
+          const task = active(next);
+          if (task.kind === "mini" || task.kind === "flow")
+            task.source = plan?.semantic
+              ? local("Semantic match", "语义匹配")
+              : plan?.hit
+                ? local("Cached interface", "缓存界面")
+                : local("Local template", "本地模板");
+          return finish({}, next);
+        }
+
+        if (mode === "demo" && effectiveStreamMode === "demo-stream" && fresh) {
+          this.path = "demo";
+          if (this.flight) markUi(this.flight.id, "model");
+          const res = await runStream("demo-stream", local("Stream demo", "流式演示"));
+          if (!res.fallback) {
+            if (res.outcome) return finish(res.outcome);
+            if (!res.intent) return finish({ error: messages.invalid });
+            if (this.flight) markUi(this.flight.id, "apply");
+            const draft = await apply(res.intent, local("Stream demo", "流式演示"), {
+              surfaceId: res.surfaceId,
+              deferCache: true,
+            });
+            const target = active(draft.next);
+            if (target.kind === "mini")
+              applyStreamFinalization(
+                target,
+                res.finalized,
+                res.lastProvisional,
+                this.dirtyTracker,
+              );
+            return finish({}, draft.next);
+          }
+        }
+
+        if (mode === "demo") {
+          const current = active(input.state);
+          if (!fresh && current.kind === "mini")
+            throw Error(
+              local(
+                "Try a layout, filter or field change.",
+                "请尝试调整布局、筛选或字段。",
+              ),
+            );
+          const archetype = demoArchetype(text);
+          if (archetype)
+            return finish(
+              {},
+              (await apply({ action: "archetype", archetype }, "本地演示")).next,
+            );
+          const spec = demoDesign(text);
+          if (spec)
+            return finish({}, (await apply({ action: "design", spec }, "本地演示")).next);
+          const goal = localGoal(text);
+          return finish(
+            {},
+            goal
+              ? (await apply(goal, "本地规则")).next
+              : interpret(input.state, text, fresh),
+          );
+        }
+        if (mode !== "codex") return finish({ error: messages.unavailable });
+
+        this.path = "model";
+        if (this.flight) markUi(this.flight.id, "model");
+        const saved = this.flight?.state;
+        if (saved && !saved.advice)
+          throw Error(
+            local(
+              "This paused task predates optional collaboration. Submit it again to reassess.",
+              "此暂停任务早于可选协作更新，请重新提交以判断是否需要分工。",
+            ),
+          );
+        let intent: Intent;
+        let streamedSurfaceId: string | undefined;
+        let streamedFinalized: StreamFinalized | undefined;
+        let streamedProvisional: Mini | undefined;
+        let usedStream = false;
+
+        if (saved?.advice) {
+          intent = saved.advice;
+        } else if (effectiveStreamMode !== "off") {
+          const streamProvider: StreamProviderId =
+            effectiveStreamMode === "demo-stream" ? "demo-stream" : "codex";
+          const res = await runStream(streamProvider, "Codex");
+          if (res.fallback) {
+            const fetched = await fetchModelIntent(false);
+            if ("aborted" in fetched) return finish();
+            if ("error" in fetched) return finish({ error: fetched.error });
+            intent = fetched.intent;
+          } else {
+            if (res.outcome) return finish(res.outcome);
+            if (!res.intent) return finish({ error: messages.invalid });
+            intent = res.intent;
+            streamedSurfaceId = res.surfaceId;
+            streamedFinalized = res.finalized;
+            streamedProvisional = res.lastProvisional;
+            usedStream = true;
+            if (!fresh && intent.action === "patch") this.modelPatch = intent;
+          }
+        } else {
+          const fetched = await fetchModelIntent(true);
+          if ("aborted" in fetched) return finish();
+          if ("error" in fetched) return finish({ error: fetched.error });
+          intent = fetched.intent;
+        }
+        if (
+          !fresh &&
+          currentTask?.kind === "mini" &&
+          intent.action !== "patch" &&
+          intent.action !== "clarify"
+        )
+          return finish({ error: messages.invalid });
+        if (intent.action === "answer") {
+          const advisor = this.extensions.getRoutingAdvisor();
+          const flight = this.flight;
+          if (!advisor || !flight || state.tasks.some((t) => t.id === flight.id))
+            return finish({ error: messages.invalid });
+          const decision = fresh
+            ? await advisor.coordinate(text, flight, intent, controller.signal)
+            : advisor.soloDecision(text, flight.id, intent);
+          if (controller.signal.aborted) return finish();
+          if (decision === "paused") return finish({ paused: true });
+          const next = structuredClone(state);
+          next.tasks.push(decision);
+          openTask(next, decision.id);
+          next.goal = "";
+          next.question = "";
+          return finish({}, next);
+        }
+        if (this.flight) markUi(this.flight.id, "apply");
+        const known = fresh && localDiscovery(text);
+        const draft = await apply(
+          known && known.view === "repos" ? known : intent,
+          undefined,
+          usedStream ? { surfaceId: streamedSurfaceId, deferCache: true } : undefined,
+        );
+        if (usedStream) {
+          const target = active(draft.next);
+          if (target.kind === "mini")
+            applyStreamFinalization(
+              target,
+              streamedFinalized,
+              streamedProvisional,
+              this.dirtyTracker,
+            );
+        }
+        if (draft.review) return finish({ pending: draft });
+        finish({}, draft.next);
+      };
+      void run().catch((e) => {
+        this.onStreamPreview?.(null);
+        finish({ error: e instanceof Error ? e.message : messages.failed });
+      });
+      return () => {
+        controller.abort();
+        if (this.request === controller) this.request = undefined;
+      };
+    });
+  }
+}
+
+export const key = scoped("personal-agent.workspace.1");
+export let readOnly = false;
+let baseline: string | null = null;
+export const workspaceCurrent = () => !readOnly && localStorage.getItem(key) === baseline;
+export function adoptWorkspaceBaseline(s: Workspace) {
+  try {
+    const raw = JSON.stringify(s);
+    localStorage.setItem(key, raw);
+    baseline = raw;
+    readOnly = false;
+  } catch {
+    /* ignore storage write errors during hydration */
+  }
+}
+export function saveWorkspace(s: Workspace) {
+  const raw = JSON.stringify(s);
+  const stored = localStorage.getItem(key);
+  if (readOnly || (stored !== baseline && stored !== raw))
+    throw Error("Workspace changed in another tab");
+  if (raw !== stored) localStorage.setItem(key, raw);
+  baseline = raw;
+}
+export function boot(): Workspace {
+  try {
+    const raw = (baseline = localStorage.getItem(key));
+    if (raw) {
+      const s: Workspace = JSON.parse(raw);
+      if (
+        Array.isArray(s.tasks) &&
+        (s.active === "" || s.tasks.some((t) => t.id === s.active)) &&
+        Array.isArray(s.events)
+      ) {
+        try {
+          return migrate(s);
+        } catch {
+          readOnly = true;
+          return { ...s, personal: seed().personal };
+        }
+      }
+      readOnly = true;
+    }
+  } catch {
+    readOnly = true;
+  }
+  return blankWorkspace();
+}

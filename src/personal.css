@@ -1,0 +1,112 @@
+.modal.personalCenter {
+  width: min(630px, calc(100% - 24px));
+  overflow-wrap: anywhere;
+}
+.personalCenter label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  margin: 12px 0;
+}
+.personalCenter section,
+.personalCenter details {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  margin-top: 12px;
+}
+.personalCenter details {
+  border: none;
+  color: var(--sub);
+  font-size: 13px;
+  margin-top: 4px;
+  padding: 0;
+}
+.personalCenter summary {
+  cursor: pointer;
+}
+.personalCenter small,
+.personalCenter p {
+  color: var(--sub);
+  font-size: 13px;
+  line-height: 1.65;
+}
+.personalCenter h3 {
+  font-size: 16px;
+  margin: 4px 0;
+}
+.personalCenter button[aria-pressed] {
+  font-size: 13px;
+  min-height: 35px;
+  padding: 5px 10px;
+  background: #f4f6f5;
+  color: #40534c;
+}
+.personalCenter button[aria-pressed="true"] {
+  background: #176251;
+  color: white;
+}
+.personalCenter .tabs {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+  gap: 5px;
+}
+.personalCenter .tabs button[aria-pressed="true"] {
+  background: #dbefe9;
+  color: #125343;
+}
+.personalCenter .field {
+  width: 100%;
+  min-width: 0;
+  margin: 4px 0 9px;
+}
+.personalCenter form .field {
+  display: block;
+}
+.personalCenter .habitBar .field {
+  flex: 1 1 170px;
+  margin: 0;
+}
+.personalCenter .habitBar h3 {
+  flex: 1 1 130px;
+}
+.soulNow {
+  border-left: 3px solid #19735f;
+  background: #f1f8f5;
+  padding: 12px 14px;
+  font-size: 14px;
+  margin-bottom: 6px;
+}
+.soulNow p,
+.soulLog p {
+  margin: 4px 0;
+}
+.soulLog {
+  max-height: 228px;
+  overflow-y: auto;
+  font-size: 14px;
+}
+.soulLog .habitBar {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+}
+.soulLog .habitBar > div {
+  flex: 1 1 175px;
+}
+.soulLog p strong {
+  color: #176251;
+}
+.soulHeading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.soulHeading .secondary {
+  min-height: 32px;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+.personalCenter form.habitBar .field {
+  margin: 0;
+}

@@ -1,0 +1,442 @@
+import { modelUi, startModelUi } from "./uiMetrics.ts";
+import { patchIntent } from "./studioPatch.ts";
+import { advice } from "./routing.ts";
+import { brief } from "./team.ts";
+import { lang, tr } from "./i18n.ts";
+import { scoped } from "./identity.ts";
+import { notifyAuthRequired } from "./authClient.ts";
+import { z } from "zod/v4";
+import { composeIntent } from "./services.ts";
+import { design, definition } from "./studio.ts";
+import { archetypeIntent } from "./ui/archetypes.ts";
+import { assertPureViewSpec } from "./ui/datasets.ts";
+import { viewportClassSchema } from "./ui/responsive.ts";
+import {
+  SseLineParser,
+  streamRevisionSchema,
+  streamRunIdSchema,
+  streamSurfaceIdSchema,
+} from "./ui/stream.ts";
+import { personalContext } from "./personal.ts";
+import { discoveryIntent } from "./discover.ts";
+import { attachmentWireSchema, MAX_ATTACHMENTS } from "./attachments.ts";
+import { surfaceContextSchema } from "./surfaceContext.ts";
+
+export const providers = ["codex"] as const;
+export type Provider = (typeof providers)[number];
+export type Mode = Provider | "demo";
+export const streamProviders = [
+  "codex",
+  "antigravity",
+  "acp",
+  "openai-compatible",
+  "demo-stream",
+] as const;
+export type StreamProviderId = (typeof streamProviders)[number];
+
+export const streamModeKey = scoped("personal-agent.stream.1");
+export type StreamMode = "off" | "stream" | "demo-stream";
+const STREAM_FAULTS = new Set([
+  "none",
+  "out_of_order",
+  "duplicate",
+  "abort",
+  "error",
+  "malicious",
+]);
+type StreamFault =
+  "none" | "out_of_order" | "duplicate" | "abort" | "error" | "malicious";
+
+export function savedStreamMode(): StreamMode {
+  try {
+    if (typeof location !== "undefined" && location.search) {
+      const q = new URLSearchParams(location.search).get("stream");
+      if (q === "demo-stream") return "demo-stream";
+      if (q === "1" || q === "true" || q === "stream") return "stream";
+      if (q === "0" || q === "off") return "off";
+    }
+    const raw =
+      typeof localStorage !== "undefined" ? localStorage.getItem(streamModeKey) : null;
+    if (raw === "demo-stream" || raw === "stream" || raw === "off") return raw;
+  } catch {
+    /* ignore storage errors */
+  }
+  return "off";
+}
+
+export function saveStreamMode(next: StreamMode) {
+  try {
+    if (next === "off") localStorage.removeItem(streamModeKey);
+    else localStorage.setItem(streamModeKey, next);
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+export function savedStreamParams(): { delayMs?: number; fault?: StreamFault } {
+  try {
+    if (typeof location === "undefined" || !location.search) return {};
+    const params = new URLSearchParams(location.search);
+    const out: { delayMs?: number; fault?: StreamFault } = {};
+    const d = params.get("delayMs");
+    if (d !== null && /^\d+$/.test(d) && Number(d) <= 2000) out.delayMs = Number(d);
+    const f = params.get("fault");
+    if (f && STREAM_FAULTS.has(f)) out.fault = f as StreamFault;
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export const labels = {
+  codex: "Codex",
+  get demo() {
+    return tr("本地演示");
+  },
+};
+export const accessSchema = z.strictObject({
+  available: z.boolean(),
+  detail: z.string().max(150),
+});
+export type Access = z.infer<typeof accessSchema>;
+
+export const providerStatusSchema = z.strictObject({
+  id: z.enum(streamProviders),
+  available: z.boolean(),
+  detail: z.string().max(150),
+  streamingOps: z.boolean(),
+});
+export type ProviderStatusInfo = z.infer<typeof providerStatusSchema>;
+
+export const acpStatusSummarySchema = z.strictObject({
+  available: z.boolean(),
+  detail: z.string().max(150),
+  activeAgentId: z.string().max(48),
+  installedCount: z.int().nonnegative().max(64),
+  installedAgents: z.array(z.string().max(48)).max(64),
+});
+export type AcpStatusSummaryInfo = z.infer<typeof acpStatusSummarySchema>;
+
+export const statuses = z.strictObject({
+  codex: accessSchema,
+  antigravity: accessSchema.optional(),
+  acp: acpStatusSummarySchema.optional(),
+  provider: providerStatusSchema.optional(),
+  providers: z.partialRecord(z.enum(streamProviders), providerStatusSchema).optional(),
+});
+
+const text = z
+  .string()
+  .trim()
+  .min(1)
+  .max(280)
+  .regex(/^[^\p{Cc}\p{Cf}]+$/u);
+const day = z.iso.date().regex(/^(19|20|21)/);
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const index = z.number().int().min(1).max(100);
+const minutes = z.number().int().min(1).max(1439);
+const slot = z.strictObject({ date: day, start: time, end: time });
+const items = z.array(text).min(1).max(20);
+
+export const command = z.strictObject({
+  lang: z.enum(["en", "zh"]).default("en"),
+  viewport: viewportClassSchema.optional(),
+  personal: personalContext.optional(),
+  surfaceContext: surfaceContextSchema.optional(),
+  attachments: z.array(attachmentWireSchema).max(MAX_ATTACHMENTS).optional(),
+  harness: z
+    .strictObject({
+      toolGuidance: z.array(text).max(8),
+      defaultCollaboration: z.enum(["solo", "suggest-readonly"]).optional(),
+    })
+    .optional(),
+  provider: z.enum(providers),
+  routing: z.enum(["assess", "solo"]).optional(),
+  app: definition.optional(),
+  text: z
+    .string()
+    .trim()
+    .min(1)
+    .max(280)
+    .refine((v) => !/[\p{Cc}\p{Cf}]/u.test(v.replace(/\r?\n/g, ""))),
+  today: day,
+  activePlan: index.nullable(),
+  activeList: index.nullable(),
+  plans: z
+    .array(
+      z.strictObject({ title: text, original: slot.nullable(), draft: slot.nullable() }),
+    )
+    .max(100),
+  lists: z
+    .array(
+      z.strictObject({
+        title: text,
+        items: z
+          .array(
+            z.strictObject({ label: text, done: z.boolean(), important: z.boolean() }),
+          )
+          .max(100),
+      }),
+    )
+    .max(100),
+});
+
+export const streamOptionsSchema = z.strictObject({
+  runId: streamRunIdSchema.optional(),
+  surfaceId: streamSurfaceIdSchema.optional(),
+  baseRevision: streamRevisionSchema.optional(),
+  delayMs: z.number().int().min(0).max(2000).optional(),
+  fault: z
+    .enum(["none", "out_of_order", "duplicate", "abort", "error", "malicious"])
+    .optional(),
+});
+export const streamCommand = command.omit({ provider: true }).extend({
+  provider: z.enum(streamProviders),
+  stream: streamOptionsSchema.optional(),
+});
+export type StreamCommand = z.infer<typeof streamCommand>;
+
+export const assignment = z.strictObject({
+  lang: z.enum(["en", "zh"]),
+  brief,
+  personal: personalContext,
+});
+export type Assignment = z.infer<typeof assignment>;
+export type Command = z.infer<typeof command>;
+
+export const creationResult = z.strictObject({
+  intent: z.union([
+    advice,
+    discoveryIntent,
+    archetypeIntent,
+    design,
+    composeIntent,
+    z.strictObject({
+      action: z.literal("schedule"),
+      title: text,
+      date: day,
+      start: time,
+      minutes,
+    }),
+    z.strictObject({
+      action: z.literal("move"),
+      plan: index,
+      date: day,
+      start: time,
+      minutes,
+    }),
+    z.strictObject({
+      action: z.literal("option"),
+      option: z.number().int().min(1).max(2),
+    }),
+    z.strictObject({
+      action: z.literal("createList"),
+      title: text,
+      items: z.array(text).max(20),
+    }),
+    z.strictObject({ action: z.literal("add"), list: index, items }),
+    z.strictObject({
+      action: z.enum(["done", "undo", "star", "unstar"]),
+      list: index,
+      item: index,
+    }),
+    z.strictObject({ action: z.literal("openList"), list: index }),
+    z.strictObject({ action: z.literal("openPlan"), plan: index }),
+    z.strictObject({
+      action: z.literal("clarify"),
+      reason: z.enum(["ambiguous", "time", "unsupported", "confirm"]),
+    }),
+  ]),
+});
+export const revisionResult = z.strictObject({
+  intent: z.union([
+    patchIntent,
+    z.strictObject({
+      action: z.literal("clarify"),
+      reason: z.enum(["ambiguous", "unsupported"]),
+    }),
+  ]),
+});
+export const result = z.union([creationResult, revisionResult]);
+export type Intent = z.infer<typeof result>["intent"];
+
+const PURE_INTENT_ACTIONS = new Set(["design", "archetype", "patch", "compose"]);
+export function parsePureIntent(raw: unknown): Intent {
+  const parsed = result.parse(raw).intent;
+  if (PURE_INTENT_ACTIONS.has(parsed.action))
+    assertPureViewSpec(parsed, "ModelIntent:" + parsed.action);
+  return parsed;
+}
+
+export const messages = {
+  get offline() {
+    return tr("部署机上的 Codex 服务不可用，请检查本机服务。");
+  },
+  get timeout() {
+    return tr("模型请求超时，未应用改动。");
+  },
+  get invalid() {
+    return tr("模型没有返回有效指令，未应用改动。");
+  },
+  get failed() {
+    return tr("Codex 调用失败，请检查 WSL 上的服务商配置、网络与额度。");
+  },
+  get limit() {
+    return tr("当前客户端额度不足或请求受限。");
+  },
+  get login() {
+    return tr("服务商未接受当前认证，请检查 WSL 的 Codex 配置。");
+  },
+  get unavailable() {
+    return tr("WSL 的 Codex 客户端或工具隔离检查未通过，未应用改动。");
+  },
+  get busy() {
+    return tr("Codex 正在处理其他请求，请稍后再试。");
+  },
+  get input() {
+    return tr("输入、时间或工作区大小超出范围，请检查后重试。");
+  },
+};
+export type Failure = keyof typeof messages;
+export const failure = z.strictObject({
+  error: z.enum(Object.keys(messages) as [Failure, ...Failure[]]),
+});
+export const maxBytes = 24 * 1024;
+
+async function fetchBridge(
+  url: string,
+  data: unknown,
+  signal: AbortSignal,
+  metricId?: string,
+  extraHeaders?: Record<string, string>,
+): Promise<Response> {
+  const body = JSON.stringify(data);
+  if (new TextEncoder().encode(body).length > maxBytes) throw Error(messages.input);
+  if (metricId) startModelUi(metricId);
+  return fetch(url, {
+    method: "POST",
+    credentials: "same-origin",
+    redirect: "error",
+    signal,
+    headers: {
+      "Content-Type": "application/json",
+      "X-Personal-Agent": "1",
+      "X-UnApp-Language": lang,
+      ...extraHeaders,
+    },
+    body,
+  })
+    .then((res) => {
+      if (res.status === 401) notifyAuthRequired();
+      return res;
+    })
+    .catch(() => {
+      if (metricId) modelUi(metricId, null);
+      throw Error(signal.aborted ? messages.timeout : messages.offline);
+    });
+}
+
+async function readBridgeJson(response: Response, metricId?: string): Promise<unknown> {
+  if (metricId) modelUi(metricId, response.headers.get("X-Unapp-Usage"));
+  const value: unknown = await response.json().catch(() => {
+    throw Error(messages.offline);
+  });
+  const err = failure.safeParse(value);
+  if (err.success) throw Error(messages[err.data.error]);
+  if (!response.ok) throw Error(messages.failed);
+  return value;
+}
+
+export async function post(
+  path: "coordinate" | "delegate" | "status" | "intent" | "mcp" | "reflect",
+  data: unknown,
+  signal: AbortSignal,
+  metricId?: string,
+) {
+  return readBridgeJson(
+    await fetchBridge("/api/" + path, data, signal, metricId),
+    metricId,
+  );
+}
+
+export type StreamPostResult =
+  { fallback: true } | { fallback: false; completed: boolean; json?: unknown };
+
+export async function postStream(
+  data: StreamCommand,
+  onEvent: (raw: unknown) => void,
+  signal: AbortSignal,
+  metricId?: string,
+  query = "",
+): Promise<StreamPostResult> {
+  const trackedId = data.provider !== "demo-stream" ? metricId : undefined;
+  const response = await fetchBridge(
+    "/api/intent/stream" + (query ? `?${query}` : ""),
+    data,
+    signal,
+    trackedId,
+    { Accept: "text/event-stream" },
+  );
+  if ([404, 405, 501].includes(response.status)) {
+    if (trackedId) modelUi(trackedId, "none");
+    return { fallback: true };
+  }
+  if (!(response.headers.get("content-type") ?? "").includes("text/event-stream")) {
+    return {
+      fallback: false,
+      completed: true,
+      json: await readBridgeJson(response, trackedId),
+    };
+  }
+  if (!response.ok || !response.body) {
+    if (trackedId) modelUi(trackedId, null);
+    throw Error(messages.failed);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const parser = new SseLineParser();
+  let measuredUsage: string | null = response.headers.get("X-Unapp-Usage");
+
+  const dispatchMessage = (rawData: string) => {
+    const trimmed = rawData.trim();
+    if (!trimmed) return;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return;
+    }
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      (parsed as Record<string, unknown>).type === "commit" &&
+      typeof (parsed as Record<string, unknown>).usage === "string"
+    )
+      measuredUsage = (parsed as Record<string, unknown>).usage as string;
+    onEvent(parsed);
+  };
+
+  try {
+    while (!signal.aborted) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      for (const msg of parser.push(decoder.decode(value, { stream: true })))
+        dispatchMessage(msg.data);
+    }
+    if (!signal.aborted) {
+      for (const msg of parser.push(decoder.decode()).concat(parser.flush()))
+        dispatchMessage(msg.data);
+    }
+  } catch {
+    if (trackedId) modelUi(trackedId, null);
+    throw Error(signal.aborted ? messages.timeout : messages.offline);
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      /* ignore */
+    }
+  }
+  if (trackedId) modelUi(trackedId, measuredUsage ?? "none");
+  return { fallback: false, completed: !signal.aborted };
+}

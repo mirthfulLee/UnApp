@@ -1,0 +1,83 @@
+# Managed MCP Connectors (Read-Only & Two-Phase Controlled Writes)
+
+[Back to README](../README.md) · [Docs Index](README.md) · [简体中文](MCP_CONNECTORS.zh-CN.md)
+
+UnApp manages all external and local data connectors through its loopback MCP Host (`bridge/host.ts`). Every connector enforces explicit per-browser grants, strict Zod I/O schemas, `readOnlyHint` annotations, `Dataset` + `DataBinding` hydration into classic archetypes, **immediate revocation clearing**, and **host-enforced two-phase confirmation (`write_preview` → `confirm`)** for controlled write actions.
+
+---
+
+## 1. `local-files` — Controlled Local Workspace Connector
+
+Implemented in `bridge/localFiles.ts` and exposed over stdio in `bridge/server.ts`.
+
+### Zero-Config Default & Custom Whitelist Root
+- **Zero-config default**: Points to the built-in sample directory `bridge/sample-workspace/`.
+- **Visual Runtime Settings**: Open **Settings → Runtime & connectors** (`/api/runtime/settings`) to change the allowed directory at runtime (persisted to `~/.config/unapp/runtime.json` with `0600` permissions, or `UNAPP_RUNTIME_CONFIG` for isolated tests). The server strictly rejects `/`, system directories, `~`, and sensitive user folders (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config`, `~/.kube`, `~/.codex`, etc.).
+- **Environment override**: Set `UNAPP_LOCAL_FILES_ROOT=/path/to/folder` before starting UnApp preview (takes precedence over `runtime.json`).
+
+```sh
+UNAPP_LOCAL_FILES_ROOT=~/notes npm run preview
+```
+
+### Read-Only & Two-Phase Controlled Write Tools
+| Tool | Mode | Purpose |
+| --- | --- | --- |
+| `list_files` | `readOnlyHint: true` | Lists safe files and subdirectories under the allowed root or relative folder |
+| `search_text` | `readOnlyHint: true` | Bounded case-insensitive text search across non-binary, non-sensitive files |
+| `read_excerpt` | `readOnlyHint: true` | Reads a bounded line slice (`startLine`, `maxLines`) of a single safe text file |
+| `workspace_summary` | `readOnlyHint: true` | Returns file/folder counts, byte totals, extension breakdown, and recent files |
+| `append_note` | Two-phase write only | Safely appends text to an existing `.md` / `.txt` note inside root; re-checks `mtimeMs` + `sha256` before write to prevent silent overwrite conflicts |
+| `create_draft` | Two-phase write only | Atomically creates (`O_CREAT \| O_EXCL`) a new `.md` / `.txt` draft inside root; strictly refuses overwriting existing files or deleting any file |
+
+### Security Boundaries (Unit-Tested)
+1. **Realpath Root Boundary**: Resolves both root and target via `fs.realpathSync` and verifies `targetReal === rootReal || targetReal.startsWith(rootReal + sep)`.
+2. **Traversal & Absolute Path Blocking**: Rejects `..`, `.` segments, leading `/`, `~`, `\\`, drive letters (`C:`), and control characters before touching the filesystem.
+3. **Symlink Escape Prevention**: Walks every path segment with `lstatSync` + `realpathSync`; rejects broken symlinks, symlinks targeting outside root, in-root symlinks pointing at sensitive files, and **all writes through any symlink**.
+4. **Sensitive Credential Denylist**: Blocks `.git`, `.env`, `.env.*`, `*.key`, `*.pem`, `*.p12`, `*.pfx`, `*.crt`, `id_rsa*`, `id_ed25519*`, `.npmrc`, `.netrc`, `.aws`, `.ssh`, `secrets.json`, `credentials.json`, and `services.json`.
+5. **Size, Extension & Binary Protection**: Enforces a `256 KiB` text limit, blocks binary files, and restricts writes strictly to `.md` and `.txt`.
+6. **Two-Phase Host Gate**: Direct `{ op: "call", tool: "append_note" | "create_draft" }` is schema-rejected at `bridge/host.ts`. Every write requires `{ op: "write_preview" }` (generating a single-use 120s token with full preview) followed by explicit user `{ op: "confirm", token }`.
+
+---
+
+## 2. `github` — Controlled GitHub Issues, PRs, Repos & Comments Connector
+
+Implemented in `bridge/githubMcp.ts` and exposed over stdio in `bridge/server.ts`.
+
+### Read-Only & Two-Phase Controlled Write Tools
+| Tool | Mode | Purpose |
+| --- | --- | --- |
+| `list_issues` | `readOnlyHint: true` | Lists repository issues (filters out pull requests on GitHub REST `/issues`) |
+| `list_issue_comments` | `readOnlyHint: true` | Reads comments on an issue or PR (including isolated mock comments for immediate readback) |
+| `list_prs` | `readOnlyHint: true` | Lists pull requests with draft state, head/base branches, author, and labels |
+| `search_repos` | `readOnlyHint: true` | Searches repositories sorted by stars |
+| `comment_issue` | Two-phase write only | Submits a comment to `owner/repo` `#issueNumber` after preview + explicit confirmation |
+
+### Two Operating Modes
+1. **Offline Mock (`mode: "mock"`)**: Zero-config, zero-network fixtures that hydrate directly into UnApp's `inbox` (GitHub Issue Triage) and `board` (GitHub PR Board) classic archetypes. Confirmed `comment_issue` writes to isolated in-memory state so `list_issues` and `list_issue_comments` reflect the new comment immediately.
+2. **Live REST (`mode: "live"`)**:
+   - Without a token: performs public read-only queries against `https://api.github.com` (live `comment_issue` is rejected without `GITHUB_TOKEN`).
+   - With `GITHUB_TOKEN`: attaches `Authorization: Bearer <token>` on the server side only. **`GITHUB_TOKEN` is never returned to the browser, never logged, and never persisted in `localStorage` or SQLite.**
+   - Optional `UNAPP_GITHUB_ALLOWED_REPOS=owner/repo1,owner/repo2` restricts which repositories may receive live comments.
+   - Custom API base (`UNAPP_GITHUB_API_BASE`): allows pointing at a local mock HTTP server (`http://127.0.0.1:<port>`) for offline integration tests, or an HTTPS GitHub Enterprise endpoint.
+   - Clean error handling for HTTP `401`, `403` (rate limit vs. forbidden), `404`, and `429` without echoing tokens.
+
+```sh
+GITHUB_TOKEN=ghp_your_readonly_token npm run preview
+```
+
+---
+
+## 3. Dataset Hydration & Immediate Revocation Clearing
+
+1. Opening **Workspace Files (`local-files`)**, **GitHub Issues (`inbox`)**, or **GitHub PR Board (`board`)** connects the MCP service, requests read authorization, and hydrates rows through `hydrateMiniMcpDataset` (`src/data/store.ts`) using controlled dataset IDs (`mcp:local-files:list_files`, `mcp:github:list_issues`, `mcp:github:list_prs`).
+2. Clicking **Revoke access** (either in the Studio connector bar or in **MCP Services**) calls `{ op: "revoke", id }` on the MCP Host and runs `revokeCapabilityInWorkspace`:
+   - Sets the dataset status to `"revoked"`, deletes `data` and `readKey`, and empties `task.rows`.
+   - Emits `capability:revoked` on `dataChannel`, immediately clearing any open `local-files` text search results or file excerpts.
+   - Rejects further tool calls until the user explicitly re-authorizes read access.
+
+---
+
+## 4. Compatibility: Google Workspace & External HTTPS MCP
+
+- **Google Workspace OAuth + PKCE & Offline Mock**: Fully preserved under **MCP Services → Google Workspace** (`/api/google` and `/api/mock-google`). See [GOOGLE.md](GOOGLE.md) and [GOOGLE-MOCK.md](GOOGLE-MOCK.md).
+- **External Read-Only HTTPS MCP Overrides**: Deployment owners can still override any managed service ID in `~/.config/unapp/services.json` (`chmod 600`) with a Streamable HTTP HTTPS endpoint and optional server-only Bearer token. See [MCP.md](MCP.md).

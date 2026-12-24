@@ -1,0 +1,129 @@
+.conversationLink {
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  max-width: 100%;
+  gap: 6px;
+  color: var(--accent);
+  font-size: 13px;
+  min-height: 34px;
+  margin: 0 0 4px;
+  padding: 2px 6px;
+}
+.conversationLink svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.conversationLink span {
+  white-space: nowrap;
+  flex: none;
+}
+.conversationLink small {
+  color: var(--sub);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-left: 6px;
+}
+.historyList .past {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.historyList .past button:first-child {
+  min-width: 0;
+  flex: 1;
+}
+.historyList .conversationLink {
+  width: auto;
+  margin: 0;
+  gap: 5px;
+  flex: none;
+}
+.historyList .conversationLink svg {
+  color: inherit;
+}
+.modal.transcript {
+  width: min(560px, calc(100% - 24px));
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.transcript .modalHead {
+  position: sticky;
+  top: -24px;
+  background: white;
+  margin: -24px 0 0;
+  padding: 18px 0 14px;
+  border-bottom: 1px solid var(--line);
+}
+.transcript .modalHead h2 {
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.transcript .modalHead button {
+  flex: none;
+}
+.transcript .archiveHint {
+  font-size: 13px;
+  color: var(--sub);
+  margin-top: 14px;
+}
+.transcript section {
+  padding: 16px 0;
+}
+.transcript section + section {
+  border-top: 1px solid var(--line);
+}
+.transcript section:last-child {
+  padding-bottom: 0;
+}
+.transcript section div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  justify-content: space-between;
+  color: var(--sub);
+  font-size: 13px;
+}
+.transcript time,
+.transcript section span {
+  font-size: 12px;
+}
+.transcript p {
+  white-space: pre-wrap;
+  margin: 14px 0 0;
+  line-height: 1.6;
+}
+.transcript section p {
+  color: var(--ink);
+  margin: 5px 0 14px;
+}
+.transcript section p:last-child {
+  background: #edf7f3;
+  border-radius: 8px;
+  color: var(--dark);
+  padding: 10px 12px;
+  margin-bottom: 0;
+}
+@media (max-width: 660px) {
+  .modal.transcript:not(.drawer) {
+    padding: 16px;
+  }
+  .transcript .modalHead {
+    top: -16px;
+    margin-top: -16px;
+    padding: 12px 0;
+  }
+  .transcript .modalHead h2 {
+    font-size: 16px;
+  }
+  .conversationLink,
+  .historyList .past button {
+    min-height: 42px;
+  }
+}

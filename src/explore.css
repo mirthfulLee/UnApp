@@ -1,0 +1,145 @@
+.explore {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.exHeading,
+.exForm,
+.exRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.explore h1 {
+  font-size: 24px;
+  margin: 0;
+}
+.explore h2 {
+  font-size: 17px;
+  margin: 24px 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.explore h3 {
+  font-size: 16px;
+  margin: 6px 0;
+}
+.explore p,
+.explore small {
+  color: var(--sub);
+  margin: 5px 0 10px;
+}
+.explore small {
+  font-size: 12px;
+  display: block;
+}
+.explore [role="alert"] {
+  color: #91351c;
+}
+.explore a:not(.leaflet-control a) {
+  color: #115f72;
+  text-decoration: none;
+}
+.explore a:hover {
+  text-decoration: underline;
+}
+.explore a svg {
+  display: inline;
+  width: 14px;
+  height: 14px;
+  vertical-align: middle;
+}
+.exHeading button[aria-pressed] {
+  padding: 6px 12px;
+  font-size: 13px;
+  min-height: 36px;
+}
+.explore button[aria-pressed="true"] {
+  background: #d7ede4;
+  color: #124b3c;
+}
+.exForm {
+  margin: 15px 0;
+}
+.exForm .field {
+  flex: 1 1 110px;
+  width: 0;
+  min-width: 0;
+}
+.explore input[type="number"] {
+  width: 100px;
+}
+.explore article,
+.exRow {
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+}
+.explore .exInfo {
+  padding: 10px;
+  background: #fff4df;
+  color: #71490c;
+  border-radius: 6px;
+}
+.exRow > div:first-child {
+  flex: 1 1 220px;
+}
+.exCompare,
+.exChoices {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+}
+.exChoices button,
+.exChosen,
+.exCompare article {
+  border-radius: 6px;
+  display: block;
+  text-align: left;
+  padding: 12px 14px;
+  border: 1px solid var(--edge);
+}
+.exChoices button:hover,
+.exChosen {
+  background: #f2f9f6;
+}
+.exChoices small {
+  margin-bottom: 0;
+}
+.exChosen button {
+  margin-right: 12px;
+  color: var(--accent);
+}
+.exMap {
+  height: 310px;
+  width: 100%;
+  border-radius: 6px;
+  isolation: isolate;
+  background-color: #f0f4f6;
+}
+.explore li {
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.explore ol {
+  padding-left: 26px;
+}
+@media (max-width: 570px) {
+  .explore h1 {
+    font-size: 21px;
+  }
+  .exHeading {
+    gap: 0;
+  }
+  .exForm {
+    gap: 6px;
+  }
+  .exForm button {
+    padding: 6px 10px;
+  }
+  .exMap {
+    height: 250px;
+  }
+}

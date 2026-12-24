@@ -1,0 +1,515 @@
+import { observeChoice } from "./uiChoices";
+import { usePreparations } from "./Preparation";
+import { rebase } from "./rebase";
+import { attach, type Preparation } from "./progressive";
+import { beginUi, markUi, finishUi, type UiPath } from "./uiMetrics";
+import { interrupted } from "./coordinate";
+import { stale, readDirectory } from "./identity";
+import { extensions } from "./extensions/index";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  workspaceCurrent,
+  LocalAgent,
+  type Outcome,
+  type StreamPreviewState,
+} from "./agent";
+import { revokeAttachmentUrls, type DraftAttachment } from "./attachments";
+import type { LiveSurfaceState } from "./surfaceContext";
+import { local, tr } from "./i18n";
+import { active, uid, type Workspace } from "./model";
+import { tree, type Mini } from "./studio";
+import { remember } from "./templates";
+import { DirtyStateTracker } from "./ui/stream";
+import {
+  commitRun,
+  forRun,
+  restoreDraft,
+  queueKey,
+  recoverQueue,
+  sendMode,
+  sendModeKey,
+  type Job,
+  type Policy,
+} from "./queue";
+import type { Mode, StreamMode } from "./protocol";
+import type { Update } from "./ui";
+
+type Pending = { base: Workspace; result: Workspace; review: string; job: Job };
+type Session = { state: unknown; setState: (value: Workspace) => void };
+export type StreamingSurface = StreamPreviewState & { jobId: string };
+
+export function useRequests(
+  agent: Session,
+  ready: boolean,
+  mode: Mode,
+  persist: (n: Workspace) => boolean,
+  streamMode?: StreamMode,
+) {
+  const early = usePreparations();
+  const [progressiveId, stage] = useState("");
+  const [streaming, setStreaming] = useState<StreamingSurface | null>(null);
+  const [formDraft, setFormDraft] = useState<Record<string, string>>({});
+  const dirtyRef = useRef<DirtyStateTracker>(new DirtyStateTracker());
+  // Memory-only per-job attachments (NEVER written to sessionStorage/localStorage/SQLite)
+  const jobAttachmentsRef = useRef(new Map<string, DraftAttachment[]>());
+  const liveSurfaceRef = useRef<LiveSurfaceState | undefined>(undefined);
+  const reportSurfaceState = useCallback((state: LiveSurfaceState) => {
+    liveSurfaceRef.current = state;
+  }, []);
+  const [jobs, setJobs] = useState(() =>
+    recoverQueue().map((j): Job =>
+      j.coordination ? { ...j, coordination: interrupted(j.coordination) } : j,
+    ),
+  );
+  const retry = useRef<number | undefined>(undefined);
+  const latest = useRef(jobs);
+  const [paused, pause] = useState(jobs.length > 0);
+  const [policy, choose] = useState<Policy>(sendMode);
+  const [error, warn] = useState("");
+  const [review, ask] = useState<Pending>();
+  const [revision, revise] = useState<{ id: string; text: string }>();
+  const current = useRef<LocalAgent | null>(null);
+  const first = jobs[0];
+  const held = !!first && first.id === revision?.id;
+  const running = ready && !paused && !review && !held ? first : undefined;
+
+  const publish = (n: Workspace) => {
+    agent.setState(n);
+    return persist(n);
+  };
+  const edit: Update = (fn) => {
+    const next = structuredClone(agent.state as Workspace);
+    fn(next);
+    publish(next);
+  };
+  const clearDirty = () => {
+    dirtyRef.current.clear();
+    setFormDraft({});
+  };
+
+  function editStreaming(fn: (task: Mini) => void) {
+    setStreaming((prev) => {
+      if (!prev) return prev;
+      const before = prev.task as Mini & { density?: "compact" | "comfortable" };
+      const next = structuredClone(before);
+      fn(next);
+      const t = dirtyRef.current;
+      if (next.search !== before.search) t.markSearch(next.search);
+      if (next.month !== before.month) t.markMonth(next.month);
+      if (next.order !== before.order && next.order) t.markOrder(next.order);
+      if (next.layout !== before.layout && next.layout) t.markLayout(next.layout);
+      if (next.limit !== before.limit) t.markLimit(next.limit);
+      if (next.density !== before.density && next.density) t.markDensity(next.density);
+      for (const k of new Set([
+        ...Object.keys(before.filter),
+        ...Object.keys(next.filter),
+      ])) {
+        if ((before.filter[k] ?? "") !== (next.filter[k] ?? ""))
+          t.markFilter(k, next.filter[k] ?? "");
+      }
+      return { ...prev, task: next };
+    });
+  }
+  const markDraftField = (fieldId: string, value: string) => {
+    dirtyRef.current.markDraftField(fieldId, value);
+    setFormDraft((prev) => ({ ...prev, [fieldId]: value }));
+  };
+  const clearFormDraft = () => setFormDraft({});
+  const markSelected = (rowId: string | undefined) =>
+    dirtyRef.current.markSelected(rowId);
+
+  function change(items: Job[], strict = false) {
+    latest.current = items;
+    setJobs(items);
+    try {
+      if (items.length) sessionStorage.setItem(queueKey, JSON.stringify(items));
+      else sessionStorage.removeItem(queueKey);
+    } catch {
+      if (strict) throw stale();
+    }
+  }
+  function select(p: Policy) {
+    try {
+      localStorage.setItem(sendModeKey, p);
+      choose(p);
+    } catch {
+      warn(local("Could not save send preference.", "无法保存发送偏好。"));
+    }
+  }
+  function valid(text: string, provider: Mode) {
+    if (!text.trim() || text.length > 280) return false;
+    if (
+      latest.current.length &&
+      provider === "demo" &&
+      /^(?:confirm|确定|同意|应用|确认|就这样)/i.test(text.trim())
+    ) {
+      warn(local("Review the proposal before confirming.", "请先核对待确认的提案。"));
+      return false;
+    }
+    return true;
+  }
+  function submit(
+    text: string,
+    source: string,
+    once: Policy = policy,
+    example = false,
+    recovery?: Preparation,
+    attachments?: DraftAttachment[],
+  ) {
+    if (review || !valid(text, mode)) return;
+    const items = latest.current;
+    if (
+      !source &&
+      early.active &&
+      items[0]?.id === early.active.id &&
+      early.active.text.trim() === text.trim()
+    ) {
+      warn(local("This request is already running.", "该请求正在处理中。"));
+      return;
+    }
+    if (items.length >= 24) {
+      warn(local("Queue full. Remove a request first.", "队列已满，请先移除一项。"));
+      return;
+    }
+    const job = { id: uid(), text, source, mode };
+    if (attachments?.length) {
+      jobAttachmentsRef.current.set(job.id, attachments);
+    }
+    if (recovery) early.transfer(recovery, job);
+    beginUi(job.id);
+    if (!example)
+      edit((s) => {
+        if (source) {
+          active(s).input = "";
+          active(s).note = "";
+        } else {
+          s.goal = "";
+          s.question = "";
+        }
+      });
+    warn("");
+    if (running && items[0]?.id === running.id && once === "interrupt") {
+      cancel();
+      change([job, ...items.slice(1)]);
+    } else change([...items, job]);
+  }
+  function cancel() {
+    early.end();
+    setStreaming(null);
+    clearDirty();
+    const a = current.current;
+    current.current = null;
+    a?.abortRun();
+    if (a?.flight) finishUi(a.flight.id, "error");
+  }
+  useEffect(() => {
+    const leave = () => {
+      cancel();
+      pause(true);
+    };
+    window.addEventListener("pagehide", leave);
+    return () => window.removeEventListener("pagehide", leave);
+  }, []);
+  function stop() {
+    const items = latest.current;
+    if (!running || items[0]?.id !== running.id) return;
+    cancel();
+    let restored = false;
+    edit((s) => {
+      restored = restoreDraft(s, running);
+    });
+    change(restored || items[0].coordination ? items.slice(1) : items);
+    pause(items.length > (restored ? 1 : 0));
+    warn(local("Stopped", "已停止"));
+  }
+  function remove(id: string) {
+    if (running?.id === id || review?.job.id === id || revision?.id === id) return;
+    const dropped = jobAttachmentsRef.current.get(id);
+    if (dropped) {
+      revokeAttachmentUrls(dropped);
+      jobAttachmentsRef.current.delete(id);
+    }
+    const tail = latest.current.filter((j) => j.id !== id);
+    finishUi(id, "error");
+    change(tail);
+    if (!tail.length) pause(false);
+  }
+  function beginRevision(job: Job) {
+    if (revision || review || job.id === running?.id || !latest.current.includes(job))
+      return;
+    revise({ id: job.id, text: job.text });
+  }
+  function saveRevision() {
+    if (!revision || review) return;
+    if (
+      extensions
+        .getRoutingAdvisor()
+        ?.parseProposal(revision.text, readDirectory().profiles)
+    ) {
+      warn(
+        local(
+          "Send manual delegations from the main input.",
+          "请在主输入框中发送手动委派。",
+        ),
+      );
+      return;
+    }
+    const items = latest.current;
+    const job = items.find((j) => j.id === revision.id);
+    if (!job || !valid(revision.text, job.mode)) return;
+    if (job.text !== revision.text && early.find(job)) early.detach(job);
+    change(items.map((j) => (j === job ? { ...j, text: revision.text } : j)));
+    revise(undefined);
+  }
+  function cancelRevision() {
+    if (revision && latest.current[0]?.id === revision.id) pause(true);
+    revise(undefined);
+  }
+  function resume(index?: number) {
+    if (revision || !paused) return;
+    const failed = first?.coordination?.failed;
+    if (failed?.length && (index === undefined || !failed.includes(index))) return;
+    retry.current = index;
+    warn("");
+    pause(false);
+  }
+  function settle(job: Job, message?: string) {
+    const usedAtts = jobAttachmentsRef.current.get(job.id);
+    if (usedAtts) {
+      revokeAttachmentUrls(usedAtts);
+      jobAttachmentsRef.current.delete(job.id);
+    }
+    early.end();
+    setStreaming(null);
+    let restored = true;
+    if (message) {
+      clearDirty();
+      finishUi(job.id, "error");
+      warn(message);
+      edit((s) => {
+        restored = restoreDraft(s, job);
+      });
+    }
+    const rest = latest.current.filter(
+      (j) => j.id !== job.id || (!restored && !j.coordination),
+    );
+    change(rest);
+    pause(!!message && !!rest.length);
+  }
+  function commit(p: Pending) {
+    if (
+      p.result.tasks.some((t) => t.kind === "decision" && t.id === p.job.id) &&
+      !workspaceCurrent()
+    )
+      throw stale();
+    const id = p.job.id;
+    const path: UiPath = current.current?.path ?? "model";
+    const pendingCache = current.current?.pendingCache;
+    const live = agent.state as Workspace;
+    const draft = early.find(p.job);
+    if ((draft || current.current?.modelPatch) && !workspaceCurrent()) throw stale();
+    const patch = current.current?.modelPatch;
+    const next = patch
+      ? rebase(live, p.base, p.job, patch)
+      : commitRun(live, p.base, p.result, p.job);
+    const target = next.tasks.find((t) => t.id === p.result.active);
+    if (target?.kind === "mini") {
+      Object.assign(target, dirtyRef.current.mergeInto(target));
+      tree(target);
+    }
+    const applied =
+      draft &&
+      target &&
+      !live.tasks.some((t) => t.id === target.id) &&
+      attach(target, draft);
+    if (path === "model" && target?.kind === "mini" && !p.job.source) stage(target.id);
+    if (applied && draft.layout && target.kind === "mini") {
+      const memory = next.personal[target.lane ?? "demo"];
+      if (!memory.paused && !memory.evolution.paused)
+        observeChoice(target, "layout", draft.layout);
+    }
+    markUi(id, "render");
+    setStreaming(null);
+    const persisted = publish(next);
+    if (persisted && applied) early.drop(id);
+    if (persisted && pendingCache) {
+      void remember(
+        pendingCache.plan,
+        pendingCache.intent,
+        new AbortController().signal,
+      ).then((sig) => {
+        if (!sig) return;
+        const found = (agent.state as Workspace).tasks.find(
+          (t) => t.id === pendingCache.taskId,
+        );
+        if (found && !found.intentSignature) {
+          edit((s) => {
+            const t = s.tasks.find((x) => x.id === pendingCache.taskId);
+            if (t) t.intentSignature = sig;
+          });
+        }
+      });
+    }
+    requestAnimationFrame(() => finishUi(id, path));
+  }
+  function resolve(approved: boolean) {
+    if (!review) return;
+    ask(undefined);
+    try {
+      if (approved) commit(review);
+      settle(
+        review.job,
+        approved ? undefined : local("Change cancelled.", "已取消改动。"),
+      );
+    } catch (e) {
+      settle(review.job, (e as Error).message);
+    }
+  }
+  useEffect(() => {
+    if (!running) return;
+    const job = running;
+    beginUi(job.id);
+    markUi(job.id, "route");
+    dirtyRef.current = new DirtyStateTracker();
+    setFormDraft({});
+    setStreaming(null);
+    let base: Workspace;
+    if (job.mode !== mode) {
+      settle(
+        job,
+        local(
+          "Provider changed. Check the draft before sending.",
+          "模型设置已变更，请核对草稿后再发送。",
+        ),
+      );
+      return;
+    }
+    try {
+      base = forRun(agent.state as Workspace, job);
+      if (active(base)?.kind === "decision") base.goal = job.text;
+    } catch (e) {
+      settle(job, (e as Error).message);
+      return;
+    }
+    const client = new LocalAgent(structuredClone(base));
+    current.current = client;
+    client.streamMode = streamMode;
+    client.dirtyTracker = dirtyRef.current;
+    client.attachments = jobAttachmentsRef.current.get(job.id);
+    client.liveSurface = liveSurfaceRef.current;
+    client.onStreamPreview = (preview) => {
+      if (current.current === client)
+        setStreaming(preview ? { jobId: job.id, ...preview } : null);
+    };
+    let startedDirectory: string | undefined;
+    client.onWaiting = () => {
+      startedDirectory = JSON.stringify(readDirectory());
+      if (
+        current.current === client &&
+        latest.current[0]?.id === job.id &&
+        (early.drafts.length < 24 || early.find(job))
+      )
+        early.start(job);
+    };
+    client.flight = {
+      id: job.id,
+      state: job.coordination,
+      retry: retry.current,
+      save: (coordination) => {
+        if (
+          !workspaceCurrent() ||
+          current.current !== client ||
+          latest.current[0]?.id !== job.id
+        )
+          throw stale();
+        change([{ ...job, coordination }, ...latest.current.slice(1)], true);
+      },
+    };
+    retry.current = undefined;
+    client.setMessages([{ role: "user", id: uid(), content: job.text.trim() }]);
+    async function run() {
+      try {
+        const response = await client.runAgent({
+          forwardedProps: {
+            newGoal: !job.source || active(base)?.kind === "decision",
+            mode: job.mode,
+            streamMode,
+          },
+        });
+        if (current.current !== client) return;
+        if (
+          startedDirectory &&
+          JSON.stringify(readDirectory()) !== startedDirectory &&
+          !latest.current[0]?.coordination
+        )
+          throw stale();
+        markUi(job.id, "apply");
+        const outcome: Outcome = response.result ?? {};
+        if (outcome.paused) {
+          finishUi(job.id, "error");
+          pause(true);
+          return;
+        }
+        if (outcome.cancelled || outcome.error)
+          return settle(job, outcome.error || local("Stopped", "已停止"));
+        if (outcome.pending) {
+          ask({
+            base,
+            job,
+            review: outcome.pending.review,
+            result: outcome.pending.next,
+          });
+          return;
+        }
+        commit({ base, job, review: "", result: client.state as Workspace });
+        settle(job);
+      } catch (e) {
+        if (current.current === client)
+          settle(job, e instanceof Error ? e.message : tr("指令未执行，请重试。"));
+      }
+    }
+    void run();
+    return () => {
+      if (current.current === client) {
+        current.current = null;
+        client.abortRun();
+      }
+    };
+  }, [running?.id]);
+
+  return {
+    early,
+    progressiveId,
+    streaming,
+    editStreaming,
+    formDraft,
+    markDraftField,
+    clearFormDraft,
+    markSelected,
+    reportSurfaceState,
+    retryDraft: (d: Preparation) => {
+      if (!latest.current.length && mode === d.mode)
+        submit(d.text, "", "queue", (agent.state as Workspace).goal !== d.text, d);
+    },
+    jobs,
+    running,
+    held,
+    paused,
+    policy,
+    select,
+    error,
+    review,
+    resolve,
+    submit,
+    stop,
+    resume,
+    remove,
+    revision,
+    beginRevision,
+    updateRevision: (text: string) => revise((r) => r && { ...r, text }),
+    saveRevision,
+    cancelRevision,
+    edit,
+  };
+}
+export type Requests = ReturnType<typeof useRequests>;

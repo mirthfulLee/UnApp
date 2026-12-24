@@ -1,0 +1,195 @@
+import "./decision.css";
+import { rationale } from "./routing";
+import { Check, Users, SlidersHorizontal, GitBranch } from "lucide-react";
+import { local as l } from "./i18n";
+import { skills } from "./identity";
+import { active } from "./model";
+import type { Decision, Report } from "./collaboration";
+import type { Update } from "./ui";
+
+export { Progress } from "./CoordinationProgress";
+function cell(report: Report, ref: number) {
+  return report.rows.find((row) => row.ref === ref)!;
+}
+export function matching(t: Decision) {
+  return (
+    t.summary?.ranking.filter((ref) =>
+      t.reports.every((r, i) => {
+        const value = cell(r, ref).value;
+        return !t.limits[i] || (value !== null && value <= Number(t.limits[i]));
+      }),
+    ) ?? []
+  );
+}
+export function DecisionBoard({
+  task: t,
+  update,
+}: {
+  task: Decision;
+  update: Update;
+}) {
+  const { plan: p, summary, reports } = t;
+  function edit(fn: (task: Decision) => void) {
+    update((n) => {
+      const task = active(n);
+      if (task?.kind === "decision" && task.id === t.id) fn(task);
+    });
+  }
+  const visible = matching(t);
+  return (
+    <article className="decision">
+      <div className="byline">
+        <Users size={16} />
+        {t.lead} · {l("Read-only", "只读")} · Codex × {t.calls}
+      </div>
+      <h1>{t.title}</h1>
+      <p className="question">{t.goal}</p>
+      {t.routingNote && <p className="routingNote">{t.routingNote}</p>}
+      <section className="verdict">
+        <b>
+          {t.lead} ·{" "}
+          {summary
+            ? l("Initial assessment", "初始建议")
+            : l("Independent answer", "独立回答")}
+        </b>
+        <p>{summary?.answer ?? p.answer}</p>
+      </section>
+      {summary && (
+        <>
+          <div className="limits">
+            <SlidersHorizontal size={18} />
+            {reports.map(
+              (r, i) =>
+                r.rows.some((c) => c.value !== null) && (
+                  <label key={i}>
+                    {r.metric} ≤ {r.unit}
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      placeholder={l("Any", "不限")}
+                      value={t.limits[i]}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        edit((x) => {
+                          x.limits[i] = v;
+                          if (x.chosen && !matching(x).includes(x.chosen))
+                            delete x.chosen;
+                        });
+                      }}
+                    />
+                  </label>
+                ),
+            )}
+            <button
+              disabled={!t.limits.some(Boolean)}
+              onClick={() =>
+                edit((x) => {
+                  x.limits = x.limits.map(() => "");
+                })
+              }
+            >
+              {l("Reset filters", "重置筛选")}
+            </button>
+          </div>
+          <div className="byline">
+            {visible.length}/{p.subjects.length} ·{" "}
+            {t.chosen
+              ? l("Selected", "已选") + " · " + p.subjects[t.chosen - 1]
+              : visible.length
+                ? l("Best remaining", "当前优先") +
+                  " · " +
+                  p.subjects[visible[0] - 1]
+                : l("No match. Relax a limit.", "无匹配方案，请放宽条件。")}
+          </div>
+          {visible.map((ref) => (
+            <section
+              key={ref}
+              className="choice"
+              data-selected={t.chosen === ref}
+            >
+              <div className="choiceHead">
+                <strong>{p.subjects[ref - 1]}</strong>
+                <button
+                  aria-pressed={t.chosen === ref}
+                  onClick={() =>
+                    edit((x) => {
+                      x.chosen = x.chosen === ref ? undefined : ref;
+                    })
+                  }
+                >
+                  {t.chosen === ref ? (
+                    <>
+                      <Check size={15} />
+                      {l("Selected", "已选")}
+                    </>
+                  ) : (
+                    l("Choose", "选择")
+                  )}
+                </button>
+              </div>
+              <div className="metrics">
+                {reports.map((r, i) => {
+                  const c = cell(r, ref);
+                  return (
+                    <div key={i}>
+                      <small>
+                        {r.metric} · {p.steps[i].pa}
+                      </small>
+                      {c.value !== null && (
+                        <strong>
+                          {c.value.toLocaleString()} {r.unit}
+                        </strong>
+                      )}
+                      <span>{c.detail}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+          <small>
+            {l(
+              "Selection stays here. Nothing will be booked or sent.",
+              "选择只保存在本地，不会预订或发送。",
+            )}
+          </small>
+          <details>
+            <summary>
+              <GitBranch size={16} /> {l("Assignments & sources", "分工与来源")}{" "}
+              · {p.steps.length}
+            </summary>
+            {p.steps.map((s, i) => (
+              <section key={i}>
+                <b>
+                  {i + 1} · {s.pa} / {skills[s.skill]}
+                </b>{" "}
+                ·{" "}
+                {s.after.length
+                  ? l("Uses steps ", "依赖步骤 ") + s.after.join(", ")
+                  : l("Independent", "独立执行")}
+                <p>{s.brief}</p>
+                {reports[i].rows.map((row) => (
+                  <div key={row.ref}>
+                    {p.subjects[row.ref - 1]} ·{" "}
+                    {row.value === null
+                      ? ""
+                      : row.value + " " + reports[i].unit + " · "}
+                    {row.detail}
+                  </div>
+                ))}
+              </section>
+            ))}
+            <small>
+              {t.lead} ← {p.steps.map((s) => s.pa).join(" + ")} ·{" "}
+              {l(
+                "User input and model analysis only. No live lookups.",
+                "仅使用用户输入和模型分析，未查询实时数据。",
+              )}
+            </small>
+          </details>
+        </>
+      )}
+    </article>
+  );
+}

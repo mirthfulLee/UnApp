@@ -1,0 +1,72 @@
+{
+  "name": "personal-agent",
+  "description": "UnApp — MIT-licensed, intent-first malleable UI runtime with 8 classic app archetypes, Data-View separation, streaming Op Patch, multi-provider AI, two-phase MCP connectors, SQLite persistence, and an encrypted session vault.",
+  "private": true,
+  "license": "MIT",
+  "version": "0.1.0",
+  "type": "module",
+  "homepage": "https://github.com/mirthfulLee/UnApp#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mirthfulLee/UnApp.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mirthfulLee/UnApp/issues"
+  },
+  "keywords": [
+    "unapp",
+    "malleable-ui",
+    "personal-agent",
+    "ag-ui",
+    "mcp",
+    "ai-agent",
+    "local-first",
+    "sqlite",
+    "react",
+    "typescript"
+  ],
+  "scripts": {
+    "pretest:mock": "node --test tests/googleMock.test.ts",
+    "test:mock": "npm run test:browser -- -g \"Google Mock\" --output=test-results-mock",
+    "check:google": "node --network-family-autoselection-attempt-timeout=3000 bridge/check-google.ts",
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4217 --strictPort",
+    "service:print": "node scripts/macos-service.mjs print",
+    "service:install": "node scripts/macos-service.mjs install",
+    "service:uninstall": "node scripts/macos-service.mjs uninstall",
+    "test": "node --test tests/*.test.ts",
+    "test:browser": "LD_LIBRARY_PATH=\"$PWD/node_modules/.browser/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\" FONTCONFIG_FILE=\"$PWD/tests/fonts.conf\" playwright test tests/browser.spec.ts --reporter=list"
+  },
+  "dependencies": {
+    "@ag-ui/antigravity": "^0.0.2",
+    "@ag-ui/client": "^1.0.7",
+    "@ag-ui/core": "^1.0.7",
+    "@agentclientprotocol/sdk": "^2.16.0",
+    "@modelcontextprotocol/ext-apps": "1.7.5",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@radix-ui/react-dialog": "^1.3.4",
+    "@radix-ui/react-dropdown-menu": "^2.2.4",
+    "@radix-ui/react-tooltip": "^1.4.4",
+    "@types/leaflet": "^1.9.21",
+    "date-fns": "^4.4.0",
+    "leaflet": "^1.9.4",
+    "lucide-react": "^0.525.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "rxjs": "^7.8.1",
+    "saxes": "^6.0.0",
+    "undici": "7.30.5",
+    "zod": "3.25"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "prettier": "^3.10.3",
+    "typescript": "5.9",
+    "vite": "^7.3.8"
+  }
+}

@@ -1,0 +1,120 @@
+.harnessModal {
+  width: min(720px, 94vw);
+  max-height: 86vh;
+  overflow: auto;
+}
+.harnessWrap {
+  display: grid;
+  gap: 14px;
+}
+.harnessSummary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+}
+.harnessStat {
+  border: 1px solid var(--line, #e3e6ea);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--surface, #f8f9fb);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.harnessStat small {
+  color: var(--muted, #5f6b7a);
+  font-size: 12px;
+}
+.harnessStat strong {
+  font-size: 16px;
+}
+.harnessActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.harnessNotice {
+  font-size: 13px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(17, 129, 106, 0.09);
+  color: var(--ink, #17202a);
+}
+.harnessKernelNote {
+  font-size: 12px;
+  color: var(--muted, #5f6b7a);
+  border-left: 3px solid #11816a;
+  padding: 6px 10px;
+  background: var(--surface, #f8f9fb);
+  border-radius: 4px;
+}
+.harnessSection,
+.harnessRuleList,
+.harnessLedger {
+  display: grid;
+  gap: 8px;
+}
+.harnessSection h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.harnessRuleItem,
+.harnessEntry {
+  border: 1px solid var(--line, #e3e6ea);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: grid;
+  gap: 6px;
+}
+.harnessEntry[data-harness-status="forgotten"] {
+  opacity: 0.65;
+}
+.harnessEntry[data-harness-status="rejected"] {
+  border-color: #d98276;
+}
+.harnessEntryHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.harnessPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+.harnessPill.active {
+  background: rgba(17, 129, 106, 0.14);
+  color: #0d6654;
+}
+.harnessPill.forgotten {
+  background: rgba(95, 107, 122, 0.15);
+  color: #495463;
+}
+.harnessPill.rejected {
+  background: rgba(180, 64, 48, 0.14);
+  color: #9e2f20;
+}
+.harnessMeta {
+  font-size: 12px;
+  color: var(--muted, #5f6b7a);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.harnessDiffPre {
+  margin: 6px 0 0;
+  padding: 8px;
+  border-radius: 8px;
+  background: #10161e;
+  color: #e6edf3;
+  font-size: 11px;
+  overflow-x: auto;
+  max-height: 180px;
+}

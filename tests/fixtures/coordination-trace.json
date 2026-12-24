@@ -1,0 +1,348 @@
+[
+  {
+    "ms": 43,
+    "input": {
+      "lang": "en",
+      "phase": "plan",
+      "lead": {
+        "name": "Iris",
+        "role": "Travel planner"
+      },
+      "goal": "Choose a synthetic trip. Rail: $60 fare + $10 transfer, 85 + 15 min. Bus: $35 + $5, 130 + 10 min. Air: $100 + $25, 45 + 20 min. Compare total costs and total times independently, then assess risk using both totals against $80 and 110 min caps. Recommend one.",
+      "available": [
+        {
+          "name": "Atlas",
+          "role": "Travel cost accountant",
+          "grants": [
+            "budget"
+          ]
+        },
+        {
+          "name": "Tempo",
+          "role": "Transit duration analyst",
+          "grants": [
+            "duration"
+          ]
+        },
+        {
+          "name": "Scout",
+          "role": "Risk analyst for joint budget and time constraints",
+          "grants": [
+            "risk"
+          ]
+        }
+      ]
+    },
+    "end": 26077,
+    "output": {
+      "route": "team",
+      "title": "Trip cost, duration and risk comparison",
+      "answer": "",
+      "subjects": [
+        "Rail",
+        "Bus",
+        "Air"
+      ],
+      "steps": [
+        {
+          "pa": "Atlas",
+          "skill": "budget",
+          "brief": "Calculate and compare total costs for Rail ($60 + $10), Bus ($35 + $5), and Air ($100 + $25).",
+          "after": []
+        },
+        {
+          "pa": "Tempo",
+          "skill": "duration",
+          "brief": "Calculate and compare total durations in minutes for Rail (85 + 15), Bus (130 + 10), and Air (45 + 20).",
+          "after": []
+        },
+        {
+          "pa": "Scout",
+          "skill": "risk",
+          "brief": "Assess Rail, Bus, and Air using both totals against the $80 and 110-minute caps. Quantify margins or overruns and recommend one option.",
+          "after": [
+            1,
+            2
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "ms": 26082,
+    "input": {
+      "lang": "en",
+      "phase": "work",
+      "specialist": {
+        "name": "Atlas",
+        "role": "Travel cost accountant"
+      },
+      "skill": "budget",
+      "brief": "Calculate and compare total costs for Rail ($60 + $10), Bus ($35 + $5), and Air ($100 + $25).",
+      "subjects": [
+        "Rail",
+        "Bus",
+        "Air"
+      ],
+      "inputs": []
+    },
+    "end": 46398,
+    "output": {
+      "metric": "Total travel cost",
+      "unit": "$",
+      "rows": [
+        {
+          "ref": 1,
+          "value": 70,
+          "detail": "Rail costs $60 + $10 = $70, which is $30 more than Bus."
+        },
+        {
+          "ref": 2,
+          "value": 40,
+          "detail": "Bus costs $35 + $5 = $40, the cheapest option."
+        },
+        {
+          "ref": 3,
+          "value": 125,
+          "detail": "Air costs $100 + $25 = $125, the most expensive option at $85 more than Bus."
+        }
+      ]
+    }
+  },
+  {
+    "ms": 26082,
+    "input": {
+      "lang": "en",
+      "phase": "work",
+      "specialist": {
+        "name": "Tempo",
+        "role": "Transit duration analyst"
+      },
+      "skill": "duration",
+      "brief": "Calculate and compare total durations in minutes for Rail (85 + 15), Bus (130 + 10), and Air (45 + 20).",
+      "subjects": [
+        "Rail",
+        "Bus",
+        "Air"
+      ],
+      "inputs": []
+    },
+    "end": 46397,
+    "output": {
+      "metric": "Total duration",
+      "unit": "minutes",
+      "rows": [
+        {
+          "ref": 1,
+          "value": 100,
+          "detail": "Rail takes 85 + 15 = 100 minutes, ranking second."
+        },
+        {
+          "ref": 2,
+          "value": 140,
+          "detail": "Bus takes 130 + 10 = 140 minutes, the longest duration."
+        },
+        {
+          "ref": 3,
+          "value": 65,
+          "detail": "Air takes 45 + 20 = 65 minutes, the shortest duration."
+        }
+      ]
+    }
+  },
+  {
+    "ms": 46399,
+    "input": {
+      "lang": "en",
+      "phase": "work",
+      "specialist": {
+        "name": "Scout",
+        "role": "Risk analyst for joint budget and time constraints"
+      },
+      "skill": "risk",
+      "brief": "Assess Rail, Bus, and Air using both totals against the $80 and 110-minute caps. Quantify margins or overruns and recommend one option.",
+      "subjects": [
+        "Rail",
+        "Bus",
+        "Air"
+      ],
+      "inputs": [
+        {
+          "step": 1,
+          "skill": "budget",
+          "report": {
+            "metric": "Total travel cost",
+            "unit": "$",
+            "rows": [
+              {
+                "ref": 1,
+                "value": 70,
+                "detail": "Rail costs $60 + $10 = $70, which is $30 more than Bus."
+              },
+              {
+                "ref": 2,
+                "value": 40,
+                "detail": "Bus costs $35 + $5 = $40, the cheapest option."
+              },
+              {
+                "ref": 3,
+                "value": 125,
+                "detail": "Air costs $100 + $25 = $125, the most expensive option at $85 more than Bus."
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "skill": "duration",
+          "report": {
+            "metric": "Total duration",
+            "unit": "minutes",
+            "rows": [
+              {
+                "ref": 1,
+                "value": 100,
+                "detail": "Rail takes 85 + 15 = 100 minutes, ranking second."
+              },
+              {
+                "ref": 2,
+                "value": 140,
+                "detail": "Bus takes 130 + 10 = 140 minutes, the longest duration."
+              },
+              {
+                "ref": 3,
+                "value": 65,
+                "detail": "Air takes 45 + 20 = 65 minutes, the shortest duration."
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "end": 62662,
+    "output": {
+      "metric": "Budget and time risk",
+      "unit": "",
+      "rows": [
+        {
+          "ref": 1,
+          "value": null,
+          "detail": "Recommend Rail. $70 is $10 under budget and 100 minutes is 10 under the time cap."
+        },
+        {
+          "ref": 2,
+          "value": null,
+          "detail": "Bus costs $40, saving $40 against budget, but 140 minutes exceeds the time cap by 30."
+        },
+        {
+          "ref": 3,
+          "value": null,
+          "detail": "Air costs $125, exceeding budget by $45, while 65 minutes is 45 under the time cap."
+        }
+      ]
+    }
+  },
+  {
+    "ms": 62664,
+    "input": {
+      "lang": "en",
+      "phase": "combine",
+      "lead": {
+        "name": "Iris",
+        "role": "Travel planner"
+      },
+      "goal": "Choose a synthetic trip. Rail: $60 fare + $10 transfer, 85 + 15 min. Bus: $35 + $5, 130 + 10 min. Air: $100 + $25, 45 + 20 min. Compare total costs and total times independently, then assess risk using both totals against $80 and 110 min caps. Recommend one.",
+      "subjects": [
+        "Rail",
+        "Bus",
+        "Air"
+      ],
+      "inputs": [
+        {
+          "step": 1,
+          "skill": "budget",
+          "report": {
+            "metric": "Total travel cost",
+            "unit": "$",
+            "rows": [
+              {
+                "ref": 1,
+                "value": 70,
+                "detail": "Rail costs $60 + $10 = $70, which is $30 more than Bus."
+              },
+              {
+                "ref": 2,
+                "value": 40,
+                "detail": "Bus costs $35 + $5 = $40, the cheapest option."
+              },
+              {
+                "ref": 3,
+                "value": 125,
+                "detail": "Air costs $100 + $25 = $125, the most expensive option at $85 more than Bus."
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "skill": "duration",
+          "report": {
+            "metric": "Total duration",
+            "unit": "minutes",
+            "rows": [
+              {
+                "ref": 1,
+                "value": 100,
+                "detail": "Rail takes 85 + 15 = 100 minutes, ranking second."
+              },
+              {
+                "ref": 2,
+                "value": 140,
+                "detail": "Bus takes 130 + 10 = 140 minutes, the longest duration."
+              },
+              {
+                "ref": 3,
+                "value": 65,
+                "detail": "Air takes 45 + 20 = 65 minutes, the shortest duration."
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "skill": "risk",
+          "report": {
+            "metric": "Budget and time risk",
+            "unit": "",
+            "rows": [
+              {
+                "ref": 1,
+                "value": null,
+                "detail": "Recommend Rail. $70 is $10 under budget and 100 minutes is 10 under the time cap."
+              },
+              {
+                "ref": 2,
+                "value": null,
+                "detail": "Bus costs $40, saving $40 against budget, but 140 minutes exceeds the time cap by 30."
+              },
+              {
+                "ref": 3,
+                "value": null,
+                "detail": "Air costs $125, exceeding budget by $45, while 65 minutes is 45 under the time cap."
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "end": 83433,
+    "output": {
+      "answer": "Choose Rail. At $70 and 100 min, it alone meets both caps, leaving $10 and 10 min spare. Bus is cheapest at $40 but takes 140 min, exceeding the time cap by 30 min. Air is fastest at 65 min but costs $125, exceeding budget by $45. Delay risks are unknown. Bus ranks second based on its smaller percentage overrun.",
+      "ranking": [
+        1,
+        2,
+        3
+      ]
+    }
+  }
+]

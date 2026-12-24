@@ -1,0 +1,149 @@
+.googlePanel p,
+.googlePanel label,
+.googlePanel summary {
+  font-size: 13px;
+  line-height: 1.6;
+}
+.googlePanel summary {
+  cursor: pointer;
+  color: var(--accent);
+  margin-top: 8px;
+}
+.googlePanel label,
+.googlePanel small,
+.googlePanel code {
+  display: block;
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+.googlePanel small {
+  font-size: 12px;
+  color: var(--sub);
+}
+.googleService {
+  border-top: 1px solid var(--line);
+  padding: 14px 0 4px;
+  margin-top: 12px;
+}
+.googleService h3,
+.googleCheck,
+.googleRead,
+.googleMode,
+.mockControls,
+.mockMeeting,
+.mockControls label,
+.googlePanel .mockMeeting label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.googleService h3 svg,
+.googlePanel a {
+  color: var(--accent);
+}
+.googleService .row {
+  flex-wrap: wrap;
+}
+.googleCheck {
+  font-size: 12px;
+  color: var(--accent);
+}
+.googleCheck [data-ok="false"],
+.googlePanel [role="alert"] {
+  color: #9b4709;
+}
+.googleRead {
+  padding: 0;
+  border: none;
+  margin: 10px 0 0;
+  min-width: 0;
+}
+.googleRead input.field {
+  flex: 1 1 165px;
+  width: 100%;
+  font-size: 13px;
+}
+.googleGrid {
+  max-height: 235px;
+  overflow: auto;
+  margin-top: 10px;
+}
+.googleGrid table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 12px;
+  text-align: left;
+}
+.googleGrid th,
+.googleGrid td {
+  padding: 7px;
+  overflow-wrap: anywhere;
+  border-block-end: 1px solid var(--line);
+}
+.googleGrid th {
+  background: #f3f5f4;
+}
+.googleMode {
+  margin: 14px 0 10px;
+  border-bottom: 1px solid var(--line);
+}
+.googleMode button {
+  flex: 1;
+  font-size: 13px;
+  height: 38px;
+  color: var(--sub);
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+.googleMode button[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: currentColor;
+  font-weight: 600;
+}
+.mockControls,
+.mockMeeting {
+  justify-content: space-between;
+  font-size: 13px;
+}
+.mockControls {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: white;
+  padding-block: 6px;
+}
+.mockControls select,
+.mockMeeting select {
+  background: white;
+  border: 1px solid var(--edge);
+  color: var(--ink);
+  font: inherit;
+  padding: 6px;
+  border-radius: 6px;
+}
+.mockMeeting {
+  width: 100%;
+}
+.mockMeeting .overlap {
+  color: #a64614;
+}
+.mockMeeting .available {
+  color: var(--accent);
+}
+.googleGrid button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+@media (max-width: 520px) {
+  .googlePanel .googleGrid button {
+    padding-inline: 6px;
+  }
+}
+.googleMode button svg,
+.mockControls button svg {
+  height: 16px;
+  width: 16px;
+}

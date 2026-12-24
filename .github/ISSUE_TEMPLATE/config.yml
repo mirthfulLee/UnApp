@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability (Private Advisory)
+    url: https://github.com/mirthfulLee/UnApp/security/advisories/new
+    about: Privately report security issues instead of opening a public issue.
+  - name: Documentation Index
+    url: https://github.com/mirthfulLee/UnApp/blob/main/docs/README.md
+    about: Browse architecture guides, MCP connectors, and deployment docs.

@@ -1,0 +1,242 @@
+.composer textarea,
+.revision textarea {
+  font: inherit;
+  line-height: 1.55;
+  color: inherit;
+  flex: 1;
+  resize: none;
+  overflow-y: auto;
+  min-width: 0;
+  width: 100%;
+  background: transparent;
+  max-height: min(140px, 22dvh);
+  padding: 4px 0;
+  border: 0;
+  outline: none;
+}
+.composer textarea::placeholder {
+  color: var(--muted);
+}
+.composer:focus-within {
+  border-color: var(--accent);
+}
+.composer.dragging {
+  border-color: var(--accent);
+  background: var(--tint);
+}
+.attachTray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+  text-align: left;
+}
+.attachChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 240px;
+  padding: 5px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  background: white;
+  font-size: 12px;
+}
+.attThumb {
+  width: 30px;
+  height: 30px;
+  border-radius: 5px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+}
+.attIcon {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--tint);
+  color: var(--dark);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.attMeta {
+  display: grid;
+  min-width: 0;
+  line-height: 1.25;
+}
+.attMeta strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.attMeta small {
+  color: var(--sub);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.attTruncated {
+  color: #b45309;
+  font-weight: 600;
+}
+.attRemove {
+  border: 0;
+  background: transparent;
+  color: var(--sub);
+  padding: 2px;
+  cursor: pointer;
+  border-radius: 4px;
+  display: inline-flex;
+}
+.attRemove:hover {
+  background: var(--line);
+  color: var(--ink);
+}
+.attachError {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 12.5px;
+  text-align: left;
+}
+.attachError button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 2px;
+  display: inline-flex;
+}
+.composerAttachBar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  margin-top: 5px;
+}
+.attachBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  color: var(--sub);
+  font-size: 12px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.attachBtn:hover {
+  background: var(--tint);
+  color: var(--dark);
+}
+.composer .sendTools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-end;
+}
+.sendTools button {
+  flex-shrink: 0;
+}
+.composerWrap .response {
+  margin-top: 6px;
+  text-align: left;
+}
+.composerWrap .response span,
+.outbox span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.composerWrap .response svg {
+  flex: none;
+}
+.outbox {
+  text-align: left;
+  max-height: min(112px, 18dvh);
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--sub);
+  margin-bottom: 6px;
+}
+.outbox .row span {
+  flex: 1;
+}
+.outbox .resume {
+  color: var(--accent);
+  font-weight: 600;
+  padding: 4px;
+}
+.outbox .row .icon {
+  height: 32px;
+}
+.outbox:has(.revision) {
+  max-height: min(196px, 30dvh);
+}
+.revision {
+  padding: 4px 8px 6px;
+  margin-block: 4px;
+  border-radius: 8px;
+  background: var(--tint);
+  color: var(--dark);
+}
+.revision .row {
+  gap: 4px;
+  margin-bottom: 4px;
+}
+.revision textarea {
+  display: block;
+  background: white;
+  padding: 5px 8px;
+  border-radius: 5px;
+  color: var(--ink);
+  font-size: 14px;
+  max-height: min(104px, 16dvh);
+}
+.revision textarea:focus {
+  outline: 1px solid var(--accent);
+}
+.revision .saveRevision,
+.revision .saveRevision:not(:disabled):hover {
+  color: white;
+  background: var(--accent);
+}
+.settingsList select {
+  max-width: 58%;
+  border: 1px solid var(--edge);
+  background: white;
+  padding: 6px;
+  color: var(--ink);
+  border-radius: 6px;
+}
+@media (max-width: 560px) {
+  .composerWrap .composer {
+    flex-wrap: wrap;
+    gap: 2px;
+    justify-content: flex-end;
+    padding: 7px 10px;
+  }
+  .composer textarea,
+  .revision textarea {
+    flex-basis: 100%;
+    font-size: 16px;
+  }
+  .outbox .row .icon {
+    width: 36px;
+    height: 36px;
+  }
+  .composer .sendTools {
+    gap: 10px;
+  }
+}

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>{{LABEL}}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{{NODE_BIN}}</string>
+    <string>{{VITE_BIN}}</string>
+    <string>preview</string>
+    <string>--host</string>
+    <string>{{HOST}}</string>
+    <string>--port</string>
+    <string>{{PORT}}</string>
+    <string>--strictPort</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>{{REPO_DIR}}</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>{{PATH_ENV}}</string>
+    <key>UNAPP_BIND_HOST</key>
+    <string>{{HOST}}</string>
+    <key>UNAPP_PORT</key>
+    <string>{{PORT}}</string>{{EXTRA_ENV_ENTRIES}}
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>Umask</key>
+  <integer>63</integer>
+  <key>StandardOutPath</key>
+  <string>{{STDOUT_LOG}}</string>
+  <key>StandardErrorPath</key>
+  <string>{{STDERR_LOG}}</string>
+</dict>
+</plist>

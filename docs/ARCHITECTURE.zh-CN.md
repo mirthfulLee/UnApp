@@ -1,0 +1,138 @@
+# UnApp 核心架构总览
+
+[返回 README](../README.zh-CN.md) · [文档索引](README.zh-CN.md) · [English](ARCHITECTURE.md)
+
+UnApp 采用**骨相干净、零遥测的 MIT 开源 Core 运行时**架构，配合可插拔 **Extensions 扩展层**、轻量 MIT **AG-UI React 运行时**、多模型流式桥接层、宿主强制门禁的 **MCP Host**、AES-256-GCM **加密授权库**，以及支持浏览器回退与 Node 24 内置 **SQLite** 持久化的异步 `StorageAdapter`。
+
+---
+
+## 1. Core 与 Extensions 清晰边界
+
+```mermaid
+flowchart LR
+    subgraph Core["UnApp Core（MIT · ?extensions=none 独立启动）"]
+        UI["纯声明式 UI 协议<br/>protocol · archetypes · datasets<br/>stream · navigation · responsive"]
+        Data["Dataset 状态库与<br/>DataBinding 通道"]
+        AGUI["轻量 MIT AG-UI 运行时<br/>@ag-ui/client + rxjs"]
+        Storage["异步 StorageAdapter<br/>浏览器回退 / SQLite"]
+    end
+
+    subgraph Bridge["服务端桥接层（bridge/）"]
+        Providers["多 ModelProvider 注册表<br/>demo-stream · codex · acp<br/>antigravity · openai-compatible"]
+        Host["受管 MCP Host<br/>只读 + 两阶段写确认门禁"]
+        Vault["AES-256-GCM 加密库与<br/>Fail-Closed 鉴权门禁"]
+        DB["node:sqlite 工作区库<br/>乐观并发控制"]
+    end
+
+    subgraph Extensions["可插拔扩展（src/extensions/）"]
+        Soul["soul<br/>个人记忆 · 场景库 · 反思"]
+        MultiPA["multi-pa<br/>多助手目录 · 委派 · 收件箱"]
+        Harness["harness-evolution<br/>L1/L2 规则 · Shadow Replay"]
+    end
+
+    UI --> Data
+    Data --> AGUI
+    AGUI --> Storage
+    AGUI --> Bridge
+    Storage --> DB
+    Core -. "类型化 ExtensionRegistry 钩子" .-> Extensions
+```
+
+### 纯净 Core 独立启动门禁
+Core 可在**零扩展（`[]`）**模式下完整启动运行：
+- URL 参数：`?extensions=none`（亦支持按需开启 `?extensions=soul`、`?extensions=multi-pa`、`?extensions=harness-evolution`；默认启用全部内置扩展）。
+- 全局配置：`window.__UNAPP_EXTENSIONS__ = []`（或 `["soul"]`）。
+- 编程接口：`createExtensionRegistry([])` 传入 `new LocalAgent(state, registry)`。
+
+关闭扩展后的隔离边界：
+- **关闭 `soul`**：外发请求不注入个人人格上下文、不触发反馈劫持、关闭后台反思、不挂载 `PersonalCenter` 与场景库插槽；Core 自带的 `uiChoices` 全局默认偏好照常生效。
+- **关闭 `multi-pa`**：外发路由固定为 `"solo"`、不拦截 `@PA` 委派语法、不挂载 PA 切换器 / `TeamPanel` / `DecisionBoard` / 协作提示。
+- **关闭 `harness-evolution`**：不采集前台结构修正轨迹、不应用 L1/L2 演化规则、不挂载懒加载 `HarnessPanel`。详见 [HARNESS_EVOLUTION.zh-CN.md](HARNESS_EVOLUTION.zh-CN.md)。
+- 意图首页、全部 **8 套经典骨架**（`progress`、`budget`、`inbox`、`board`、`explore`、`schedule`、`doc`、`chart`）、流式 Op Patch、多视图导航、多端自适应、MCP 连接器、Pin 持久化与语义缓存均 100% 可用。
+
+---
+
+## 2. 四级界面生成阶梯与协议边界
+
+UnApp 通过四级渐进阶梯响应用户意图——能本地瞬时完成绝不浪费推理，并在每一层强制纯声明式协议校验：
+
+| 阶梯 | 核心机制 | 典型延迟 / 收益 | 关键模块 |
+| --- | --- | --- | --- |
+| **L0 · 本地零推理快路** | 确定性模板、双语 int8 语义缓存与局部增量补丁（`studioPatch`） | `~20 ms`，零模型 Token | `src/templates.ts`、`src/semanticCache.ts`、`src/studioPatch.ts` |
+| **L1 · 经典骨架 + Delta** | 将版本化 `Archetype + Delta` 编译到 8 套成熟 v1 骨架 | 对比全量 JSON 载荷缩减 `-81.5%` | `src/ui/protocol.ts`、`src/ui/archetypes.ts`、`src/StudioDailyViews.tsx` |
+| **L2 · 流式 Op Patch** | SSE 逐帧 Op 渲染至隔离临时草稿树，配合 `DirtyStateTracker` 保护 | 离线 `firstOpMs ~61 ms` | `src/ui/stream.ts`、`bridge/providers/*` |
+| **L3 · 多视图与动态槽位** | 具名子视图、Radix 受控覆盖层（`modal`/`drawer`/`confirm`）与关闭即中止动态槽位 | 本地瞬时注水 + 按需流式扩展 | `src/ui/navigation.ts`、`src/StudioOverlays.tsx`、`src/SubSurfaceStream.tsx` |
+
+### 协议安全不变量（零信任渲染）
+- **数据视图分离**：`ViewSpec`、`Archetype`、`DataBinding`、`NavigationConfig` 与 `StreamOp` 绝不夹带业务数据行、授予权限或绕过宿主确认（见 [DATASETS.zh-CN.md](DATASETS.zh-CN.md)）。
+- **不可变安全内核**：所有 Schema 严格拦截原型污染、内联 JS/HTML/事件处理器、危险 URL 协议与单步写指令（见 [SECURITY.md](../SECURITY.md)）。
+- **一份语义跨端通用**：同一份设备无关 `ViewSpec` 在桌面、平板、手机端自动适配形态，缩放零重挂载且无需重复推理（见 [RESPONSIVE.zh-CN.md](RESPONSIVE.zh-CN.md)）。
+
+---
+
+## 3. 轻量 MIT AG-UI 运行时
+
+[`src/runtime/agentContext.tsx`](../src/runtime/agentContext.tsx) 直接基于 MIT 许可的 `@ag-ui/client` + `@ag-ui/core` 与 Apache-2.0 的 `rxjs` 构建轻量 React 上下文封装：
+
+- `<AgentProvider agents={...} agentId="personal">` 在 React 上下文中注册 `AbstractAgent` 实例。
+- `useAgent({ agentId, throttleMs })` 订阅 `onStateChanged`、`onMessagesChanged` 与运行生命周期事件（`onRunInitialized`、`onRunStartedEvent`、`onRunFinishedEvent`、`onRunFailed`、`onRunFinalized`），暴露 `{ agent, state, isRunning, isReady }` 并在卸载时干净释放。
+- 零第三方遥测信标、零商业提示横幅与零冗余传递依赖，使完整生产产物保持在约 `1.3 MB` 且无任何 `>500 kB` chunk 告警。
+
+---
+
+## 4. 多模型桥接、受管 MCP Host 与加密授权库
+
+位于 `bridge/` 的服务端模块统一受回环边界与可选多端个人鉴权（`bridge/accessAuth.ts`）保护：
+
+- **多 ModelProvider 桥接（`bridge/providers/`）**：统一 `ModelProvider` 接口，支持 `demo-stream`、跨平台隔离只读 `codex` CLI、双模式 `antigravity`（本机沙箱 `agy` CLI + MIT `@ag-ui/antigravity` AG-UI SSE 端点）、通用 ACP 订阅通道 `acp`（基于 Apache-2.0 `@agentclientprotocol/sdk` 的只读隔离宿主，内置 14 项官方 ACP 预设、本机 `claude` CLI 回退及受控自定义命令）与 `openai-compatible` 真流式接口；通过 `/api/runtime/settings` 实时配置并写入 `~/.config/unapp/runtime.json`（权限 `0600`）。详见 [STREAMING.zh-CN.md](STREAMING.zh-CN.md)。
+- **受管 MCP Host（`bridge/host.ts`）**：统一承载 stdio 连接器（`local-files`、`github` 及流程示例服务）、Google OAuth + PKCE（`/api/google`）、离线 Mock（`/api/mock-google`）及部署端外部只读 HTTPS MCP 覆盖。所有写操作强制经由两阶段确认（`write_preview` → `confirm`）。详见 [MCP_CONNECTORS.zh-CN.md](MCP_CONNECTORS.zh-CN.md)。
+- **加密授权库（`bridge/sessionVault.ts`）**：使用 Node.js 原生 AES-256-GCM 将已授权 MCP 能力与 Google OAuth 令牌加密落盘至 `~/.config/unapp/vault.enc.json`（权限 `0600`）；一次性写确认令牌绝不持久化。详见 [DEPLOYMENT.zh-CN.md](DEPLOYMENT.zh-CN.md)。
+
+---
+
+## 5. 异步 `StorageAdapter` 与分区 SQLite 持久化
+
+[`src/storage/adapter.ts`](../src/storage/adapter.ts) 定义统一异步 `StorageAdapter` 接口，整合工作区快照、`uiChoices`、数据集与可选 Harness 账本：
+
+| 实现 | 模块 | 行为 |
+| --- | --- | --- |
+| `BrowserStorageAdapter` | `src/storage/browser.ts` | 同步 `localStorage` 离线/回退适配器，100% 兼容纯浏览器模式与单元测试。 |
+| `ServerStorageAdapter` | `src/storage/server.ts` | 回环 `/api/workspace/*` 客户端，具备写入序列化与乐观锁校验（`expectedVersion`），遇到 `404` 或网络异常平滑回退浏览器存储。 |
+
+### 服务端 SQLite 工作区库（`bridge/workspaceDb.ts`）
+- **驱动**：Node.js 24 内置 `node:sqlite`（`DatabaseSync`），与示例日历 SQLite 库完全独立。
+- **默认路径**：`~/.local/share/unapp/workspace.sqlite`（测试或独立部署可通过 `UNAPP_WORKSPACE_DB=/path/to/file.sqlite` 隔离）。
+- **分区主键**：**`(scope_id, pa_id, workspace_key)`** — 严格按作用域、PA 与工作区键隔离任务、Pinned 视图、记录、场景、`uiChoices`、`datasets` 与 `harness_json`。
+- **乐观并发控制**：`PUT /api/workspace/state` 在 `BEGIN IMMEDIATE` 事务中校验 `expectedVersion`，版本冲突返回 HTTP `409 Conflict` 与 `{ error: "conflict", currentVersion, updatedAt, state }`。
+- **HTTP 接口**：
+  - `GET /api/workspace/status` — 健康与启用状态检查（`200 OK`）
+  - `GET /api/workspace/state` — 读取分区快照、`uiChoices`、`datasets`、`harness` 与 `version`
+  - `PUT /api/workspace/state` — 乐观锁写入（`200 OK` 或 `409 Conflict`）
+  - `POST /api/workspace/migrate` — 显式浏览器数据迁移接口
+  - `POST /api/workspace/mode` — 切换当前作用域的 SQLite 持久化模式
+
+### 显式迁移与密钥红线
+用户可在 **设置 → 迁移浏览器数据到 SQLite** 显式触发迁移（`POST /api/workspace/migrate`）：
+- **迁移内容**：PA 分区下的 `workspace.1`（任务、Pinned 视图、记录、旧场景、任务 datasets）与 `ui-choices.1`。
+- **本地重建**：易失缓存（`templates.2`、`semantic.1`）不复制，迁移后清空并在下次使用时重建。
+- **严禁写入 SQLite**：OAuth 令牌、Cookie、API Key、MCP 临时授权状态、写预览一次性 token、纯内存附件以及 `sessionStorage` 临时发送队列（`outbox.1`、`preparing.1`）。
+
+---
+
+## 6. 五分钟代码库地图
+
+| 目录 / 模块 | 职责说明 |
+| --- | --- |
+| `src/ui/` | 无副作用纯协议层（`protocol.ts`、`archetypes.ts`、`datasets.ts`、`stream.ts`、`navigation.ts`、`responsive.ts`、`guards.ts`）。 |
+| `src/data/` | 数据集状态库（`store.ts`）与响应式 `DataBinding` 事件通道（`channel.ts`）。 |
+| `src/runtime/` | 轻量 MIT AG-UI React 上下文与钩子（`agentContext.tsx`、`agentSubscription.ts`）。 |
+| `src/storage/` | 异步 `StorageAdapter` 契约、浏览器/服务端适配器与显式迁移逻辑。 |
+| `src/extensions/` | `ExtensionRegistry` 与三大内置扩展（`soul`、`multi-pa`、`harness-evolution`）。 |
+| `src/harness/` | 声明式 L1/L2 `HarnessSurfaceSpec`、不可变安全内核、结构轨迹缓冲与离线 Shadow Replay 账本。 |
+| `src/StudioView.tsx`、`src/StudioDailyViews.tsx`、`src/StudioOverlays.tsx` | 核心可塑性微应用渲染器、懒加载高频骨架（`schedule`/`doc`/`chart`）与 Radix 受控覆盖层。 |
+| `src/attachments.ts`、`src/surfaceContext.ts`、`src/pinnedRefresh.ts` | 纯内存多模态附件、有界活跃界面上下文与可见性门控 Pinned 后台刷新。 |
+| `bridge/providers/` | 多模型提供方抽象（`codex.ts`、`antigravity.ts`、`acp.ts`、`openaiCompatible.ts`、`demoStream.ts`、`streamOps.ts`）以及 `bridge/acp.ts`、`bridge/acpRegistry.ts`。 |
+| `bridge/host.ts`、`bridge/localFiles.ts`、`bridge/githubMcp.ts` | 受管 MCP Host、两阶段写确认门禁与 `local-files` / `github` 连接器。 |
+| `bridge/workspaceDb.ts`、`bridge/sessionVault.ts`、`bridge/accessAuth.ts`、`bridge/runtimeConfig.ts` | SQLite 持久化、AES-256-GCM 加密库、Fail-Closed 多端鉴权与 `0600` 运行时配置。 |
+| `scripts/macos-service.mjs`、`deploy/` | 零硬编码路径 macOS LaunchAgent CLI 与模板，以及 Linux/WSL systemd 配置。 |
+| `tests/` | 离线 Node 单元测试（`*.test.ts`）与确定性 Playwright 浏览器回归（`*.spec.ts`）。 |

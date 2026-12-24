@@ -1,0 +1,196 @@
+<div align="center">
+
+# UnApp
+
+**意图驱动的个人 Agent 工作台 — 复用成熟 App 交互骨架，打破 App 孤岛，流式生长可交互界面。**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Node.js 24+](https://img.shields.io/badge/Node.js-24%2B-339933.svg)](https://nodejs.org/)
+[![TypeScript Strict](https://img.shields.io/badge/TypeScript-Strict-3178C6.svg)](tsconfig.json)
+[![Protocols: AG-UI, ACP & MCP](https://img.shields.io/badge/Protocols-AG--UI%20%7C%20ACP%20%7C%20MCP-6E56CF.svg)](docs/ARCHITECTURE.zh-CN.md)
+[![Docs: English | 简体中文](https://img.shields.io/badge/Docs-English%20%7C%20%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-0A7EA4.svg)](README.md)
+
+[**English**](README.md) · [**文档索引**](docs/README.zh-CN.md) · [**核心架构**](docs/ARCHITECTURE.zh-CN.md) · [**MCP 连接器**](docs/MCP_CONNECTORS.zh-CN.md) · [**部署与常驻**](docs/DEPLOYMENT.zh-CN.md) · [**安全边界**](SECURITY.md)
+
+</div>
+
+---
+
+**UnApp** 是一个基于 MIT 许可、本地优先（Local-first）、意图驱动的可塑性 UI 运行时。它既不把个人事务锁死在几十个僵化的 SaaS 孤岛里，也不让大模型每轮从零拼接脆弱 HTML；而是从空白意图入口（或拖入 `.md`/`.csv` 文件、粘贴截图）出发，以极简版本化差分（`Archetype + Delta`）编译 **8 大经典 App 骨架**，通过受控 MCP 数据集注水，流式渐进生长界面，并将任意视图一键固定（Pin）为由本地 SQLite 持久化的个人微应用。
+
+---
+
+## 为什么选择 UnApp？
+
+| 维度 | 传统对话式 Chatbot | 独立 SaaS / 原生 App | **UnApp** |
+| --- | --- | --- | --- |
+| **交互范式** | 线性纯文本对话；难以筛选、排序、对比或批量分诊 | 控件丰富，但锁死在固定页面与厂商流程内 | **交互优先**：自然语言意图直接编译为可操作、可塑性演进的工作视图 |
+| **界面生成** | 每轮从零生成脆弱页面；延迟高、Token 浪费大 | 人工硬编码；无法按需加字段、改布局或拼子视图 | **经典骨架 + 局部 Delta**：复用 8 套成熟 App 骨架（载荷缩减 `-81.5%`）+ 流式 Op Patch |
+| **数据与视图边界** | Prompt 混杂原始业务数据与文本；重写易丢失状态 | 数据与权限割裂在各自 App 孤岛中 | **数据视图分离**：纯声明式 `ViewSpec` + 受控 `Dataset`/`DataBinding` + 撤销即清 |
+| **本地优先与安全** | 云端托管聊天记录；工具权限不透明 | 默认云端账号、强绑定与遥测 | **零遥测 MIT Core**：本地 SQLite、AES-256-GCM 加密库、两阶段写确认、`?extensions=none` |
+
+---
+
+## 核心架构一览
+
+```mermaid
+flowchart TD
+    User["意图输入 · 拖入 .md/.csv / 粘贴截图 · Cmd/Ctrl+K · 范式演示"] --> Ladder
+
+    subgraph Ladder["四级界面生成阶梯（L0 → L3）"]
+        L0["L0 · 本地零推理快路（~20 ms）<br/>确定性模板 · Int8 语义缓存 · 局部 Patch"]
+        L1["L1 · 8 大经典骨架 + 局部 Delta（载荷缩减 -81.5%）<br/>progress · budget · inbox · board · explore · schedule · doc · chart"]
+        L2["L2 · 流式 Op Patch 渐进生长（firstOpMs ~61 ms）<br/>隔离临时树 · DirtyStateTracker 草稿保护 · 就地 Merge"]
+        L3["L3 · 多视图导航与按需动态子视图<br/>具名子视图 · 受控覆盖层 · 关闭即中止槽位"]
+        L0 --> L1 --> L2 --> L3
+    end
+
+    Ladder --> Core
+
+    subgraph Core["UnApp Core（MIT · 零遥测 · ?extensions=none 纯净启动）"]
+        Proto["纯声明式 UI 协议与多端自适应解析<br/>ViewSpec · Archetypes · Navigation · Desktop/Tablet/Mobile"]
+        Data["四层数据视图分离<br/>ViewSpec · Dataset · DataBinding · ViewState"]
+        AGUI["轻量 MIT AG-UI React 运行时<br/>@ag-ui/client · @ag-ui/core · rxjs"]
+        Store["异步 StorageAdapter + 加密授权库<br/>浏览器回退 · Node 24 SQLite · AES-256-GCM Vault"]
+    end
+
+    Core --> Providers["多 ModelProvider 服务端桥接（/api/intent/stream）"]
+    Providers --> Demo["demo-stream<br/>零配置离线可控 SSE"]
+    Providers --> Agy["antigravity<br/>本机 agy CLI / @ag-ui/antigravity"]
+    Providers --> Acp["acp（通用订阅通道）<br/>@agentclientprotocol/sdk · 14 预设 + 自定义"]
+    Providers --> Codex["codex<br/>跨平台只读隔离 CLI"]
+    Providers --> OAI["openai-compatible<br/>真流式 NDJSON SSE"]
+
+    Core --> Host["受管 MCP Host（两阶段写确认门禁）"]
+    Host --> LocalFiles["local-files<br/>realpath · 符号链接与敏感文件防线"]
+    Host --> GitHub["github<br/>离线 Mock · 实连 REST + GITHUB_TOKEN"]
+    Host --> Google["Google OAuth 与流程服务<br/>PKCE · 离线 Mock · 外部 HTTPS MCP"]
+
+    Core --> Ext["可插拔扩展（ExtensionRegistry）"]
+    Ext --> Soul["soul<br/>个人记忆 · 场景库 · 后台反思"]
+    Ext --> MultiPA["multi-pa<br/>多助手目录 · 委派 · 收件箱"]
+    Ext --> Harness["harness-evolution<br/>L1/L2 规则 · Shadow Replay 账本"]
+
+    Host -. "显式授权 · 撤销即刻清空受控数据" .-> Data
+```
+
+---
+
+## 60 秒零配置快速启动
+
+**环境要求**：**Node.js 24+**（直接使用内置 `node:sqlite` 与原生 TypeScript 执行，无需任何原生模块编译）。
+
+```sh
+npm ci
+npm run build
+npm run preview
+```
+
+打开浏览器访问 **[http://127.0.0.1:4217/](http://127.0.0.1:4217/)** 即可体验。
+
+### 开箱即用亮点
+- **零配置本地演示**：默认英文启动，顶栏或设置面板支持**一键热切换简体中文（不刷新页面、不丢未提交草稿）**，全程零 API Key、零外网计费。
+- **1 分钟范式演示（Showcase）**：点击顶栏 **Showcase / 范式演示**（或按 `Cmd/Ctrl + K` → **1 分钟范式演示**），一站体验经典骨架、离线流式 Op Patch 与 `dirty` 状态保护、多视图对比覆盖层、受控 MCP 连接器（`local-files` + `github`）撤销即清，以及 SQLite 固定微应用。
+- **拖入文件即生微应用**：直接拖入 `.md`/`.txt` 即刻生成带大纲目录与受保护批注的 `doc` 阅读视图；拖入 `.csv`/`.tsv`/指标 `.json` 即刻渲染零依赖纯 SVG `chart` 看板——附件全程仅驻留内存，零持久化污染。
+- **运行时设置一键切模型**：打开 **设置 → 运行时与连接器设置** 即可实时切换：
+  - **通用 ACP 订阅通道（`acp`）** — 基于 Apache-2.0 官方 `@agentclientprotocol/sdk` 的只读隔离宿主，内置 14 个主流带订阅 Agent 预设（`claude-acp` 含本机 `claude` CLI 只读直连回退、`antigravity-acp`、`codex-acp`、`cursor`、`grok-build`、`muse-code`、`opencode`、`minimax-code`、`amp-acp`、`qwen-code`、`codebuddy-code`、`kimi-code`、`gemini`、`github-copilot-cli`）与受控自定义 ACP 命令（暂未入驻官方 Registry 的 `ZCode`、`Mimo Code` 可通过自定义 ACP 命令或 `openai-compatible` 接入）
+  - **Antigravity** — 本机 `agy` CLI 沙箱流式直连（复用已登录订阅）或基于 MIT `@ag-ui/antigravity` 的 **AG-UI 端点模式**
+  - **Codex CLI** — 跨平台隔离只读本机 `codex` CLI（macOS / Linux / WSL）
+  - **OpenAI-compatible SSE** — 对接任意 `/v1/chat/completions` 流式接口（`UNAPP_API_BASE` / `UNAPP_MODEL` / 仅写不回显的 `UNAPP_API_KEY`，私有存储于 `~/.config/unapp/runtime.json` 权限 `0600`）
+  - **Demo Stream** — 零配置离线可控流式提供方，适用于演示与确定性回归测试
+
+---
+
+## 核心能力矩阵
+
+### 1. 八大高频经典 App 骨架（`Archetype + Delta`）
+通过极简版本化差分（相比完整 JSON 载荷平均缩减 **-81.5%**）编译 **8 套不绑定单一厂商的 v1 骨架**：
+- **`progress` 与 `budget`**：进度追踪、月度预算上限、图表统计与公式指标。
+- **`inbox`**：状态/分类筛选条、列表/表格切换、主从详情摘要与一键分诊。
+- **`board`**：按状态分组的看板列、表格视图一键切换与快捷状态流转。
+- **`explore`**：多维筛选、价格/评分排序、精选收藏与并排对比。
+- **`schedule`**：按日/周分组时间轴、自动时间重叠冲突检测与详情抽屉。
+- **`doc`**：零 XSS 声明式 Markdown 阅读器（零 `dangerouslySetInnerHTML`）、大纲目录跳转、`DirtyStateTracker` 本地批注草稿与两阶段 `local-files` 导出。
+- **`chart`**：零外部依赖纯内联 SVG 柱状/趋势图、目标参考线、分组 KPI 与交互数据表切换。
+
+### 2. 流式渐进生长、多视图导航与三端响应式自适应
+- **流式 Op Patch 与 `DirtyStateTracker`**：区块在稳定 `nodeId` 容器上按帧就地生长，绝不整树重挂载，也绝不覆盖用户在流式期间修改的筛选、搜索或弹窗表单草稿。
+- **多视图导航与受控覆盖层**：声明式 `navStack` 返回栈与面包屑（无损恢复 `ViewState` 与滚动位置）、Radix `modal` / `drawer` / `confirm` 受控弹层、跨应用带参跳转返回条，以及关闭即中止的按需局部动态分析槽位。
+- **三端响应式自适应**：一份设备无关 `ViewSpec` 在 **桌面端（`>=1024px`）**、**平板端（`640–1023px`）** 与 **手机端（`<640px`）** 自动完成组件级形态适配，动态缩放零重挂载、移动端零横向溢出，且 `uiChoices` 按设备档位独立分档持久化。
+
+### 3. 多模态附件与有界活跃界面上下文
+- **零持久化污染的多模态附件**：支持剪贴板粘贴图片（单张 `<=2 MB`、最多 4 张）与拖拽/选择文本及数据文件（`.md`、`.txt`、`.csv`、`.tsv`、`.json` 及代码文件，`64 KB` 读取上限与截断提示）；附件正文与 base64 绝不写入 `localStorage`、`sessionStorage` 或 SQLite。
+- **活跃界面上下文注入**：在已有应用内多轮追问时，自动注入有界脱敏的当前骨架、子视图/覆盖层、选中项、生效筛选、`uiChoices` 偏好及最近最多 4 轮精简对话，覆盖全部 5 类 Provider，不污染 `semanticCache` 且零原始行/凭据泄露。
+
+### 4. 受控只读与两阶段写 MCP 连接器
+- **`local-files`**：默认指向内置 `bridge/sample-workspace`，也可通过 `UNAPP_LOCAL_FILES_ROOT` 或运行时设置指定白名单目录。强制 `realpath` 边界校验，拦截系统目录、符号链接逃逸与敏感文件（`.env*`、`*.key`、`*.pem`、`.ssh`、`.git`）；`append_note`（带 `mtimeMs` + `sha256` 冲突检测）与 `create_draft`（原子新建不覆盖）必须经宿主二次确认。
+- **`github`**：开箱即用离线 **Mock** 模式，也支持 **Live REST**（进程级 `GITHUB_TOKEN` 仅驻留服务端，可选 `UNAPP_GITHUB_ALLOWED_REPOS`），直接注水 `inbox` / `board` 骨架，并通过两阶段确认执行 `comment_issue`。
+- **Google Workspace 与外部 HTTPS MCP**：完整支持 Google OAuth + PKCE（`/api/google`）、离线 Mock（`/api/mock-google`）及部署端只读 Streamable HTTP 覆盖（`~/.config/unapp/services.json`，`0600`）。
+- **两阶段写确认与撤销即清**：所有写操作强制经 `{ op: "write_preview" }`（120 秒一次性令牌，绝不落盘）→ 用户显式 `{ op: "confirm", token }`；撤销连接器授权时立刻清空受控数据集、内存摘录与加密库记录。
+
+### 5. 本地日用运维与声明式自演化
+- **重启不掉线的加密授权库**：已授权 MCP 能力与 Google OAuth 令牌使用 Node.js 原生 **AES-256-GCM** 加密存储于 `~/.config/unapp/vault.enc.json`（权限 `0600`）。
+- **多端轻量鉴权与统一工作区**：配置 `UNAPP_ACCESS_TOKEN` 与 `UNAPP_WORKSPACE_SCOPE=owner` 后，可通过签名 `HttpOnly` Cookie 安全在局域网或 Tailscale 多端共享同一工作区（非回环绑定未设口令时启动即 fail-closed）。
+- **Pinned 后台主动刷新与 macOS 常驻脚本**：已固定 MCP 微应用支持可见性门控只读静默刷新（`off` / `1m` / `5m` / `15m`）与 `+N` 未读角标，并内置零硬编码路径的 macOS LaunchAgent CLI（`npm run service:print | service:install | service:uninstall`）。
+- **声明式 Harness 自演化**：可选 `harness-evolution` 扩展从重复人工修正中提炼 L1 路由规则与 L2 界面/流转配方，经不可变安全内核、离线 Shadow Replay 校验与按条精准遗忘（`forget`）保障零退化。
+
+---
+
+## 实测工程指标
+
+| 指标 | 实测结果 | 说明 |
+| --- | --- | --- |
+| 开源许可与遥测 | **MIT · 零遥测** | 基于 `@ag-ui/client` 自研轻量 React 运行时，零第三方企业告警 |
+| 生产产物总大小（`dist/`） | **约 1.3 MB** | **0 TS 错误**、**0 循环 chunk 告警**、**0 个 `>500 kB` chunk 告警** |
+| Archetype + Delta 载荷缩减 | **-81.5%** | 对比等价完整开放式 `design` JSON 体积 |
+| L0 零推理快路延迟 | **~20 ms** | 本地语义缓存、模板复用与确定性局部 Patch |
+| 离线流式首包延迟（`firstOpMs`） | **~61 ms** | 可控离线 `demo-stream` SSE Op Patch 运行时 |
+| 纯净 Core 独立启动门禁 | **`?extensions=none`** | 零扩展加载下完整支持骨架、流式、多视图、MCP、Pin 与 SQLite |
+
+---
+
+## 文档导航索引
+
+浏览完整 **[中文文档索引](docs/README.zh-CN.md)**（[English Docs Index](docs/README.md)），或按角色直达：
+
+| 分类 | 中文文档 | English |
+| --- | --- | --- |
+| **快速上手与日常部署** | [工作区与快捷键](docs/WORKSPACE.zh-CN.md) · [部署、加密库与 LaunchAgent](docs/DEPLOYMENT.zh-CN.md) | [Workspace & Shortcuts](docs/WORKSPACE.md) · [Deployment, Vault & LaunchAgent](docs/DEPLOYMENT.md) |
+| **核心架构与协议** | [核心架构（Core + Extensions）](docs/ARCHITECTURE.zh-CN.md) · [经典骨架](docs/ARCHETYPES.zh-CN.md) · [数据视图分离](docs/DATASETS.zh-CN.md) · [流式协议与模型提供方](docs/STREAMING.zh-CN.md) · [多视图导航](docs/NAVIGATION.zh-CN.md) · [多端自适应](docs/RESPONSIVE.zh-CN.md) | [Architecture](docs/ARCHITECTURE.md) · [Classic Archetypes](docs/ARCHETYPES.md) · [Data-View Separation](docs/DATASETS.md) · [Streaming & Providers](docs/STREAMING.md) · [Multi-View Navigation](docs/NAVIGATION.md) · [Responsive Rendering](docs/RESPONSIVE.md) |
+| **连接器与偏好缓存** | [受控 MCP 连接器](docs/MCP_CONNECTORS.zh-CN.md) · [服务流程](docs/MCP.zh-CN.md) · [Google 连接器](docs/GOOGLE.zh-CN.md) · [Google 离线 Mock](docs/GOOGLE-MOCK.zh-CN.md) · [显示偏好](docs/UI-CHOICES.zh-CN.md) · [本地语义缓存](docs/SEMANTIC-CACHE.zh-CN.md) | [Managed MCP Connectors](docs/MCP_CONNECTORS.md) · [Service Workflows](docs/MCP.md) · [Google Connector](docs/GOOGLE.md) · [Google Mock](docs/GOOGLE-MOCK.md) · [Display Preferences](docs/UI-CHOICES.md) · [Semantic Cache](docs/SEMANTIC-CACHE.md) |
+| **可选扩展与自演化** | [Harness 自演化](docs/HARNESS_EVOLUTION.zh-CN.md) · [多位个人助手](docs/MULTI-PA.zh-CN.md) · [任务对话记录](docs/CONVERSATION.zh-CN.md) | [Harness Self-Evolution](docs/HARNESS_EVOLUTION.md) · [Multi-PA Collaboration](docs/MULTI-PA.md) · [Task Conversations](docs/CONVERSATION.md) |
+| **开源治理与安全** | [贡献指南](CONTRIBUTING.md) · [安全策略](SECURITY.md) · [行为准则](CODE_OF_CONDUCT.md) · [变更日志](CHANGELOG.md) | — |
+
+---
+
+## 公开路线图（Roadmap）
+
+- [x] 四级界面生成阶梯（`L0 → L3`）、8 套经典 App 骨架与四层数据视图分离
+- [x] 多 ModelProvider 流式桥接（`demo-stream`、`codex`、双模式 `antigravity`、通用订阅通道 `acp`、`openai-compatible`）
+- [x] 受控 `local-files` 与 `github` MCP 连接器及两阶段写确认门禁
+- [x] AES-256-GCM 加密授权库、局域网/Tailscale 多端鉴权、Pinned 主动刷新与 macOS 常驻脚本
+- [x] 声明式 L1/L2 Harness 自演化与 Shadow Replay 账本
+- [ ] 面向社区的自定义骨架与只读 MCP 连接器 SDK 模板
+- [ ] 可选加密 SQLite 备份/导出与多工作区档案切换
+- [ ] 扩展更多高频经典骨架（如结构化对比矩阵与月历网格）
+
+---
+
+## 贡献与安全
+
+- **参与贡献**：请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)，了解环境要求、Core/Extensions 目录边界、离线验证命令（`npm run build`、`npm test`、隔离 Playwright 回归）与 PR 提交清单。
+- **安全策略**：UnApp 强制宿主控制安全边界，绝不将密钥、令牌或一次性写确认凭据写入浏览器存储或 SQLite。安全信任模型与私有漏洞反馈通道详见 [SECURITY.md](SECURITY.md)。
+- **社区行为准则**：所有社区互动均遵循 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。
+
+---
+
+## 开源许可与致谢
+
+本项目基于 **[MIT License](LICENSE)** 开源（`Copyright (c) 2026 UnApp Contributors`）。
+
+衷心致谢以下优秀开源项目与生态标准：
+- **[AG-UI](https://github.com/ag-ui-protocol/ag-ui)**（`@ag-ui/client`、`@ag-ui/core`、`@ag-ui/antigravity`）提供 Agent 与 UI 之间的事件流协议
+- **[Agent Client Protocol (ACP)](https://agentclientprotocol.com/)**（`@agentclientprotocol/sdk`，Apache-2.0）提供通用本地订阅编程 Agent 接入协议
+- **[Model Context Protocol (MCP)](https://modelcontextprotocol.io/)**（`@modelcontextprotocol/sdk`、`@modelcontextprotocol/ext-apps`）提供受控工具与资源边界
+- **[Radix UI](https://www.radix-ui.com/)** 提供无障碍对话框、抽屉、下拉菜单与提示原语
+- **[Leaflet](https://leafletjs.com/)** 与 **[Lucide](https://lucide.dev/)** 提供轻量地图与清晰矢量图标

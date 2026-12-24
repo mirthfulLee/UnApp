@@ -1,0 +1,42 @@
+name: Feature Request
+description: Propose a new archetype, connector, protocol capability, or workflow improvement.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or motivation
+      description: What personal workflow or friction point does this solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the desired UX, protocol shape, or architecture.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Architectural Layer
+      options:
+        - Core UI Protocol / Archetypes
+        - Streaming Op Patch / Model Providers
+        - Multi-View Navigation / Responsive
+        - Managed MCP Connectors / Security
+        - Storage / Vault / Deployment
+        - Optional Extension (Soul / Multi-PA / Harness Evolution)
+        - Documentation / Developer Experience
+    validations:
+      required: true
+
+  - type: textarea
+    id: security
+    attributes:
+      label: Security & Core boundary considerations
+      description: Does this touch write permissions, credentials, MCP capabilities, or pure Core (?extensions=none) compatibility?
+      placeholder: "e.g., Read-only MCP tool with readOnlyHint: true; no credentials in localStorage/SQLite."

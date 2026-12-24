@@ -1,0 +1,135 @@
+import { checkpoint } from "./collaboration.ts";
+import { scoped } from "./identity.ts";
+import { recordTurn } from "./transcript.ts";
+import { active, openTask, type Workspace, type Task } from "./model.ts";
+import { local } from "./i18n.ts";
+import type { Mode } from "./protocol.ts";
+import { z } from "zod/v4";
+
+export const sendModeKey = scoped("personal-agent.send-mode.1");
+export type Policy = "queue" | "interrupt";
+export function sendMode(): Policy {
+  try {
+    return localStorage.getItem(sendModeKey) === "interrupt"
+      ? "interrupt"
+      : "queue";
+  } catch {
+    return "queue";
+  }
+}
+const jobSchema = z.strictObject({
+  id: z.uuid(),
+  source: z.string().max(64),
+  text: z.string().min(1).max(280),
+  coordination: checkpoint.optional(),
+  mode: z.enum(["demo", "codex"]),
+});
+export type Job = z.infer<typeof jobSchema>;
+export const queueKey = scoped("personal-agent.outbox.1");
+export function recoverQueue(): Job[] {
+  try {
+    return z
+      .array(jobSchema)
+      .max(24)
+      .parse(JSON.parse(sessionStorage.getItem(queueKey) || "[]"));
+  } catch {
+    return [];
+  }
+}
+export function forRun(state: Workspace, job: Job) {
+  const base = structuredClone(state);
+  base.active = job.source;
+  if (job.source) {
+    if (!active(base) || active(base).archived)
+      throw Error(
+        local(
+          "Reopen the source task before retrying.",
+          "请先恢复原任务，再重试。",
+        ),
+      );
+    active(base).input = job.text;
+    active(base).note = "";
+  } else base.goal = job.text;
+  return base;
+}
+export function restoreDraft(s: Workspace, job: Job) {
+  const t = s.tasks.find((t) => t.id === job.source);
+  if (t) {
+    if (!t.input) t.input = job.text;
+    return t.input === job.text;
+  }
+  if (!job.source) {
+    s.goal ||= job.text;
+    return s.goal === job.text;
+  }
+  return false;
+}
+const same = (a: unknown, b: unknown) =>
+  JSON.stringify(a) === JSON.stringify(b);
+function content({
+  input,
+  note,
+  position,
+  pin,
+  alias,
+  archived,
+  ...rest
+}: Task) {
+  return rest;
+}
+function conflict(): never {
+  throw Error(
+    local(
+      "The task changed. Review your work and retry.",
+      "任务已经变动，请核对后重试。",
+    ),
+  );
+}
+
+// Never publish a run snapshot over a newer workspace. Merge only affected records;
+// independent navigation, typing and unrelated tasks stay live throughout the run.
+export function commitRun(
+  live: Workspace,
+  base: Workspace,
+  result: Workspace,
+  job: Job,
+) {
+  const next = structuredClone(live);
+  for (const key of ["events", "personal"] as const) {
+    if (same(base[key], result[key])) continue;
+    if (!same(live[key], base[key])) conflict();
+    if (key === "events") next.events = result.events;
+    else next.personal = result.personal;
+  }
+  for (const changed of result.tasks) {
+    const before = base.tasks.find((t) => t.id === changed.id);
+    const index = next.tasks.findIndex((t) => t.id === changed.id);
+    if (!before) {
+      if (index !== -1) conflict();
+      next.tasks.push(changed);
+      continue;
+    }
+    if (changed.id === job.source && next.tasks[index])
+      next.tasks[index].note = changed.note;
+    if (same(before, changed)) continue;
+    const now = next.tasks[index];
+    if (!now || now.archived !== before.archived) conflict();
+    if (!same(content(before), content(changed))) {
+      if (!same(content(now), content(before))) conflict();
+      next.tasks[index] = {
+        ...changed,
+        input: now.input,
+        position: now.position,
+        alias: now.alias,
+        pin: now.pin,
+        archived: now.archived,
+      };
+    }
+    if (before.note !== changed.note) next.tasks[index].note = changed.note;
+  }
+  if (live.active === job.source && (job.source || !live.goal) && result.active)
+    openTask(next, result.active);
+  if (!job.source) next.question = result.question;
+  recordTurn(next, base, result, job);
+  return next;
+}

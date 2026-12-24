@@ -1,0 +1,125 @@
+.decision,
+.coord {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.55;
+  text-align: left;
+}
+.decision h1 {
+  font-size: clamp(22px, 3vw, 29px);
+  margin: 6px 0;
+  line-height: 1.25;
+}
+.decision .question,
+.decision small,
+.decision details section {
+  color: var(--sub);
+}
+.decision .question,
+.verdict p {
+  margin: 6px 0;
+  white-space: pre-wrap;
+}
+.decision .byline,
+.choiceHead,
+.limits,
+.coord > div {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--dark);
+}
+.decision .byline {
+  font-weight: 600;
+  font-size: 13px;
+}
+.verdict,
+.choice,
+.coord {
+  border-radius: 14px;
+  padding: 14px 18px;
+  margin: 12px 0;
+}
+.verdict,
+.coord {
+  background: var(--tint);
+  color: var(--dark);
+}
+.limits {
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+.limits label {
+  font-size: 12px;
+  display: grid;
+  gap: 4px;
+}
+.limits input {
+  border: 1px solid var(--edge);
+  padding: 8px 10px;
+  background: white;
+  border-radius: 8px;
+  width: 120px;
+  font-size: 15px;
+}
+.limits button,
+.choiceHead button,
+.coord button {
+  margin-left: auto;
+  color: var(--dark);
+  font-weight: 600;
+  font-size: 13px;
+  padding: 6px 9px;
+}
+.choice {
+  border: 1px solid var(--edge);
+}
+.choice[data-selected="true"] {
+  background: #f3faf7;
+  border-color: var(--accent);
+}
+.choiceHead {
+  font-size: 17px;
+}
+.choiceHead button {
+  background: var(--tint);
+}
+.choiceHead button[aria-pressed="true"] {
+  background: var(--accent);
+  color: white;
+}
+.metrics {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+  margin-top: 8px;
+}
+.metrics > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+}
+.metrics strong {
+  font-size: 18px;
+}
+.decision small {
+  font-size: 12px;
+}
+.decision details {
+  margin: 16px 0;
+}
+.decision summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--dark);
+}
+.decision summary svg {
+  vertical-align: middle;
+}
+.decision details section {
+  border-top: 1px solid var(--edge);
+  margin: 10px 0;
+  padding: 10px 0;
+  font-size: 13px;
+}
