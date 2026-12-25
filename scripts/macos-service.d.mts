@@ -17,6 +17,7 @@ export type ServiceOptionsInput = {
   allowedOrigins?: string;
   accessToken?: string;
   tailscale?: boolean;
+  envPath?: string;
 };
 
 export type ValidatedServiceOptions = {
@@ -37,6 +38,12 @@ export type ValidatedServiceOptions = {
 };
 
 export function escapeXml(value: unknown): string;
+export function buildLaunchAgentPath(
+  nodeBinDir: string,
+  home: string,
+  rawEnvPath?: string,
+  exists?: (path: string) => boolean,
+): string;
 export function validateServiceOptions(raw?: ServiceOptionsInput): ValidatedServiceOptions;
 export function renderLaunchAgentPlist(rawOptions?: ServiceOptionsInput): {
   xml: string;

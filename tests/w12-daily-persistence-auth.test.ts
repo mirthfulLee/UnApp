@@ -61,6 +61,7 @@ import { callback, google, resetGoogleSessions } from "../bridge/google.ts";
 import { endpoint, exchange } from "../bridge/googleTools.ts";
 import { fixtures } from "../bridge/googleMock.ts";
 import {
+  buildLaunchAgentPath,
   parseServiceCliArgs,
   renderLaunchAgentPlist,
   TEMPLATE_PATH,
@@ -688,12 +689,44 @@ test("W12 macos-service.mjs: dry-run plist rendering, zero hardcoded user paths,
     home: tmp,
     vaultDir: join(tmp, "vault"),
     workspaceDb: join(tmp, "workspace.sqlite"),
+    envPath: `${tmp}:/tmp/ephemeral-bin:/nonexistent-unapp-dir`,
   });
   assert.ok(rendered.xml.includes("<string>com.unapp.test</string>"));
   assert.ok(rendered.xml.includes("<string>/opt/unapp</string>"));
+  assert.ok(rendered.xml.includes(`<key>HOME</key>\n    <string>${tmp}</string>`));
+  assert.ok(rendered.options.pathEnv.includes(join(tmp, ".local", "bin")));
+  assert.ok(!rendered.options.pathEnv.includes("/tmp/ephemeral-bin"));
+  assert.ok(!rendered.options.pathEnv.includes("/nonexistent-unapp-dir"));
   assert.ok(rendered.xml.includes("<key>UNAPP_VAULT_DIR</key>"));
+  assert.ok(rendered.xml.includes("<key>UNAPP_WORKSPACE_DB</key>"));
   assert.ok(rendered.xml.includes("<integer>63</integer>"));
   assert.equal(rendered.options.needsAccessTokenWarning, false);
+
+  // buildLaunchAgentPath dynamically merges valid CLI dirs while dropping ephemeral/missing dirs
+  const mergedPath = buildLaunchAgentPath(
+    "/opt/node/bin",
+    "/opt/userhome",
+    "/opt/custom-cli/bin:/tmp/ephemeral-bin:/opt/missing/bin:/opt/app/node_modules/.bin",
+    (p) => p === "/opt/custom-cli/bin",
+  );
+  assert.ok(mergedPath.startsWith("/opt/node/bin:/opt/userhome/.local/bin:/opt/custom-cli/bin:"));
+  assert.ok(!mergedPath.includes("/tmp/ephemeral-bin"));
+  assert.ok(!mergedPath.includes("/opt/missing/bin"));
+  assert.ok(!mergedPath.includes("node_modules/.bin"));
+
+  // Default LaunchAgent pins workspace DB into $HOME/.config/unapp/workspace.sqlite
+  const defaultRendered = renderLaunchAgentPlist({
+    repoDir: "/opt/unapp",
+    nodeBin: "/opt/homebrew/bin/node",
+    home: tmp,
+    envPath: "",
+  });
+  assert.equal(
+    defaultRendered.options.extraEnv.UNAPP_WORKSPACE_DB,
+    join(tmp, ".config", "unapp", "workspace.sqlite"),
+  );
+  assert.ok(defaultRendered.options.pathEnv.startsWith("/opt/homebrew/bin:"));
+  assert.ok(defaultRendered.options.pathEnv.includes(join(tmp, ".local", "bin")));
 
   // Tailscale mode triggers security reminder and sets default owner scope
   const tsRendered = renderLaunchAgentPlist({

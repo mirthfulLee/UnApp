@@ -88,6 +88,6 @@ UNAPP_ACCESS_TOKEN="$(openssl rand -hex 24)" \
 npm run service:uninstall
 ```
 
-Default logs are written to `~/Library/Logs/unapp/com.unapp.local.out.log` and `.err.log` with `Umask` `0077` (`63`).
+Default logs are written to `~/Library/Logs/unapp/com.unapp.local.out.log` and `.err.log` with `Umask` `0077` (`63`). The generated plist sets `HOME`, pins `UNAPP_WORKSPACE_DB` to `~/.config/unapp/workspace.sqlite` (alongside `runtime.json` and the encrypted vault, safely outside `dist/`), and dynamically merges valid local CLI directories (including `~/.local/bin` and the active Node bin directory) into `PATH`.
 
 For Linux / WSL systemd hosts, see [`deploy/personal-agent-preview.service`](../deploy/personal-agent-preview.service).

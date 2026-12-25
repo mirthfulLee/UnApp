@@ -88,6 +88,6 @@ UNAPP_ACCESS_TOKEN="$(openssl rand -hex 24)" \
 npm run service:uninstall
 ```
 
-默认日志输出到 `~/Library/Logs/unapp/com.unapp.local.out.log` 与 `.err.log`，进程掩码为 `Umask` `0077`（十进制 `63`）。
+默认日志输出到 `~/Library/Logs/unapp/com.unapp.local.out.log` 与 `.err.log`，进程掩码为 `Umask` `0077`（十进制 `63`）。生成的 plist 会显式写入 `HOME`、将 `UNAPP_WORKSPACE_DB` 默认固定到 `~/.config/unapp/workspace.sqlite`（与 `runtime.json` 及加密 Vault 共存于独立持久化目录，重建 `dist/` 不会丢失数据），并动态合并本机有效 CLI 目录（含 `~/.local/bin` 与当前 Node 所在目录）到 `PATH`。
 
 Linux / WSL systemd 用户可参考 [`deploy/personal-agent-preview.service`](../deploy/personal-agent-preview.service)。

@@ -19,6 +19,8 @@
   <string>{{REPO_DIR}}</string>
   <key>EnvironmentVariables</key>
   <dict>
+    <key>HOME</key>
+    <string>{{HOME}}</string>
     <key>PATH</key>
     <string>{{PATH_ENV}}</string>
     <key>UNAPP_BIND_HOST</key>

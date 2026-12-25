@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -25,6 +25,52 @@ const LABEL_RE = /^[a-zA-Z0-9._-]{3,80}$/;
 const SCOPE_RE = /^[a-zA-Z0-9._-]{1,64}$/;
 const HOST_RE = /^[a-zA-Z0-9.:\[\]-]{1,128}$/;
 const BAD_PATH_RE = /[\0\r\n<>&"'`$]/;
+const EPHEMERAL_PATH_RE =
+  /(?:^|\/)(?:tmp|var\/folders|var\/run|agy-sessions|chat-scratch|\.venv|node_modules\/\.bin|node-gyp-bin)(?:\/|$)/i;
+
+export function buildLaunchAgentPath(
+  nodeBinDir,
+  home,
+  rawEnvPath = process.env.PATH,
+  exists = existsSync,
+) {
+  const entries = [];
+  const pushUnique = (dir) => {
+    const clean = String(dir ?? "").trim();
+    if (!clean || !isAbsolute(clean) || BAD_PATH_RE.test(clean)) return;
+    const normalized = resolve(clean);
+    if (!entries.includes(normalized)) {
+      entries.push(normalized);
+    }
+  };
+
+  pushUnique(nodeBinDir);
+  pushUnique(join(home, ".local", "bin"));
+
+  for (const rawDir of String(rawEnvPath ?? "").split(delimiter)) {
+    const trimmed = rawDir.trim();
+    if (!trimmed || !isAbsolute(trimmed) || BAD_PATH_RE.test(trimmed)) continue;
+    const normalized = resolve(trimmed);
+    if (EPHEMERAL_PATH_RE.test(normalized)) continue;
+    if (!exists(normalized)) continue;
+    if (!entries.includes(normalized)) {
+      entries.push(normalized);
+    }
+  }
+
+  for (const sysDir of [
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    "/usr/bin",
+    "/bin",
+    "/usr/sbin",
+    "/sbin",
+  ]) {
+    pushUnique(sysDir);
+  }
+
+  return entries.join(":");
+}
 
 export function escapeXml(value) {
   return String(value)
@@ -88,9 +134,10 @@ export function validateServiceOptions(raw = {}) {
   if (raw.vaultDir) {
     extraEnv.UNAPP_VAULT_DIR = assertSafePath(raw.vaultDir, "vaultDir");
   }
-  if (raw.workspaceDb) {
-    extraEnv.UNAPP_WORKSPACE_DB = assertSafePath(raw.workspaceDb, "workspaceDb");
-  }
+  extraEnv.UNAPP_WORKSPACE_DB = assertSafePath(
+    raw.workspaceDb ?? join(home, ".config", "unapp", "workspace.sqlite"),
+    "workspaceDb",
+  );
   if (raw.runtimeConfig) {
     extraEnv.UNAPP_RUNTIME_CONFIG = assertSafePath(
       raw.runtimeConfig,
@@ -122,7 +169,11 @@ export function validateServiceOptions(raw = {}) {
   }
 
   const nodeBinDir = dirname(nodeBin);
-  const pathEnv = `${nodeBinDir}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`;
+  const pathEnv = buildLaunchAgentPath(
+    nodeBinDir,
+    home,
+    raw.envPath !== undefined ? raw.envPath : process.env.PATH,
+  );
 
   return {
     label,
@@ -160,6 +211,7 @@ export function renderLaunchAgentPlist(rawOptions = {}) {
     .replace(/\{\{HOST\}\}/g, escapeXml(opts.host))
     .replace(/\{\{PORT\}\}/g, escapeXml(String(opts.port)))
     .replace(/\{\{REPO_DIR\}\}/g, escapeXml(opts.repoDir))
+    .replace(/\{\{HOME\}\}/g, escapeXml(opts.home))
     .replace(/\{\{PATH_ENV\}\}/g, escapeXml(opts.pathEnv))
     .replace(/\{\{EXTRA_ENV_ENTRIES\}\}/g, extraLines)
     .replace(/\{\{STDOUT_LOG\}\}/g, escapeXml(opts.stdoutLog))
@@ -321,6 +373,9 @@ function main() {
       );
     }
     mkdirSync(options.logDir, { recursive: true, mode: 0o700 });
+    const dataDir = dirname(options.extraEnv.UNAPP_WORKSPACE_DB);
+    mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    chmodSync(dataDir, 0o700);
     writeAtomicPrivate(defaultPlistPath, xml);
     const uid = typeof process.getuid === "function" ? process.getuid() : "";
     try {
