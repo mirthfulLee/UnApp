@@ -1,8 +1,8 @@
-# Streaming UI Op Patch & Multi-`ModelProvider` Architecture
+# Streaming UI Op Patch & Unified Backend Architecture
 
 [Back to README](../README.md) · [Docs Index](README.md) · [简体中文](STREAMING.zh-CN.md)
 
-UnApp implements a unified **Streaming UI Op Patch protocol**, a **provisional draft tree renderer with `dirty` interaction protection**, and a server-side **`ModelProvider` abstraction** behind `/api/intent/stream`.
+UnApp implements a unified **Streaming UI Op Patch protocol**, a **provisional draft tree renderer with `dirty` interaction protection**, and a deduplicated **Unified Agent Catalog & Streaming Bridge** behind `/api/intent/stream`.
 
 ## 1. Pure Streaming Op Protocol (`src/ui/stream.ts`)
 
@@ -50,103 +50,112 @@ During progressive streaming, the provisional `Mini` surface mounts once with a 
 
 Subsequent `op` frames and the final `commit` merge in place onto the same React component instance (`key={surfaceId}`), **never unmounting the tree**, **never overwriting user `dirty` state**, and **never wiping already-hydrated `Dataset` data**.
 
-## 3. Multi-`ModelProvider` Abstraction (`bridge/providers/`)
+## 3. Unified Agent Catalog & Layered Transports (`bridge/providers/catalog.ts`)
 
-All providers implement one `ModelProvider` interface (`id`, `capabilities: { streamingOps: boolean }`, `status`, `infer`, `inferStream`):
+Instead of scattering duplicate entries across overlapping providers, UnApp maintains a **single authoritative catalog** (`bridge/providers/catalog.ts`) where every subscription agent, protocol endpoint, and demo backend appears **exactly once**, each declaring explicit `capabilities`:
 
-| Provider | `streamingOps` | Behavior & Honest Boundary |
-| --- | --- | --- |
-| **`codex`** (default) | `false` | Wraps `bridge/codex.ts` local macOS/Linux/WSL CLI. Honestly declares `streamingOps: false`—it never misrepresents `codex exec --json` process events as token-level UI streaming. Once the single-shot `agent_message` passes full validation, it is wrapped into a legal `start -> op... -> commit` sequence. `/api/intent` stays 100% backwards-compatible. |
-| **`antigravity`** | `true` | Dual-mode first-class provider (`bridge/antigravity.ts` + `bridge/providers/antigravity.ts`). **Local `agy` CLI mode** (default) reuses your signed-in local Antigravity subscription in an isolated temp directory with `-p ... --output-format stream-json --json-schema <schema> --sandbox --disable-slash-commands`, parsing NDJSON UI ops incrementally and converging on the final structured result. **AG-UI Endpoint mode** directly reuses MIT `@ag-ui/antigravity` (`AntigravityAgent`) to consume standard `ag-ui-antigravity` HTTP SSE streams (`RUN_STARTED`, `TEXT_MESSAGE_CONTENT`, `STATE_DELTA`, `STATE_SNAPSHOT`, `RUN_FINISHED`, `RUN_ERROR`) with `http(s)` URL validation and write-only Bearer auth. |
-| **`acp`** | `true` | Universal ACP Subscriptions provider (`bridge/acp.ts`, `bridge/acpRegistry.ts`, `bridge/providers/acp.ts`) built on the official Apache-2.0 **`@agentclientprotocol/sdk`**. Connects to 14 curated official ACP Registry presets plus controlled custom local ACP commands in strict read-only isolation (`fs: { readTextFile: false, writeTextFile: false }`, `terminal: false`, unconditional fail-closed permission denial, empty `mkdtemp` cwd, pruned env, and `session/cancel` + process-group `SIGKILL` on abort). Streams `agent_message_chunk` deltas directly into `StreamOpCollector`, performs 100% offline local binary detection (never runs `npx`/`uvx`), and automatically falls back to sandboxed local `claude` CLI (`--tools ""`) for `claude-acp` when `claude-agent-acp` is not installed. |
-| **`openai-compatible`** | `true` | Activated **only** when explicitly configured via Runtime Settings or env vars (`UNAPP_PROVIDER=openai-compatible`, `UNAPP_API_BASE`, `UNAPP_MODEL`, optional `UNAPP_API_KEY`). Streams `/v1/chat/completions` (`stream: true`), parses NDJSON UI `op` frames line-by-line as deltas arrive, validates each op immediately, and pushes SSE frames over `/api/intent/stream`. Also supports whole-JSON `{ "intent": ... }` fallback. |
-| **`demo-stream`** | `true` | Built-in zero-config offline controllable streaming provider. Zero external network calls and zero API keys. Emits realistic multi-frame `start -> op... -> commit` streams with configurable `delayMs` and fault injection (`out_of_order`, `malicious`, `abort`, `error`) for demos and deterministic browser regressions. |
-
-### Configuring `antigravity`
-
-**Mode A — Local `agy` CLI (zero-config local subscription):**
-
-```bash
-export UNAPP_PROVIDER=antigravity
-export UNAPP_ANTIGRAVITY_MODE=cli
-# Optional model & reasoning effort (blank uses CLI defaults):
-export UNAPP_ANTIGRAVITY_MODEL=gemini-4-neon-high
-export UNAPP_ANTIGRAVITY_EFFORT=high
-# Optional custom binary path (defaults to ~/.local/bin/agy or PATH):
-export UNAPP_AGY_BIN=~/.local/bin/agy
+```ts
+type AgentCapabilities = {
+  streaming: boolean;
+  jsonSchema: boolean;
+  attachments: boolean;
+  readOnlyIsolation: "protocol" | "sandbox" | "endpoint" | "offline";
+};
 ```
 
-**Mode B — AG-UI Endpoint via `@ag-ui/antigravity` (`ag-ui-antigravity` FastAPI server):**
+`/api/status` returns the normalized `agents[]` list alongside `activeAgentId` (while preserving backwards-compatible `provider` / `providers` fields).
 
-```bash
-export UNAPP_PROVIDER=antigravity
-export UNAPP_ANTIGRAVITY_MODE=ag-ui
-export UNAPP_ANTIGRAVITY_URL=http://127.0.0.1:8009/agentic_chat
-# Optional Bearer token (write-only if saved via Runtime Settings; never echoed):
-export UNAPP_ANTIGRAVITY_TOKEN=your-bearer-token
-```
+### Group A — Local Subscription Agents (`category: "subscription"`)
 
-Both modes can also be configured live in **Settings → Runtime & connectors** (persisted to `~/.config/unapp/runtime.json` with `0600` permissions).
-
-### Configuring `acp` (Universal ACP Subscriptions)
-
-Instead of maintaining fragile one-off wrappers for every coding agent, UnApp uses the standard **Agent Client Protocol (`@agentclientprotocol/sdk`, Apache-2.0)** to connect any local subscription agent as a strictly read-only UI planner:
-
-```bash
-export UNAPP_PROVIDER=acp
-# Pick any curated preset ID or "custom" (defaults to the first locally detected preset):
-export UNAPP_ACP_AGENT=antigravity-acp
-# Optional model override forwarded when supported by the agent:
-export UNAPP_ACP_MODEL=sonnet
-# Optional explicit local binary override (never invokes npx/uvx):
-export UNAPP_ACP_BIN=/usr/local/bin/my-acp-agent
-```
-
-#### Built-in Curated ACP Registry Presets (14)
-
-| Preset ID | Agent | Vendor | Local Command / Fallback |
+| Agent ID | Name | Driver `kind` | Primary Transport & Fallback |
 | --- | --- | --- | --- |
-| `claude-acp` | Claude Code | Anthropic | `claude-agent-acp` (or seamless local `claude -p --output-format stream-json --verbose --tools ""` read-only fallback) |
-| `antigravity-acp` | Google Antigravity | Google | `agy acp` |
-| `codex-acp` | Codex | OpenAI | `codex-acp` |
-| `cursor` | Cursor | Cursor | `cursor-agent acp` / `cursor acp` |
-| `grok-build` | Grok Build | xAI | `grok agent stdio` |
-| `muse-code` | Muse Code | Muse | `muse-code acp` |
-| `opencode` | OpenCode | Anomaly | `opencode acp` |
-| `minimax-code` | MiniMax Code | MiniMax | `mcode acp` / `minimax-code acp` |
-| `amp-acp` | Amp | Sourcegraph | `amp acp` |
-| `qwen-code` | Qwen Code | Alibaba | `qwen --acp` |
-| `codebuddy-code` | CodeBuddy Code | Tencent | `codebuddy --acp` |
-| `kimi-code` | Kimi Code | Moonshot AI | `kimi acp` |
-| `gemini` | Gemini CLI | Google | `gemini --acp` |
-| `github-copilot-cli` | GitHub Copilot CLI | GitHub | `copilot --acp` |
+| `antigravity` | Google Antigravity | `acp` | `agy acp --stdio --sandbox --disable-telemetry` (graceful `agy -p --output-format stream-json --sandbox` fallback if an older binary lacks `acp`) |
+| `codex` | Codex | `codex` | Native `codex app-server --stdio` JSON-RPC incremental streaming (detects `codex-acp` / falls back to `codex exec` only if `app-server` is unavailable) |
+| `claude` | Claude Code | `claude` | `claude-agent-acp` via ACP when installed; seamless local `claude -p --output-format stream-json --verbose --tools ""` read-only fallback |
+| `cursor` | Cursor | `acp` | `cursor-agent acp` / `cursor acp` |
+| `grok-build` | Grok Build | `acp` | `grok agent stdio` |
+| `muse-code` | Muse Code | `acp` | `muse-code acp` |
+| `opencode` | OpenCode | `acp` | `opencode acp` |
+| `minimax-code` | MiniMax Code | `acp` | `mcode acp` / `minimax-code acp` |
+| `mimo-code` | MiMo Code | `acp` | `mimo-code acp` / `mimo acp` (local binary only, zero auto-download) |
+| `amp` | Amp | `acp` | `amp acp` |
+| `qwen-code` | Qwen Code | `acp` | `qwen --acp` |
+| `codebuddy-code` | CodeBuddy Code | `acp` | `codebuddy --acp` |
+| `kimi-code` | Kimi Code | `acp` | `kimi acp` |
+| `gemini` | Gemini CLI | `acp` | `gemini --acp` |
+| `github-copilot-cli` | GitHub Copilot CLI | `acp` | `copilot --acp` |
 
-- **Strict Read-Only Isolation**: `initialize` advertises `{ fs: { readTextFile: false, writeTextFile: false }, terminal: false }`. Any inbound `session/request_permission`, `fs/*`, or `terminal/*` request is unconditionally denied fail-closed so the agent can never bypass UnApp's managed MCP Host. Each run spawns in a fresh empty `mkdtemp` directory with pruned `HOME`/`PATH`/`LANG` environment variables (never forwarding UnApp tokens or API keys).
-- **Zero Silent Downloads**: `/api/status` and Runtime Settings inspect only local paths (`PATH`, `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `UNAPP_ACP_BIN`) and never auto-download packages via `npx`/`uvx`.
-- **Agents Not Yet in the Official ACP Registry (`ZCode`, `Mimo Code`, etc.)**: Connect them via **Custom ACP Command** (`agentId: "custom"`, shell-free `spawn` with strict metacharacter and `..` rejection) once they expose ACP stdio, or via the `openai-compatible` provider.
+### Group B — Protocol Endpoints (`category: "protocol"`)
 
-### Configuring `openai-compatible`
+| Agent ID | Name | Driver `kind` | Transport & Behavior |
+| --- | --- | --- | --- |
+| `openai-compatible` | OpenAI-Compatible API | `openai-compatible` | Standard `/v1/chat/completions` (`stream: true`) HTTP/SSE streaming into `StreamOpCollector`, with whole-JSON intent fallback |
+| `ag-ui` | AG-UI Endpoint | `ag-ui` | Standalone MIT `@ag-ui/antigravity` (`AntigravityAgent`) HTTP SSE client (`RUN_STARTED`, `TEXT_MESSAGE_CONTENT`, `STATE_DELTA`, `STATE_SNAPSHOT`, `RUN_FINISHED`, `RUN_ERROR`) with `http(s)` validation and write-only Bearer auth |
+| `acp-custom` | Custom ACP Command | `acp-custom` | User-specified local ACP binary + safe args array (shell-free `spawn`, strictly rejects shell metacharacters, `..`, and `npx`/`uvx`) |
+
+### Group C — Offline Demo (`category: "demo"`)
+
+| Agent ID | Name | Driver `kind` | Behavior |
+| --- | --- | --- | --- |
+| `demo-stream` | Offline Stream Demo | `demo` | Built-in zero-config offline progressive SSE stream with controllable `delayMs` and deterministic fault injection (`out_of_order`, `malicious`, `abort`, `error`) |
+
+## 4. Shared Read-Only Sandbox, ACP Dialects & Codex `app-server`
+
+### Shared Subprocess Governance (`bridge/sandboxRunner.ts`)
+All local subprocess drivers (`acp`, `codex`, `claude`, and fallback CLIs) share one read-only runner enforcing:
+- Fresh isolated empty `mkdtemp` working directory created per run and deleted in `finally`.
+- Minimal environment allowlist (`HOME`, `PATH`, `LANG`) — UnApp API keys, OAuth tokens, `GITHUB_TOKEN`, and `UNAPP_ACCESS_TOKEN` are never forwarded.
+- Process-group `SIGKILL` (`process.kill(-pid, "SIGKILL")`) on abort, timeout, or teardown — zero zombie processes.
+- Output byte limits and secret-redacted, length-bounded `stderr`.
+
+### `AcpLaunchSpec` + Thin `AcpDialect` Layer (`bridge/acpDialect.ts`, `bridge/acp.ts`)
+Built directly on the official Apache-2.0 `@agentclientprotocol/sdk` (server-side only — zero frontend bundle impact):
+- `initialize` advertises `{ fs: { readTextFile: false, writeTextFile: false }, terminal: false }`.
+- Every inbound `session/request_permission`, `fs/*`, `terminal/*`, or `elicitation/*` request is unconditionally denied fail-closed.
+- Thin dialect hooks customize launch flags (`agy acp --stdio --sandbox --disable-telemetry`), zero-quota capability probes (`agy acp --help`), error classification (auth vs. quota), and usage extraction.
+- All discovery is 100% offline local path inspection — zero silent `npx`/`uvx` downloads.
+
+### Native `codex app-server` Incremental Streaming (`bridge/codexAppServer.ts`)
+Codex runs over `codex app-server --stdio` JSON-RPC 2.0 for real incremental streaming:
+- Performs `initialize` → `initialized` → `thread/start` (`sandbox: "read-only"`, `approvalPolicy: "never"`, `ephemeral: true`) → `turn/start` (`sandboxPolicy: { type: "readOnly", networkAccess: false }`).
+- Streams `item/agentMessage/delta` notifications directly into `StreamOpCollector` → `/api/intent/stream` SSE Op Patch (real `firstOpMs` / `firstBindMs` / `commitMs` progressive updates) and normalizes `thread/tokenUsage/updated`.
+- Rejects every server-initiated approval/permission/tool request (`item/commandExecution/requestApproval`, `item/fileChange/requestApproval`, `item/permissions/requestApproval`, `item/tool/call`, etc.) fail-closed, and aborts immediately if any non-message tool item completes.
+- Preserves macOS desktop MCP discovery (`codex mcp list` → `-c mcp_servers.<name>.enabled=false`) while keeping Linux/WSL fail-closed when unexpected MCP servers are enabled.
+- Sends `turn/interrupt` on `AbortSignal` and reaps the child process group cleanly.
+
+## 5. Configuration & Lossless Migration (`bridge/runtimeConfig.ts`)
+
+Runtime settings can be edited live in **Settings → Runtime & connectors** (persisted to `~/.config/unapp/runtime.json` with `0600` permissions; secrets are write-only and never echoed) or overridden via environment variables:
 
 ```bash
-export UNAPP_PROVIDER=openai-compatible
+# Select any unified catalog agent ID directly:
+export UNAPP_AGENT=antigravity   # or codex, claude, opencode, ag-ui, openai-compatible, demo-stream, ...
+
+# OpenAI-Compatible endpoint:
 export UNAPP_API_BASE=http://127.0.0.1:11434/v1
 export UNAPP_MODEL=your-model-name
-# Optional for endpoints requiring Bearer auth (never hardcode keys in source):
 export UNAPP_API_KEY=your-secret-key
+
+# Standalone AG-UI endpoint (@ag-ui/antigravity):
+export UNAPP_AGUI_URL=http://127.0.0.1:8009/agentic_chat
+export UNAPP_AGUI_TOKEN=your-bearer-token
+
+# Custom local ACP binary override (never invokes npx/uvx):
+export UNAPP_ACP_BIN=/usr/local/bin/my-acp-agent
+export UNAPP_ACP_MODEL=optional-model
 ```
+
+Legacy `runtime.json` files (`activeProvider: "antigravity"` with `mode: "ag-ui" | "cli"`, `activeProvider: "acp"` with `acp.agentId`, or `activeProvider: "codex"`) are automatically migrated in memory without losing settings, credentials, or `0600` file permissions.
 
 ### `/api/intent/stream` Security Guards
 
-`/api/intent/stream` enforces the same strict loopback boundary as `/api/intent`:
+- Loopback / same-origin checks (`127.0.0.1`, `host`, `origin`, `sec-fetch-site: same-origin`, `x-personal-agent: 1`), plus fail-closed token auth when bound beyond loopback.
+- 24 KiB request body cap (`maxBytes`), foreground concurrency guard, 60 s timeout, and immediate `AbortSignal` teardown.
+- Automatic client fallback to `/api/intent` if `/api/intent/stream` returns `404`, `405`, or `501`.
 
-- `127.0.0.1` remote address, `host: 127.0.0.1:4217`, `origin: http://127.0.0.1:4217`, `sec-fetch-site: same-origin`, `x-personal-agent: 1`
-- `application/json` request body capped at 24 KiB (`maxBytes`)
-- Foreground concurrency guard, 60 s timeout, and immediate `AbortSignal` teardown when the client disconnects or stops
-- Client automatically falls back to `/api/intent` if `/api/intent/stream` returns `404`, `405`, or `501`
+## 6. Segmented Performance Metrics (`src/uiMetrics.ts`)
 
-## 4. Segmented Performance Metrics (`src/uiMetrics.ts`)
-
-In addition to `queue` / `route` / `model` / `apply` / `render` and token usage, `uiMetrics` records optional backwards-compatible streaming fields:
+In addition to `queue` / `route` / `model` / `apply` / `render` and token usage, `uiMetrics` records streaming fields:
 
 - `firstOpMs`: elapsed time to the first validated model `op`
 - `firstBindMs`: elapsed time to the first resolved `DataBinding`

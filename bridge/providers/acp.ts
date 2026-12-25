@@ -37,7 +37,9 @@ function defaultAgentIdForEnv(env: NodeJS.ProcessEnv): AcpPresetId {
 }
 
 export function readAcpConfig(env: NodeJS.ProcessEnv = process.env): AcpConfig {
-  const saved = readRuntimeConfigForEnv(env).acp;
+  const cfg = readRuntimeConfigForEnv(env);
+  const saved = cfg.acp;
+  const savedCustom = cfg.customAcp;
   const envAgent = env.UNAPP_ACP_AGENT?.trim();
   const rawAgent = envAgent || saved?.agentId || "";
   const agentId: AcpAgentId = isAcpAgentId(rawAgent)
@@ -46,10 +48,19 @@ export function readAcpConfig(env: NodeJS.ProcessEnv = process.env): AcpConfig {
 
   const customCommand =
     (agentId === "custom" ? env.UNAPP_ACP_BIN?.trim() : undefined) ||
+    savedCustom?.command?.trim() ||
     saved?.customCommand?.trim() ||
     undefined;
-  const customArgs = saved?.customArgs ? [...saved.customArgs] : undefined;
-  const model = env.UNAPP_ACP_MODEL?.trim() || saved?.model?.trim() || undefined;
+  const customArgs = savedCustom?.args?.length
+    ? [...savedCustom.args]
+    : saved?.customArgs
+      ? [...saved.customArgs]
+      : undefined;
+  const model =
+    env.UNAPP_ACP_MODEL?.trim() ||
+    (agentId === "custom" ? savedCustom?.model?.trim() : undefined) ||
+    saved?.model?.trim() ||
+    undefined;
 
   return {
     agentId,

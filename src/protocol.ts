@@ -29,6 +29,7 @@ export const streamProviders = [
   "codex",
   "antigravity",
   "acp",
+  "ag-ui",
   "openai-compatible",
   "demo-stream",
 ] as const;
@@ -117,7 +118,65 @@ export const acpStatusSummarySchema = z.strictObject({
 });
 export type AcpStatusSummaryInfo = z.infer<typeof acpStatusSummarySchema>;
 
+export const agentCapabilitiesSchema = z.strictObject({
+  streaming: z.boolean(),
+  jsonSchema: z.boolean(),
+  attachments: z.boolean(),
+  readOnlyIsolation: z.enum(["protocol", "sandbox", "endpoint", "offline"]),
+});
+export type AgentCapabilitiesInfo = z.infer<typeof agentCapabilitiesSchema>;
+
+export const unifiedAgentStatusSchema = z.strictObject({
+  id: z.string().max(48),
+  name: z.string().max(64),
+  vendor: z.string().max(64),
+  category: z.enum(["subscription", "protocol", "demo"]),
+  kind: z.enum([
+    "acp",
+    "codex",
+    "claude",
+    "openai-compatible",
+    "ag-ui",
+    "acp-custom",
+    "demo",
+  ]),
+  available: z.boolean(),
+  detectedTransport: z
+    .enum([
+      "acp",
+      "app-server",
+      "codex-exec",
+      "claude-cli",
+      "agy-cli",
+      "http-sse",
+      "ag-ui",
+      "offline-demo",
+    ])
+    .nullable(),
+  transports: z
+    .array(
+      z.enum([
+        "acp",
+        "app-server",
+        "codex-exec",
+        "claude-cli",
+        "agy-cli",
+        "http-sse",
+        "ag-ui",
+        "offline-demo",
+      ]),
+    )
+    .max(8),
+  capabilities: agentCapabilitiesSchema,
+  detail: z.string().max(150),
+  resolvedCommand: z.string().max(200).optional(),
+  installHint: z.string().max(240).optional(),
+});
+export type UnifiedAgentStatusInfo = z.infer<typeof unifiedAgentStatusSchema>;
+
 export const statuses = z.strictObject({
+  activeAgentId: z.string().max(48).optional(),
+  agents: z.array(unifiedAgentStatusSchema).max(64).optional(),
   codex: accessSchema,
   antigravity: accessSchema.optional(),
   acp: acpStatusSummarySchema.optional(),

@@ -187,11 +187,15 @@ test("Active docs maintain bilingual parity, breadcrumbs, zero leaks, and zero d
     }
   }
 
-  // Verify storefront README cross-links & diagrams
+  // Verify storefront README cross-links, Supported Agents kbd pills, and architecture diagrams in docs/ARCHITECTURE*
   const readmeEn = readFileSync(resolve("README.md"), "utf8");
   const readmeZh = readFileSync(resolve("README.zh-CN.md"), "utf8");
+  const archEn = readFileSync(resolve("docs/ARCHITECTURE.md"), "utf8");
+  const archZh = readFileSync(resolve("docs/ARCHITECTURE.zh-CN.md"), "utf8");
+  assert.ok(archEn.includes("```mermaid"), "docs/ARCHITECTURE.md missing mermaid diagram");
+  assert.ok(archZh.includes("```mermaid"), "docs/ARCHITECTURE.zh-CN.md missing mermaid diagram");
   for (const required of [
-    "```mermaid",
+    "<kbd>",
     "docs/README.md",
     "docs/ARCHITECTURE.md",
     "docs/MCP_CONNECTORS.md",
@@ -205,7 +209,7 @@ test("Active docs maintain bilingual parity, breadcrumbs, zero leaks, and zero d
     assert.ok(readmeEn.includes(required), `README.md missing required reference: ${required}`);
   }
   for (const required of [
-    "```mermaid",
+    "<kbd>",
     "docs/README.zh-CN.md",
     "docs/ARCHITECTURE.zh-CN.md",
     "docs/MCP_CONNECTORS.zh-CN.md",

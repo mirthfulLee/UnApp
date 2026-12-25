@@ -20,6 +20,31 @@
 
 ---
 
+## Supported Agents & Protocols
+
+Use your existing local agent subscriptions or standard streaming endpoints — switch anytime in **Settings → Runtime & connectors** (see [Streaming & Backend Guide](docs/STREAMING.md) for setup details):
+
+<p>
+  <a href="https://docs.anthropic.com/en/docs/claude-code/overview"><kbd><img src="https://www.google.com/s2/favicons?domain=anthropic.com&sz=64" alt="Claude Code logo" width="16" valign="middle" /> Claude Code</kbd></a> &nbsp;
+  <a href="https://github.com/openai/codex"><kbd><img src="https://www.google.com/s2/favicons?domain=openai.com&sz=64" alt="Codex logo" width="16" valign="middle" /> Codex</kbd></a> &nbsp;
+  <a href="https://antigravity.google/docs/getting-started?tab=cli"><kbd><img src="https://www.google.com/s2/favicons?domain=antigravity.google&sz=64" alt="Antigravity logo" width="16" valign="middle" /> Antigravity</kbd></a> &nbsp;
+  <a href="https://cursor.com/cli"><kbd><img src="https://www.google.com/s2/favicons?domain=cursor.com&sz=64" alt="Cursor logo" width="16" valign="middle" /> Cursor</kbd></a> &nbsp;
+  <a href="https://x.ai/cli"><kbd><img src="https://www.google.com/s2/favicons?domain=x.ai&sz=64" alt="Grok Build logo" width="16" valign="middle" /> Grok Build</kbd></a> &nbsp;
+  <a href="https://docs.github.com/en/copilot/how-tos/set-up/install-copilot-cli"><kbd><img src="https://www.google.com/s2/favicons?domain=github.com&sz=64" alt="GitHub Copilot logo" width="16" valign="middle" /> GitHub Copilot</kbd></a> &nbsp;
+  <a href="https://github.com/google-gemini/gemini-cli"><kbd><img src="https://www.google.com/s2/favicons?domain=gemini.google.com&sz=64" alt="Gemini CLI logo" width="16" valign="middle" /> Gemini CLI</kbd></a> &nbsp;
+  <a href="https://dev.meta.ai/docs/muse-code"><kbd><img src="https://www.google.com/s2/favicons?domain=meta.ai&sz=64" alt="Muse Code logo" width="16" valign="middle" /> Muse Code</kbd></a> &nbsp;
+  <a href="https://opencode.ai/docs/cli/"><kbd><img src="https://www.google.com/s2/favicons?domain=opencode.ai&sz=64" alt="OpenCode logo" width="16" valign="middle" /> OpenCode</kbd></a> &nbsp;
+  <a href="https://mimo.xiaomi.com/coder"><kbd><img src="https://www.google.com/s2/favicons?domain=mimo.xiaomi.com&sz=64" alt="MiMo Code logo" width="16" valign="middle" /> MiMo Code</kbd></a> &nbsp;
+  <a href="https://agent.minimax.io/download"><kbd><img src="https://www.google.com/s2/favicons?domain=minimax.io&sz=64" alt="MiniMax Code logo" width="16" valign="middle" /> MiniMax Code</kbd></a> &nbsp;
+  <a href="https://ampcode.com/manual#install"><kbd><img src="https://www.google.com/s2/favicons?domain=ampcode.com&sz=64" alt="Amp logo" width="16" valign="middle" /> Amp</kbd></a> &nbsp;
+  <a href="https://github.com/QwenLM/qwen-code"><kbd><img src="https://www.google.com/s2/favicons?domain=qwenlm.github.io&sz=64" alt="Qwen Code logo" width="16" valign="middle" /> Qwen Code</kbd></a> &nbsp;
+  <a href="https://www.codebuddy.ai/cli"><kbd><img src="https://www.google.com/s2/favicons?domain=codebuddy.ai&sz=64" alt="CodeBuddy logo" width="16" valign="middle" /> CodeBuddy</kbd></a> &nbsp;
+  <a href="https://www.kimi.com/code/docs/en/kimi-code-cli/getting-started.html"><kbd><img src="https://www.google.com/s2/favicons?domain=moonshot.cn&sz=64" alt="Kimi Code logo" width="16" valign="middle" /> Kimi Code</kbd></a> &nbsp;
+  <kbd>+ any ACP / AG-UI / OpenAI-Compatible</kbd>
+</p>
+
+---
+
 ## Why UnApp?
 
 | Dimension | Traditional Chatbot | Standalone SaaS Apps | **UnApp** |
@@ -29,50 +54,7 @@
 | **Data & View Boundary** | Prompt mixes raw data with prose; edits overwrite context | Data trapped inside vendor silos | **Data-View Separation**: pure `ViewSpec` + controlled `Dataset` / `DataBinding` + instant revoke-to-clear |
 | **Local-First & Security** | Cloud-hosted chat history; opaque tool permissions | Cloud accounts & telemetry by default | **Zero-telemetry MIT Core**: local SQLite, AES-256-GCM vault, two-phase write confirmation, `?extensions=none` |
 
----
-
-## Architecture at a Glance
-
-```mermaid
-flowchart TD
-    User["Intent Input · Drop .md/.csv / Paste Image · Cmd/Ctrl+K · Showcase"] --> Ladder
-
-    subgraph Ladder["Four-Level Resolution Ladder (L0 → L3)"]
-        L0["L0 · Instant Local Fast Path (~20 ms)<br/>Deterministic Templates · Int8 Semantic Cache · Local Patch"]
-        L1["L1 · 8 Classic Archetypes + Delta (-81.5% payload)<br/>progress · budget · inbox · board · explore · schedule · doc · chart"]
-        L2["L2 · Streaming Op Patch (firstOpMs ~61 ms)<br/>Provisional Draft Tree · DirtyStateTracker · In-Place Merge"]
-        L3["L3 · Multi-View & On-Demand Dynamic Sub-Surface<br/>Named Sub-Views · Controlled Overlays · Abort-on-Close Slot"]
-        L0 --> L1 --> L2 --> L3
-    end
-
-    Ladder --> Core
-
-    subgraph Core["UnApp Core (MIT · Zero Telemetry · Boots Standalone via ?extensions=none)"]
-        Proto["Pure UI Protocol & Responsive Resolver<br/>ViewSpec · Archetypes · Navigation · Desktop/Tablet/Mobile"]
-        Data["Four-Layer Data-View Separation<br/>ViewSpec · Dataset · DataBinding · ViewState"]
-        AGUI["Lightweight MIT AG-UI React Runtime<br/>@ag-ui/client · @ag-ui/core · rxjs"]
-        Store["Async StorageAdapter + Encrypted Vault<br/>Browser Fallback · Node 24 SQLite · AES-256-GCM Vault"]
-    end
-
-    Core --> Providers["Multi-Model Provider Bridge (/api/intent/stream)"]
-    Providers --> Demo["demo-stream<br/>Zero-Config Offline SSE"]
-    Providers --> Agy["antigravity<br/>Local agy CLI / @ag-ui/antigravity"]
-    Providers --> Acp["acp (Universal)<br/>@agentclientprotocol/sdk · 14 Presets + Custom"]
-    Providers --> Codex["codex<br/>Isolated Read-Only CLI"]
-    Providers --> OAI["openai-compatible<br/>Real NDJSON SSE"]
-
-    Core --> Host["Managed MCP Host (Two-Phase Write Confirmation)"]
-    Host --> LocalFiles["local-files<br/>realpath · Symlink & Secret Guards"]
-    Host --> GitHub["github<br/>Offline Mock · Live REST + GITHUB_TOKEN"]
-    Host --> Google["Google OAuth & Workflow Services<br/>PKCE · Offline Mock · Custom HTTPS MCP"]
-
-    Core --> Ext["Optional Extensions (ExtensionRegistry)"]
-    Ext --> Soul["soul<br/>Memory · Scenes · Reflection"]
-    Ext --> MultiPA["multi-pa<br/>Directory · Delegation · Inbox"]
-    Ext --> Harness["harness-evolution<br/>L1/L2 Rules · Shadow Replay Ledger"]
-
-    Host -. "Explicit Grant · Revoke-to-Clear" .-> Data
-```
+For the full system design, Core vs. Extensions boundary, and Four-Level Resolution Ladder (`L0 → L3`), see **[Architecture Overview](docs/ARCHITECTURE.md)**.
 
 ---
 
@@ -92,12 +74,7 @@ Open **[http://127.0.0.1:4217/](http://127.0.0.1:4217/)** in your browser.
 - **Instant Local Demo**: Launches in English (live switch to Simplified Chinese anytime without reloading or losing drafts) with zero API keys and zero external billing.
 - **1-Minute Guided Showcase**: Click **Showcase** in the top bar (or press `Cmd/Ctrl + K` → **1-min Showcase**) to walk through Classic Archetypes, offline Streaming Op Patch with dirty-state protection, Multi-View Compare overlays, controlled MCP connectors (`local-files` + `github`) with revoke-to-clear, and SQLite-backed Pinning.
 - **Drop Files to Build Micro-Apps**: Drag any `.md`/`.txt` file into the composer to launch an interactive `doc` reader with outline TOC and local annotations, or drop a `.csv`/`.tsv`/metrics `.json` file to render a pure-SVG `chart` dashboard — all in ephemeral memory with zero storage pollution.
-- **One-Click Model Provider Switch**: Open **Settings → Runtime & connectors** to switch live between:
-  - **ACP (Universal Subscriptions)** — Official Apache-2.0 `@agentclientprotocol/sdk` read-only isolated host covering 14 curated subscription agents (`claude-acp` with seamless local `claude` CLI fallback, `antigravity-acp`, `codex-acp`, `cursor`, `grok-build`, `muse-code`, `opencode`, `minimax-code`, `amp-acp`, `qwen-code`, `codebuddy-code`, `kimi-code`, `gemini`, `github-copilot-cli`) plus controlled custom ACP commands (tools not yet in the official ACP Registry such as `ZCode` and `Mimo Code` connect via custom ACP command or `openai-compatible`)
-  - **Antigravity** — Local `agy` CLI sandboxed streaming (reuses your signed-in local subscription) or **AG-UI Endpoint** via MIT `@ag-ui/antigravity`
-  - **Codex CLI** — Cross-platform isolated read-only local `codex` CLI (macOS, Linux, WSL)
-  - **OpenAI-compatible SSE** — Any `/v1/chat/completions` streaming endpoint (`UNAPP_API_BASE` / `UNAPP_MODEL` / write-only `UNAPP_API_KEY` stored in `~/.config/unapp/runtime.json` with `0600` permissions)
-  - **Demo Stream** — Deterministic offline streaming provider for demos and regression tests
+- **One-Click Backend Switch**: Open **Settings → Runtime & connectors** to choose from locally detected subscription agents, standard protocol endpoints (OpenAI-Compatible, AG-UI, or custom local ACP commands), or the zero-config offline demo stream — all persisted privately in `~/.config/unapp/runtime.json` (`0600`). See [Streaming & Providers](docs/STREAMING.md) for environment variables and transport details.
 
 ---
 
@@ -120,7 +97,7 @@ Instead of emitting monolithic page trees, UnApp compiles versioned deltas (`-81
 
 ### 3. Multimodal Input & Bounded Active Surface Context
 - **Memory-Only Attachments**: Paste up to 4 images (`<=2 MB` each) or attach/drop text and data files (`.md`, `.txt`, `.csv`, `.tsv`, `.json`, code files; `64 KB` cap with truncation badge). Attachment bytes and base64 never touch `localStorage`, `sessionStorage`, or SQLite.
-- **Active Surface Context**: Follow-up turns automatically attach a strictly bounded, desensitized summary of the active archetype, view/overlay, selection, filters, `uiChoices`, and up to 4 recent turns across all 5 providers without polluting `semanticCache` or leaking raw rows or credentials.
+- **Active Surface Context**: Follow-up turns automatically attach a strictly bounded, desensitized summary of the active archetype, view/overlay, selection, filters, `uiChoices`, and up to 4 recent turns across all supported backends without polluting `semanticCache` or leaking raw rows or credentials.
 
 ### 4. Managed MCP Connectors & Two-Phase Write Confirmation
 - **`local-files`**: Defaults to built-in `bridge/sample-workspace` or any whitelisted root (`UNAPP_LOCAL_FILES_ROOT` / Runtime Settings). Enforces `realpath` containment, blocks system/sensitive paths (`.env*`, `*.key`, `*.pem`, `.ssh`, `.git`, symlinks), and gates `append_note` (with `mtimeMs` + `sha256` conflict detection) and `create_draft` (atomic no-overwrite) behind host confirmation.
@@ -166,7 +143,7 @@ Browse the full **[Documentation Index](docs/README.md)** ([中文文档索引](
 ## Roadmap
 
 - [x] Four-level UI resolution ladder (`L0 → L3`), 8 classic archetypes, and Data-View separation
-- [x] Multi-provider streaming bridge (`demo-stream`, `codex`, dual-mode `antigravity`, universal `acp`, `openai-compatible`)
+- [x] Unified agent catalog & streaming bridge (15 local subscription agents + OpenAI-Compatible, AG-UI, Custom ACP, and offline demo)
 - [x] Managed `local-files` and `github` MCP connectors with two-phase write confirmation
 - [x] Encrypted session vault, optional LAN/Tailscale auth, live pinned refresh, and macOS LaunchAgent CLI
 - [x] Declarative L1/L2 Harness Self-Evolution with Shadow Replay ledger

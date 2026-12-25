@@ -57,10 +57,10 @@ function isPidAlive(pid: number): boolean {
   }
 }
 
-test("ACP curated registry defines 14 official presets cleanly with zero auto-download runners", () => {
-  assert.equal(ACP_PRESETS.length, 14);
+test("ACP curated registry defines 15 official presets cleanly with zero auto-download runners", () => {
+  assert.equal(ACP_PRESETS.length, 15);
   const ids = new Set<string>(ACP_PRESETS.map((p) => p.id));
-  assert.equal(ids.size, 14);
+  assert.equal(ids.size, 15);
 
   const expectedIds = [
     "claude-acp",
@@ -71,6 +71,7 @@ test("ACP curated registry defines 14 official presets cleanly with zero auto-do
     "muse-code",
     "opencode",
     "minimax-code",
+    "mimo-code",
     "amp-acp",
     "qwen-code",
     "codebuddy-code",
@@ -508,7 +509,7 @@ test("Runtime config persists ACP settings with 0600 permissions and blocks unsa
 test("Local read-only probe detects installed host CLIs and validates /api/status schema with zero inference", async () => {
   const detected = probeAcpRegistry();
   const byId = new Map(detected.map((p) => [p.id, p]));
-  assert.equal(detected.length, 14);
+  assert.equal(detected.length, 15);
   const installedIds = detected.filter((p) => p.installed).map((p) => p.id);
 
   const statusPayload = await allProviderStatuses(AbortSignal.timeout(8000));

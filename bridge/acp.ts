@@ -1,7 +1,4 @@
-import { spawn, type ChildProcessByStdio } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import type { ChildProcessByStdio } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
 import {
   PROTOCOL_VERSION,
@@ -20,11 +17,26 @@ import {
   parsePureIntent,
   type Assignment,
   type Command,
-  type Failure,
 } from "../src/protocol.ts";
 import { BridgeError, buildIntentSchemaJson, buildPromptForData } from "./codex.ts";
-import { parseAgyStreamJsonLine } from "./antigravity.ts";
+import {
+  executeAgy,
+  parseAgyStreamJsonLine,
+  streamAgy,
+  type AntigravityEffort,
+} from "./antigravity.ts";
+import {
+  getAcpDialect,
+  parseSemverVersion,
+  type AcpDialect,
+} from "./acpDialect.ts";
 import type { AcpEnvironment, ResolvedAcpTarget } from "./acpRegistry.ts";
+import {
+  classifyCliFailure,
+  createIsolatedCwd,
+  runSandboxedProbe,
+  spawnSandboxedProcess,
+} from "./sandboxRunner.ts";
 import {
   STREAM_SYSTEM_PROMPT,
   StreamOpCollector,
@@ -32,11 +44,14 @@ import {
   parseIntentOrOpsText,
   stripCodeFences,
 } from "./providers/streamOps.ts";
-import type { StreamContext, StreamEmit } from "./providers/types.ts";
+import type {
+  ModelProviderId,
+  StreamContext,
+  StreamEmit,
+} from "./providers/types.ts";
 
 const MAX_OUTPUT_BYTES = 512 * 1024;
 const SAFE_MODEL_RE = /^[a-zA-Z0-9._:/-]{1,120}$/;
-const VERSION_RE = /\b(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]{1,24})?)\b/;
 
 export const READONLY_ACP_CLIENT_CAPABILITIES: ClientCapabilities = Object.freeze({
   fs: Object.freeze({
@@ -48,6 +63,8 @@ export const READONLY_ACP_CLIENT_CAPABILITIES: ClientCapabilities = Object.freez
 
 export type AcpRunOptions = {
   model?: string;
+  effort?: AntigravityEffort;
+  providerId?: ModelProviderId;
   onPermissionDenied?: (req: RequestPermissionRequest) => void;
 };
 
@@ -77,32 +94,8 @@ export function denyAcpPermissionRequest(
   };
 }
 
-function classifyFailureFromText(text: string): Failure {
-  if (/quota|usage.limit|rate.limit|\b429\b/i.test(text)) return "limit";
-  if (
-    /unauthorized|authentication|not logged in|login required|\b401\b|\b403\b|-32000/i.test(
-      text,
-    )
-  ) {
-    return "login";
-  }
-  return "failed";
-}
-
-function killChildProcessGroup(
-  child: ChildProcessByStdio<Writable, Readable, Readable>,
-): void {
-  if (child.pid && child.exitCode === null) {
-    try {
-      process.kill(-child.pid, "SIGKILL");
-    } catch {
-      try {
-        child.kill("SIGKILL");
-      } catch {
-        /* already exited */
-      }
-    }
-  }
+function classifyWithDialect(dialect: AcpDialect, text: string) {
+  return dialect.classifyError?.(text) ?? classifyCliFailure(text);
 }
 
 function createChildWebStreams(
@@ -204,44 +197,50 @@ async function runAcpSession(
   signal: AbortSignal,
 ): Promise<{ stopReason?: string; stderrText: string }> {
   signal.throwIfAborted();
-  const cwd = await mkdtemp(join(tmpdir(), "unapp-acp-run-"));
-  let child: ChildProcessByStdio<Writable, Readable, Readable> | null = null;
+  const dialect = getAcpDialect(target.dialectId);
+  const isolated = await createIsolatedCwd("unapp-acp-run-");
+  const launchArgs = dialect.prepareLaunchArgs
+    ? dialect.prepareLaunchArgs(target.args, {
+        model: opts.model,
+        effort: opts.effort,
+      })
+    : [...target.args];
+  const launchEnv = dialect.prepareEnv
+    ? dialect.prepareEnv(target.environment)
+    : target.environment;
+
   let activeSessionId: string | null = null;
-  let stderrText = "";
   let totalTextBytes = 0;
   let streamFault: BridgeError | null = null;
   let aborted = false;
 
+  let connRef: ReturnType<ReturnType<typeof client>["connect"]> | null = null;
+
   try {
-    child = spawn(target.executable, target.args, {
-      cwd,
-      env: target.environment,
-      detached: true,
-      shell: false,
-      stdio: ["pipe", "pipe", "pipe"],
+    const handle = spawnSandboxedProcess({
+      executable: target.executable,
+      args: launchArgs,
+      cwd: isolated.cwd,
+      env: launchEnv,
+      signal,
+      stdinMode: "pipe",
+      onAbort: async () => {
+        aborted = true;
+        const sid = activeSessionId;
+        if (sid && connRef) {
+          await connRef.agent
+            .notify(methods.agent.session.cancel, { sessionId: sid })
+            .catch(() => {});
+          await Promise.race([
+            handle.closed,
+            new Promise((r) => setTimeout(r, 150)),
+          ]);
+        }
+        connRef?.close(new Error("Aborted"));
+      },
     });
 
-    const spawned = child;
-    spawned.stderr.setEncoding("utf8");
-    spawned.stderr.on("data", (chunk: string) => {
-      if (stderrText.length < 4096) stderrText += chunk;
-    });
-
-    const childClosed = new Promise<void>((resolve) => {
-      if (spawned.exitCode !== null || spawned.signalCode !== null) {
-        resolve();
-        return;
-      }
-      spawned.once("close", () => resolve());
-      spawned.once("error", () => resolve());
-    });
-
-    const spawnErrorPromise = new Promise<never>((_, reject) => {
-      spawned.once("error", (err) => reject(err));
-    });
-    spawnErrorPromise.catch(() => {});
-
-    const { writable, readable } = createChildWebStreams(spawned);
+    const { writable, readable } = createChildWebStreams(handle.child);
     const stream = ndJsonStream(writable, readable);
 
     const denyMethod = (methodName: string) => () => {
@@ -253,7 +252,10 @@ async function runAcpSession(
         opts.onPermissionDenied?.(params);
         return denyAcpPermissionRequest(params);
       })
-      .onRequest(methods.client.fs.readTextFile, denyMethod(methods.client.fs.readTextFile))
+      .onRequest(
+        methods.client.fs.readTextFile,
+        denyMethod(methods.client.fs.readTextFile),
+      )
       .onRequest(
         methods.client.fs.writeTextFile,
         denyMethod(methods.client.fs.writeTextFile),
@@ -266,7 +268,10 @@ async function runAcpSession(
         methods.client.terminal.output,
         denyMethod(methods.client.terminal.output),
       )
-      .onRequest(methods.client.terminal.kill, denyMethod(methods.client.terminal.kill))
+      .onRequest(
+        methods.client.terminal.kill,
+        denyMethod(methods.client.terminal.kill),
+      )
       .onRequest(
         methods.client.terminal.release,
         denyMethod(methods.client.terminal.release),
@@ -281,55 +286,32 @@ async function runAcpSession(
       )
       .onNotification(methods.client.session.update, ({ params }) => {
         if (aborted || streamFault) return;
-        const update = params.update;
-        if (
-          update.sessionUpdate === "agent_message_chunk" &&
-          update.content.type === "text" &&
-          typeof update.content.text === "string"
-        ) {
-          const text = update.content.text;
-          totalTextBytes += Buffer.byteLength(text, "utf8");
-          if (totalTextBytes > MAX_OUTPUT_BYTES) {
-            streamFault = new BridgeError("invalid");
-            killChildProcessGroup(spawned);
-            return;
-          }
-          try {
-            callbacks.onTextChunk(text);
-          } catch (err) {
-            streamFault = err instanceof BridgeError ? err : new BridgeError("invalid");
-            killChildProcessGroup(spawned);
-          }
+        const text = dialect.extractTextChunk
+          ? dialect.extractTextChunk(params.update)
+          : null;
+        if (!text) return;
+        totalTextBytes += Buffer.byteLength(text, "utf8");
+        if (totalTextBytes > MAX_OUTPUT_BYTES) {
+          streamFault = new BridgeError("invalid");
+          handle.kill();
+          return;
+        }
+        try {
+          callbacks.onTextChunk(text);
+        } catch (err) {
+          streamFault =
+            err instanceof BridgeError ? err : new BridgeError("invalid");
+          handle.kill();
         }
       });
 
     const conn = app.connect(stream);
+    connRef = conn;
 
     const onEarlyExit = () => {
       conn.close(new Error("ACP agent exited unexpectedly"));
     };
-    spawned.once("close", onEarlyExit);
-
-    let abortFlushPromise: Promise<void> | null = null;
-    const onAbort = () => {
-      aborted = true;
-      const sid = activeSessionId;
-      abortFlushPromise = (async () => {
-        if (sid) {
-          await conn.agent
-            .notify(methods.agent.session.cancel, { sessionId: sid })
-            .catch(() => {});
-          // Give the child process a short grace period to observe session/cancel before SIGKILL.
-          await Promise.race([
-            childClosed,
-            new Promise((r) => setTimeout(r, 150)),
-          ]);
-        }
-        conn.close(new Error("Aborted"));
-        killChildProcessGroup(spawned);
-      })();
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
+    handle.child.once("close", onEarlyExit);
 
     try {
       const initRes = await Promise.race([
@@ -342,7 +324,7 @@ async function runAcpSession(
             version: "0.1.0",
           },
         }),
-        spawnErrorPromise,
+        handle.spawnError,
       ]);
 
       if (signal.aborted) throw new BridgeError("timeout");
@@ -350,7 +332,7 @@ async function runAcpSession(
       const newSessionRes = await conn.agent.request(
         methods.agent.session.new,
         {
-          cwd,
+          cwd: isolated.cwd,
           mcpServers: [],
         },
       );
@@ -381,53 +363,39 @@ async function runAcpSession(
         prompt: [{ type: "text", text: promptText }],
       });
 
-      // Allow queued session/update notifications dispatched right before prompt response to settle.
       await new Promise((r) => setImmediate(r));
 
       if (streamFault) throw streamFault;
-      if (promptRes._meta && typeof promptRes._meta === "object" && "usage" in promptRes._meta) {
-        callbacks.onUsage?.((promptRes._meta as Record<string, unknown>).usage);
+      const rawUsage = dialect.extractUsage
+        ? dialect.extractUsage(promptRes._meta)
+        : undefined;
+      if (rawUsage !== undefined) {
+        callbacks.onUsage?.(rawUsage);
       }
 
-      return { stopReason: promptRes.stopReason, stderrText };
+      return { stopReason: promptRes.stopReason, stderrText: handle.getStderr() };
     } catch (err) {
       if (streamFault) throw streamFault;
       if (signal.aborted || aborted) throw new BridgeError("timeout");
       if (err instanceof BridgeError) throw err;
       const errText =
-        (err instanceof Error ? err.message : String(err ?? "")) + "\n" + stderrText;
+        (err instanceof Error ? err.message : String(err ?? "")) +
+        "\n" +
+        handle.getStderr();
       if (/ENOENT|spawn/i.test(errText)) throw new BridgeError("unavailable");
-      throw new BridgeError(classifyFailureFromText(errText));
+      throw new BridgeError(classifyWithDialect(dialect, errText));
     } finally {
-      signal.removeEventListener("abort", onAbort);
-      spawned.removeListener("close", onEarlyExit);
-      if (abortFlushPromise) {
-        await abortFlushPromise;
-      }
+      handle.child.removeListener("close", onEarlyExit);
       conn.close();
-      killChildProcessGroup(spawned);
-      await Promise.race([
-        childClosed,
-        new Promise((r) => setTimeout(r, 500)),
-      ]);
+      await handle.dispose();
     }
   } finally {
-    if (child) killChildProcessGroup(child);
-    await rm(cwd, { recursive: true, force: true }).catch(() => {});
+    await isolated.cleanup();
   }
 }
 
 export function parseClaudeCliVersion(stdout: string): string | null {
-  const trimmed = stdout.trim();
-  if (
-    !trimmed ||
-    trimmed.length > 256 ||
-    /[\p{Cc}\p{Cf}]/u.test(trimmed.replace(/\r?\n/g, ""))
-  ) {
-    return null;
-  }
-  const match = trimmed.match(VERSION_RE);
-  return match ? match[1] : null;
+  return parseSemverVersion(stdout);
 }
 
 export async function checkClaudeCliVersion(
@@ -435,51 +403,20 @@ export async function checkClaudeCliVersion(
   environment: AcpEnvironment,
   signal: AbortSignal,
 ): Promise<{ ok: boolean; version: string | null }> {
-  const timeout = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
-  let cwd = "";
-  try {
-    cwd = await mkdtemp(join(tmpdir(), "unapp-claude-probe-"));
-    timeout.throwIfAborted();
-    const child = spawn(executable, ["--version"], {
-      cwd,
-      env: environment,
-      detached: true,
-      shell: false,
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-    child.stdin.on("error", () => {});
-    child.stdin.end();
-    const kill = () => killChildProcessGroup(child);
-    timeout.addEventListener("abort", kill, { once: true });
-    child.once("close", () => timeout.removeEventListener("abort", kill));
-
-    let stdout = "";
-    let exceeded = false;
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => {
-      if (stdout.length + chunk.length > 4096) {
-        exceeded = true;
-        kill();
-        return;
-      }
-      stdout += chunk;
-    });
-    child.stderr.resume();
-
-    const code = await new Promise<number | null>((resolve) => {
-      child.once("error", () => resolve(null));
-      child.once("close", resolve);
-    });
-    if (timeout.aborted || exceeded || code !== 0) {
-      return { ok: false, version: null };
-    }
-    const version = parseClaudeCliVersion(stdout);
-    return { ok: Boolean(version), version };
-  } catch {
+  const res = await runSandboxedProbe({
+    executable,
+    args: ["--version"],
+    env: environment,
+    signal,
+    cwdPrefix: "unapp-claude-probe-",
+    timeoutMs: 5000,
+    maxStdoutBytes: 4096,
+  });
+  if (!res.ok || res.exceeded || res.code !== 0) {
     return { ok: false, version: null };
-  } finally {
-    if (cwd) await rm(cwd, { recursive: true, force: true }).catch(() => {});
   }
+  const version = parseClaudeCliVersion(res.stdout);
+  return { ok: Boolean(version), version };
 }
 
 export function buildClaudeCliArgs(opts: {
@@ -515,33 +452,28 @@ async function executeClaudeCli(
   const collaboration = "phase" in data ? data : undefined;
   const batch = "evidence" in data ? data : undefined;
   const delegating = "brief" in data;
+  const dialect = getAcpDialect("claude");
 
-  const cwd = await mkdtemp(join(tmpdir(), "unapp-claude-run-"));
+  const isolated = await createIsolatedCwd("unapp-claude-run-");
   try {
-    signal.throwIfAborted();
     const argv = buildClaudeCliArgs({
       prompt: buildPromptForData(data),
       schemaJson: buildIntentSchemaJson(data),
       model: opts.model,
     });
-    const child = spawn(target.executable, argv, {
-      cwd,
+    const handle = spawnSandboxedProcess({
+      executable: target.executable,
+      args: argv,
+      cwd: isolated.cwd,
       env: target.environment,
-      detached: true,
-      shell: false,
-      stdio: ["pipe", "pipe", "pipe"],
+      signal,
+      stdinMode: "close",
     });
-    const kill = () => killChildProcessGroup(child);
-    child.stdin.on("error", () => {});
-    child.stdin.end();
-    signal.addEventListener("abort", kill, { once: true });
-    child.once("close", () => signal.removeEventListener("abort", kill));
     reportUsage?.("unknown");
 
     let buffer = "";
     let totalBytes = 0;
     let overflowed = false;
-    let stderrText = "";
     let deltaText = "";
     let lastAssistantText = "";
     let structuredOutput: unknown;
@@ -563,40 +495,41 @@ async function executeClaudeCli(
       }
       if (parsed.textDelta) deltaText += parsed.textDelta;
       if (parsed.assistantText) lastAssistantText = parsed.assistantText;
-      if (parsed.structuredOutput !== undefined) structuredOutput = parsed.structuredOutput;
+      if (parsed.structuredOutput !== undefined)
+        structuredOutput = parsed.structuredOutput;
       if (parsed.resultText !== undefined) resultText = parsed.resultText;
     };
 
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => {
+    handle.child.stdout.setEncoding("utf8");
+    handle.child.stdout.on("data", (chunk: string) => {
       totalBytes += Buffer.byteLength(chunk, "utf8");
       if (totalBytes > MAX_OUTPUT_BYTES) {
         overflowed = true;
-        kill();
+        handle.kill();
         return;
       }
       buffer += chunk;
-      for (let nl = buffer.indexOf("\n"); nl !== -1; nl = buffer.indexOf("\n")) {
+      for (
+        let nl = buffer.indexOf("\n");
+        nl !== -1;
+        nl = buffer.indexOf("\n")
+      ) {
         const line = buffer.slice(0, nl);
         buffer = buffer.slice(nl + 1);
         handleLine(line);
       }
     });
-    child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (chunk: string) => {
-      if (stderrText.length < 4096) stderrText += chunk;
-    });
 
-    const code = await new Promise<number | null>((resolve) => {
-      child.once("error", () => resolve(null));
-      child.once("close", resolve);
-    });
+    const code = await handle.closed;
+    await handle.dispose();
     if (buffer.trim()) handleLine(buffer);
     if (measuredUsage) reportUsage?.(measuredUsage);
     if (signal.aborted) throw new BridgeError("timeout");
     if (overflowed) throw new BridgeError("invalid");
-    if (streamError) throw new BridgeError(classifyFailureFromText(streamError));
-    if (code !== 0) throw new BridgeError(classifyFailureFromText(stderrText));
+    if (streamError)
+      throw new BridgeError(classifyWithDialect(dialect, streamError));
+    if (code !== 0)
+      throw new BridgeError(classifyWithDialect(dialect, handle.getStderr()));
 
     if (structuredOutput !== undefined) {
       try {
@@ -621,7 +554,7 @@ async function executeClaudeCli(
       throw new BridgeError("invalid");
     }
   } finally {
-    await rm(cwd, { recursive: true, force: true }).catch(() => {});
+    await isolated.cleanup();
   }
 }
 
@@ -634,33 +567,33 @@ async function streamClaudeCli(
   signal: AbortSignal,
   reportUsage?: (header: string) => void,
 ): Promise<void> {
-  const cwd = await mkdtemp(join(tmpdir(), "unapp-claude-stream-"));
+  const dialect = getAcpDialect("claude");
+  const isolated = await createIsolatedCwd("unapp-claude-stream-");
   try {
-    signal.throwIfAborted();
     const argv = buildClaudeCliArgs({
       prompt: buildStreamPrompt(data),
       schemaJson: buildIntentSchemaJson(data),
       model: opts.model,
     });
-    const child = spawn(target.executable, argv, {
-      cwd,
+    const handle = spawnSandboxedProcess({
+      executable: target.executable,
+      args: argv,
+      cwd: isolated.cwd,
       env: target.environment,
-      detached: true,
-      shell: false,
-      stdio: ["pipe", "pipe", "pipe"],
+      signal,
+      stdinMode: "close",
     });
-    const kill = () => killChildProcessGroup(child);
-    child.stdin.on("error", () => {});
-    child.stdin.end();
-    signal.addEventListener("abort", kill, { once: true });
-    child.once("close", () => signal.removeEventListener("abort", kill));
     reportUsage?.("unknown");
 
-    const collector = new StreamOpCollector("acp", data, ctx, emit);
+    const collector = new StreamOpCollector(
+      opts.providerId ?? "acp",
+      data,
+      ctx,
+      emit,
+    );
     let buffer = "";
     let totalBytes = 0;
     let overflowed = false;
-    let stderrText = "";
     let structuredOutput: unknown;
     let resultText: string | undefined;
     let lastAssistantText = "";
@@ -687,46 +620,48 @@ async function streamClaudeCli(
           }
         }
       } catch (err) {
-        invalidError = err instanceof BridgeError ? err : new BridgeError("invalid");
-        kill();
+        invalidError =
+          err instanceof BridgeError ? err : new BridgeError("invalid");
+        handle.kill();
         return;
       }
-      if (parsed.structuredOutput !== undefined) structuredOutput = parsed.structuredOutput;
+      if (parsed.structuredOutput !== undefined)
+        structuredOutput = parsed.structuredOutput;
       if (parsed.resultText !== undefined) resultText = parsed.resultText;
     };
 
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => {
+    handle.child.stdout.setEncoding("utf8");
+    handle.child.stdout.on("data", (chunk: string) => {
       totalBytes += Buffer.byteLength(chunk, "utf8");
       if (totalBytes > MAX_OUTPUT_BYTES) {
         overflowed = true;
-        kill();
+        handle.kill();
         return;
       }
       buffer += chunk;
-      for (let nl = buffer.indexOf("\n"); nl !== -1; nl = buffer.indexOf("\n")) {
+      for (
+        let nl = buffer.indexOf("\n");
+        nl !== -1;
+        nl = buffer.indexOf("\n")
+      ) {
         const line = buffer.slice(0, nl);
         buffer = buffer.slice(nl + 1);
         handleLine(line);
       }
     });
-    child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (chunk: string) => {
-      if (stderrText.length < 4096) stderrText += chunk;
-    });
 
-    const code = await new Promise<number | null>((resolve) => {
-      child.once("error", () => resolve(null));
-      child.once("close", resolve);
-    });
+    const code = await handle.closed;
+    await handle.dispose();
 
     if (signal.aborted) return;
     if (invalidError) throw invalidError;
     if (overflowed) throw new BridgeError("invalid");
     if (buffer.trim()) handleLine(buffer);
     if (invalidError) throw invalidError;
-    if (streamError) throw new BridgeError(classifyFailureFromText(streamError));
-    if (code !== 0) throw new BridgeError(classifyFailureFromText(stderrText));
+    if (streamError)
+      throw new BridgeError(classifyWithDialect(dialect, streamError));
+    if (code !== 0)
+      throw new BridgeError(classifyWithDialect(dialect, handle.getStderr()));
 
     collector.finish({
       structuredResult: structuredOutput,
@@ -734,7 +669,7 @@ async function streamClaudeCli(
       signal,
     });
   } finally {
-    await rm(cwd, { recursive: true, force: true }).catch(() => {});
+    await isolated.cleanup();
   }
 }
 
@@ -748,6 +683,14 @@ export async function executeAcp(
   if (!target.found) throw new BridgeError("unavailable");
   if (target.transport === "claude-cli") {
     return executeClaudeCli(data, target, opts, signal, reportUsage);
+  }
+  if (target.transport === "agy-cli") {
+    return executeAgy(
+      data,
+      { model: opts.model, effort: opts.effort },
+      signal,
+      reportUsage,
+    );
   }
 
   reportUsage?.("unknown");
@@ -800,9 +743,24 @@ export async function streamAcp(
   if (target.transport === "claude-cli") {
     return streamClaudeCli(data, target, opts, ctx, emit, signal, reportUsage);
   }
+  if (target.transport === "agy-cli") {
+    return streamAgy(
+      data,
+      { model: opts.model, effort: opts.effort },
+      ctx,
+      emit,
+      signal,
+      reportUsage,
+    );
+  }
 
   reportUsage?.("unknown");
-  const collector = new StreamOpCollector("acp", data, ctx, emit);
+  const collector = new StreamOpCollector(
+    opts.providerId ?? "acp",
+    data,
+    ctx,
+    emit,
+  );
   try {
     await runAcpSession(
       target,

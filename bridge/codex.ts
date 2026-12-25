@@ -4,10 +4,9 @@ import { collaborationRules } from "./collaboration.ts";
 import { draftSchema } from "../src/team.ts";
 import type { Assignment } from "../src/protocol.ts";
 import { say } from "./locale.ts";
-import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { homedir, release as osRelease, tmpdir } from "node:os";
+import { writeFile } from "node:fs/promises";
+import { homedir, release as osRelease } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { z } from "zod/v4";
 import { checkedChanges, reflectionOutput, type Batch } from "../src/reflection.ts";
@@ -19,6 +18,13 @@ import {
   type Command,
   type Failure,
 } from "../src/protocol.ts";
+import {
+  buildSandboxedEnv,
+  classifyCliFailure,
+  createIsolatedCwd,
+  runSandboxedProbe,
+  spawnSandboxedProcess,
+} from "./sandboxRunner.ts";
 
 export class BridgeError extends Error {
   code: Failure;
@@ -77,25 +83,13 @@ export function resolveCodexClient(
     if (found) executable = found;
   }
 
-  const pathParts = [bin];
-  const exeDir = dirname(executable);
-  if (!pathParts.includes(exeDir)) pathParts.push(exeDir);
-  if (platform === "darwin") {
-    for (const extra of ["/opt/homebrew/bin", "/usr/local/bin"]) {
-      if (!pathParts.includes(extra)) pathParts.push(extra);
-    }
-  }
-  for (const sys of ["/usr/bin", "/bin"]) {
-    if (!pathParts.includes(sys)) pathParts.push(sys);
-  }
-
   return {
     executable,
-    environment: {
-      HOME: home,
-      PATH: pathParts.join(":"),
-      LANG: "en_US.UTF-8",
-    },
+    environment: buildSandboxedEnv(executable, {
+      execPath,
+      platform,
+      home,
+    }),
   };
 }
 
@@ -158,7 +152,7 @@ const disabledTools =
   "shell_tool unified_exec shell_snapshot view_image image_generation plugins apps hooks multi_agent multi_agent_v2 browser_use computer_use memories code_mode workspace_dependencies goals js_repl skill_mcp_dependency_install request_permissions_tool tool_suggest".split(
     " ",
   );
-const restrictions = [
+export const restrictions = [
   ...[
     'approval_policy="never"',
     'web_search="disabled"',
@@ -289,27 +283,14 @@ const PLATFORM_DETAILS: Record<
 };
 
 function start(argv: string[], cwd: string, signal: AbortSignal) {
-  signal.throwIfAborted();
-  const child = spawn(client.executable, argv, {
+  return spawnSandboxedProcess({
+    executable: client.executable,
+    args: argv,
     cwd,
     env: client.environment,
-    detached: true,
-    shell: false,
-    stdio: "pipe",
+    signal,
+    stdinMode: "pipe",
   });
-  const kill = () => {
-    if (child.pid && child.exitCode === null) {
-      try {
-        process.kill(-child.pid, "SIGKILL");
-      } catch {
-        /* already exited */
-      }
-    }
-  };
-  child.stdin.on("error", () => {});
-  signal.addEventListener("abort", kill, { once: true });
-  child.once("close", () => signal.removeEventListener("abort", kill));
-  return { child, kill };
 }
 
 async function runMcpListProbe(
@@ -321,34 +302,44 @@ async function runMcpListProbe(
   | { ok: true; stdout: string; code: number | null }
   | { ok: false; reason: "error" | "timeout" }
 > {
-  const timeout = AbortSignal.any([signal, AbortSignal.timeout(7000)]);
-  const { child, kill } = start([...restrictions, ...extraArgs, "mcp", "list"], cwd, timeout);
-  child.stdin.end();
-  child.stderr.resume();
-  let stdout = "";
-  let exceeded = false;
-  child.stdout.setEncoding("utf8");
-  child.stdout.on("data", (chunk: string) => {
-    if (stdout.length + chunk.length > 64 * 1024) {
-      exceeded = true;
-      kill();
-      return;
-    }
-    stdout += chunk;
-    if (!allowTableOutput) {
-      if (stdout.length >= 25 && !stdout.startsWith("No MCP servers configured")) {
-        kill();
-      }
-    }
+  const res = await runSandboxedProbe({
+    executable: client.executable,
+    args: [...restrictions, ...extraArgs, "mcp", "list"],
+    cwd,
+    env: client.environment,
+    signal,
+    timeoutMs: 7000,
+    maxStdoutBytes: 64 * 1024,
+    earlyAbort: allowTableOutput
+      ? undefined
+      : (stdout) =>
+          stdout.length >= 25 && !stdout.startsWith("No MCP servers configured"),
   });
-  return new Promise((resolve) => {
-    child.once("error", () => resolve({ ok: false, reason: "error" }));
-    child.once("close", (code) => {
-      if (timeout.aborted) return resolve({ ok: false, reason: "timeout" });
-      if (exceeded) return resolve({ ok: true, stdout: "", code: 1 });
-      resolve({ ok: true, stdout, code });
-    });
+  if (!res.ok) return res;
+  if (res.exceeded) return { ok: true, stdout: "", code: 1 };
+  return { ok: true, stdout: res.stdout, code: res.code };
+}
+
+export async function checkCodexAppServerSupport(
+  signal: AbortSignal,
+  executable = client.executable,
+  env = client.environment,
+): Promise<boolean> {
+  const res = await runSandboxedProbe({
+    executable,
+    args: ["app-server", "--help"],
+    env,
+    signal,
+    cwdPrefix: "unapp-codex-probe-",
+    timeoutMs: 5000,
+    maxStdoutBytes: 32 * 1024,
   });
+  return (
+    res.ok &&
+    !res.exceeded &&
+    res.code === 0 &&
+    /app-server/i.test(`${res.stdout}\n${res.stderr}`)
+  );
 }
 
 type AccessCheck = Access & { disabledMcpServers?: string[] };
@@ -484,32 +475,25 @@ async function infer(
   await writeFile(join(cwd, "intent.json"), buildIntentSchemaJson(data), {
     mode: 0o600,
   });
-  const { child, kill } = start(buildExecArgs(disabledMcpServers), cwd, signal);
+  const handle = start(buildExecArgs(disabledMcpServers), cwd, signal);
+  const { child, kill } = handle;
   reportUsage?.("unknown");
   let output = "",
     size = 0;
-  let failure: Failure = "failed";
   child.stdout.setEncoding("utf8");
   child.stdout.on("data", (chunk: string) => {
     size += chunk.length;
     if (size > 256 * 1024) kill();
     else output += chunk;
   });
-  child.stderr.on("data", (chunk) => {
-    if (/quota|usage limit|rate.limit|\b429\b/i.test(chunk)) failure = "limit";
-    if (/unauthorized|authentication required|not logged in|\b401\b/i.test(chunk))
-      failure = "login";
-  });
   child.stdin.end(buildPromptForData(data));
-  const code = await new Promise<number | null>((resolve) => {
-    child.once("error", () => resolve(null));
-    child.once("close", resolve);
-  });
+  const code = await handle.closed;
+  await handle.dispose();
   if (reportUsage) reportUsage(usageHeader(output));
-  if (code !== 0)
-    throw new BridgeError(
-      /usage_limit|rate_limit|exceeded your.*quota/i.test(output) ? "limit" : failure,
-    );
+  if (code !== 0) {
+    const failure: Failure = classifyCliFailure(output + "\n" + handle.getStderr());
+    throw new BridgeError(failure);
+  }
   return parseEvents(output, batch, "brief" in data, collaboration);
 }
 
@@ -518,14 +502,14 @@ export async function execute(
   signal: AbortSignal,
   reportUsage?: (header: string) => void,
 ) {
-  const cwd = await mkdtemp(join(tmpdir(), "personal-agent-"));
+  const isolated = await createIsolatedCwd("personal-agent-");
   try {
-    const check = await access(cwd, signal);
+    const check = await access(isolated.cwd, signal);
     const codex: Access = { available: check.available, detail: check.detail };
     if (!data) return { codex };
     if (!check.available) throw new BridgeError("unavailable");
-    return await infer(cwd, data, signal, reportUsage, check.disabledMcpServers);
+    return await infer(isolated.cwd, data, signal, reportUsage, check.disabledMcpServers);
   } finally {
-    await rm(cwd, { recursive: true, force: true });
+    await isolated.cleanup();
   }
 }

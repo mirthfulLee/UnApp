@@ -18,7 +18,7 @@ flowchart LR
     end
 
     subgraph Bridge["Loopback Bridge (bridge/)"]
-        Providers["ModelProvider Registry<br/>demo-stream · codex · acp<br/>antigravity · openai-compatible"]
+        Providers["Unified Agent Catalog & Bridge<br/>ACP · Codex app-server · Claude<br/>AG-UI · OpenAI-Compatible · Demo"]
         Host["Managed MCP Host<br/>Read-Only + 2-Phase Write Gate"]
         Vault["AES-256-GCM Vault &<br/>Fail-Closed Auth Gate"]
         DB["node:sqlite Workspace DB<br/>Optimistic Concurrency"]
@@ -84,7 +84,7 @@ UnApp resolves user intents through four progressive tiers — staying local and
 
 Server-side bridge modules in `bridge/` run behind loopback and optional multi-device personal authentication (`bridge/accessAuth.ts`):
 
-- **Model Providers (`bridge/providers/`)**: Unified `ModelProvider` interface supporting `demo-stream`, isolated read-only `codex` CLI, dual-mode `antigravity` (sandboxed local `agy` CLI + MIT `@ag-ui/antigravity` AG-UI SSE endpoint), universal `acp` subscriptions (`@agentclientprotocol/sdk` read-only isolated host across 14 curated ACP presets + local `claude` CLI fallback + controlled custom commands), and `openai-compatible` streaming. Configured live via `/api/runtime/settings` (`~/.config/unapp/runtime.json`, `0600`). See [STREAMING.md](STREAMING.md).
+- **Unified Agent Catalog & Streaming Bridge (`bridge/providers/catalog.ts`, `bridge/sandboxRunner.ts`)**: Single deduplicated registry of 19 backends across **Local Subscription Agents** (15 unique agents: Antigravity via `agy acp` primary, Codex via native `codex app-server` incremental streaming, Claude Code via ACP / read-only `claude` CLI, plus 12 curated ACP agents), **Protocol Endpoints** (`openai-compatible`, standalone `ag-ui` via MIT `@ag-ui/antigravity`, `acp-custom`), and **Offline Demo** (`demo-stream`), sharing a unified read-only subprocess sandbox (`bridge/sandboxRunner.ts`) and `AcpLaunchSpec` + `AcpDialect` layer (`bridge/acpDialect.ts`). Configured live via `/api/runtime/settings` (`~/.config/unapp/runtime.json`, `0600`) with automatic lossless migration from legacy configs. See [STREAMING.md](STREAMING.md).
 - **Managed MCP Host (`bridge/host.ts`)**: Runs stdio connectors (`local-files`, `github`, and sample workflow services), Google OAuth + PKCE (`/api/google`), offline mock (`/api/mock-google`), and optional HTTPS Streamable HTTP overrides. Every write requires host-enforced two-phase confirmation (`write_preview` → `confirm`). See [MCP_CONNECTORS.md](MCP_CONNECTORS.md).
 - **Encrypted Session Vault (`bridge/sessionVault.ts`)**: Encrypts granted MCP capabilities and Google OAuth tokens with Node.js native AES-256-GCM (`~/.config/unapp/vault.enc.json`, `0600`). One-time write tokens are never persisted. See [DEPLOYMENT.md](DEPLOYMENT.md).
 
@@ -131,7 +131,7 @@ Users can explicitly migrate browser `localStorage` data via **Settings → Migr
 | `src/harness/` | Declarative L1/L2 `HarnessSurfaceSpec`, Immutable Security Kernel, structural trace buffer, and offline Shadow Replay ledger. |
 | `src/StudioView.tsx`, `src/StudioDailyViews.tsx`, `src/StudioOverlays.tsx` | Core malleable micro-app renderer, lazy daily archetypes (`schedule`/`doc`/`chart`), and controlled Radix overlays. |
 | `src/attachments.ts`, `src/surfaceContext.ts`, `src/pinnedRefresh.ts` | Memory-only multimodal attachments, bounded active surface context, and visibility-gated pinned refresh. |
-| `bridge/providers/` | Multi-provider abstraction (`codex.ts`, `antigravity.ts`, `acp.ts`, `openaiCompatible.ts`, `demoStream.ts`, `streamOps.ts`) plus `bridge/acp.ts` and `bridge/acpRegistry.ts`. |
+| `bridge/providers/`, `bridge/sandboxRunner.ts`, `bridge/codexAppServer.ts`, `bridge/acp*.ts` | Unified agent catalog (`catalog.ts`), shared read-only subprocess sandbox (`sandboxRunner.ts`), native `codex app-server` streaming (`codexAppServer.ts`), `AcpLaunchSpec` + `AcpDialect` (`acpDialect.ts`, `acpRegistry.ts`, `acp.ts`), standalone `ag-ui` (`agUi.ts`), `openaiCompatible.ts`, `demoStream.ts`, and `streamOps.ts`. |
 | `bridge/host.ts`, `bridge/localFiles.ts`, `bridge/githubMcp.ts` | Managed MCP Host, two-phase write confirmation, and `local-files` / `github` connectors. |
 | `bridge/workspaceDb.ts`, `bridge/sessionVault.ts`, `bridge/accessAuth.ts`, `bridge/runtimeConfig.ts` | SQLite persistence, AES-256-GCM encrypted vault, fail-closed multi-device auth, and `0600` runtime config. |
 | `scripts/macos-service.mjs`, `deploy/` | Zero-hardcoded-path macOS LaunchAgent CLI & template, plus Linux/WSL systemd unit. |

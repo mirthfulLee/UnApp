@@ -1,8 +1,8 @@
-# 流式 UI Op Patch 与多 `ModelProvider` 架构
+# 流式 UI Op Patch 与统一后端架构
 
 [返回 README](../README.zh-CN.md) · [文档索引](README.zh-CN.md) · [English](STREAMING.md)
 
-UnApp 实现了统一的 **流式 UI Op Patch 协议**、带 `dirty` 状态保护的 **隔离临时树渐进渲染引擎**，以及位于 `/api/intent/stream` 之后的服务端 **多 `ModelProvider` 抽象**。
+UnApp 实现了统一的 **流式 UI Op Patch 协议**、带 `dirty` 状态保护的 **隔离临时树渐进渲染引擎**，以及位于 `/api/intent/stream` 之后去重收口的 **统一 Agent 注册表与分层传输桥接**。
 
 ## 1. 纯流式 Op 协议（`src/ui/stream.ts`）
 
@@ -50,100 +50,112 @@ UnApp 实现了统一的 **流式 UI Op Patch 协议**、带 `dirty` 状态保�
 
 后续流式 `op` 与最终 `commit` 均在同一个 React 组件实例（`key={surfaceId}`）上就地 Merge：**绝不整树重挂载**、**绝不覆盖用户已标为 `dirty` 的状态**，也**不打断或清空 `Dataset` 通道已注水的数据**。
 
-## 3. 多 `ModelProvider` 抽象（`bridge/providers/`）
+## 3. 统一 Agent 注册表与分层传输（`bridge/providers/catalog.ts`）
 
-所有服务端适配器统一实现 `ModelProvider` 接口（`id`、`capabilities: { streamingOps: boolean }`、`status`、`infer`、`inferStream`）：
+UnApp 使用**单一权威注册表**（`bridge/providers/catalog.ts`）收口全部后端，每个本地订阅 Agent、协议端点与离线演示在目录与 UI 中**仅出现一次**，并显式声明能力矩阵 `capabilities`：
 
-| Provider | `streamingOps` | 行为与诚实边界 |
-| --- | --- | --- |
-| **`codex`**（默认） | `false` | 封装现有 `bridge/codex.ts` 本地 macOS/Linux/WSL CLI。**诚实标注 `streamingOps: false`**，不把 `codex exec --json` 进程事件误当作 token 级流式 UI 输出；在其整包 `agent_message` 校验通过后封装为合法的 `start -> op... -> commit` 序列，同时保持 `/api/intent` 完全向后兼容。 |
-| **`antigravity`** | `true` | 一等双模式适配器（`bridge/antigravity.ts` + `bridge/providers/antigravity.ts`）。**本机 `agy` CLI 模式**（默认）在隔离临时空目录中执行 `-p ... --output-format stream-json --json-schema <schema> --sandbox --disable-slash-commands`，复用本机已登录订阅并逐行流式推送 UI Op 帧；**AG-UI 端点模式**直接复用 MIT 官方 `@ag-ui/antigravity`（`AntigravityAgent`）消费标准 `ag-ui-antigravity` HTTP SSE 事件流（`RUN_STARTED`、`TEXT_MESSAGE_CONTENT`、`STATE_DELTA`、`STATE_SNAPSHOT`、`RUN_FINISHED`、`RUN_ERROR`），强制校验 `http(s)` 协议与 Bearer 令牌仅写不回显。 |
-| **`acp`** | `true` | 通用 ACP 订阅通道（`bridge/acp.ts`、`bridge/acpRegistry.ts`、`bridge/providers/acp.ts`），直接复用官方 Apache-2.0 **`@agentclientprotocol/sdk`**。内置 14 个官方 ACP Registry 精选预设与受控自定义本地 ACP 命令，采用严格只读隔离（`fs: { readTextFile: false, writeTextFile: false }`、`terminal: false`、`session/request_permission` 永远 fail-closed 拒绝、独立空 `mkdtemp` 目录、裁剪环境变量、中止时发送 `session/cancel` 并按进程组 `SIGKILL` 回收）。实时将 `agent_message_chunk` 文本增量喂给 `StreamOpCollector` 产出流式 UI Op 帧，探测过程 100% 离线本地扫描（绝不执行 `npx`/`uvx`），并在 `claude-acp` 未安装 `claude-agent-acp` 时无缝回退至本机只读沙箱 `claude` CLI（`--tools ""`）。 |
-| **`openai-compatible`** | `true` | 仅在通过设置面板或环境变量（`UNAPP_PROVIDER=openai-compatible`、`UNAPP_API_BASE`、`UNAPP_MODEL`，可选 `UNAPP_API_KEY`）显式配置时激活。向上游 `/v1/chat/completions`（`stream: true`）发起流式请求，**按行增量解析 NDJSON UI `op` 帧**并即时校验推送给前端；若上游返回整包 `{ "intent": ... }` JSON 也可自动兼容提交。 |
-| **`demo-stream`** | `true` | 内置零配置离线可控流式适配器，零外网请求、零 API Key，按可控 `delayMs` 节奏发出多帧 `start -> op... -> commit` SSE 流，并支持 `out_of_order` / `malicious` / `abort` / `error` 确定性故障注入用于开源展示与浏览器回归。 |
-
-### 配置 `antigravity`
-
-**模式 A — 本机 `agy` CLI 直连（零配置复用本机订阅）：**
-
-```bash
-export UNAPP_PROVIDER=antigravity
-export UNAPP_ANTIGRAVITY_MODE=cli
-# 可选指定模型与思考档位（留空使用 CLI 默认值）：
-export UNAPP_ANTIGRAVITY_MODEL=gemini-4-neon-high
-export UNAPP_ANTIGRAVITY_EFFORT=high
-# 可选覆盖可执行文件路径（默认自动查找 ~/.local/bin/agy 与 PATH）：
-export UNAPP_AGY_BIN=~/.local/bin/agy
+```ts
+type AgentCapabilities = {
+  streaming: boolean;
+  jsonSchema: boolean;
+  attachments: boolean;
+  readOnlyIsolation: "protocol" | "sandbox" | "endpoint" | "offline";
+};
 ```
 
-**模式 B — 复用 `@ag-ui/antigravity` 对接 `ag-ui-antigravity` 服务端：**
+`/api/status` 返回规范化的 `agents[]` 列表与 `activeAgentId`（同时保留向后兼容的 `provider` / `providers` 字段）。
 
-```bash
-export UNAPP_PROVIDER=antigravity
-export UNAPP_ANTIGRAVITY_MODE=ag-ui
-export UNAPP_ANTIGRAVITY_URL=http://127.0.0.1:8009/agentic_chat
-# 可选 Bearer 鉴权令牌（通过运行时设置保存时仅写不回显）：
-export UNAPP_ANTIGRAVITY_TOKEN=your-bearer-token
-```
+### 分组一 — 本地订阅 Agent（`category: "subscription"`）
 
-以上双模式均可在界面 **设置 → 运行时与连接器设置** 中实时切换与保存（写入本机 `~/.config/unapp/runtime.json`，权限 `0600`）。
-
-### 配置 `acp`（通用 ACP 订阅通道）
-
-UnApp 拒绝为每家编程工具手写脆弱的专属壳，而是直接基于标准 **Agent Client Protocol（`@agentclientprotocol/sdk`，Apache-2.0）** 统一接入主流带订阅本地 Agent，并将其严格隔离为只读 UI 规划引擎：
-
-```bash
-export UNAPP_PROVIDER=acp
-# 选择任意内置预设 ID 或 "custom"（留空自动选用首个本机已就绪预设）：
-export UNAPP_ACP_AGENT=antigravity-acp
-# 可选指定模型覆盖（在目标 Agent 支持时透传）：
-export UNAPP_ACP_MODEL=sonnet
-# 可选覆盖本地 ACP 可执行文件路径（严禁通过 npx/uvx 自动拉包）：
-export UNAPP_ACP_BIN=/usr/local/bin/my-acp-agent
-```
-
-#### 内置官方 ACP Registry 精选预设（14 项）
-
-| 预设 ID | Agent 名称 | 厂商 | 本地探测命令 / 回退路径 |
+| Agent ID | 名称 | 驱动 `kind` | 主力传输与回退 |
 | --- | --- | --- | --- |
-| `claude-acp` | Claude Code | Anthropic | `claude-agent-acp`（若未装则无缝回退至本机 `claude -p --output-format stream-json --verbose --tools ""` 只读沙箱） |
-| `antigravity-acp` | Google Antigravity | Google | `agy acp` |
-| `codex-acp` | Codex | OpenAI | `codex-acp` |
-| `cursor` | Cursor | Cursor | `cursor-agent acp` / `cursor acp` |
-| `grok-build` | Grok Build | xAI | `grok agent stdio` |
-| `muse-code` | Muse Code | Muse | `muse-code acp` |
-| `opencode` | OpenCode | Anomaly | `opencode acp` |
-| `minimax-code` | MiniMax Code | MiniMax | `mcode acp` / `minimax-code acp` |
-| `amp-acp` | Amp | Sourcegraph | `amp acp` |
-| `qwen-code` | Qwen Code | Alibaba | `qwen --acp` |
-| `codebuddy-code` | CodeBuddy Code | Tencent | `codebuddy --acp` |
-| `kimi-code` | Kimi Code | Moonshot AI | `kimi acp` |
-| `gemini` | Gemini CLI | Google | `gemini --acp` |
-| `github-copilot-cli` | GitHub Copilot CLI | GitHub | `copilot --acp` |
+| `antigravity` | Google Antigravity | `acp` | `agy acp --stdio --sandbox --disable-telemetry`（若旧版 `agy` 暂缺 `acp` 子命令则平滑回退至只读沙箱 `agy -p --output-format stream-json --sandbox`） |
+| `codex` | Codex | `codex` | 原生 `codex app-server --stdio` JSON-RPC 真增量流式（兼容检测 `codex-acp`，仅在缺失 `app-server` 时回退 `codex exec`） |
+| `claude` | Claude Code | `claude` | 优先探测官方 `claude-agent-acp`；未安装时无缝走本机 `claude -p --output-format stream-json --verbose --tools ""` 只读流式 |
+| `cursor` | Cursor | `acp` | `cursor-agent acp` / `cursor acp` |
+| `grok-build` | Grok Build | `acp` | `grok agent stdio` |
+| `muse-code` | Muse Code | `acp` | `muse-code acp` |
+| `opencode` | OpenCode | `acp` | `opencode acp` |
+| `minimax-code` | MiniMax Code | `acp` | `mcode acp` / `minimax-code acp` |
+| `mimo-code` | MiMo Code | `acp` | `mimo-code acp` / `mimo acp`（仅探测本地二进制，严禁静默下载） |
+| `amp` | Amp | `acp` | `amp acp` |
+| `qwen-code` | Qwen Code | `acp` | `qwen --acp` |
+| `codebuddy-code` | CodeBuddy Code | `acp` | `codebuddy --acp` |
+| `kimi-code` | Kimi Code | `acp` | `kimi acp` |
+| `gemini` | Gemini CLI | `acp` | `gemini --acp` |
+| `github-copilot-cli` | GitHub Copilot CLI | `acp` | `copilot --acp` |
 
-- **严格只读隔离**：`initialize` 仅声明 `{ fs: { readTextFile: false, writeTextFile: false }, terminal: false }`；一切入站 `session/request_permission`、`fs/*` 或 `terminal/*` 请求均永远 fail-closed 拒绝，杜绝底层 Agent 绕过 UnApp MCP Host 修改本机文件。每次运行均在全新空 `mkdtemp` 临时目录中启动，并仅透传裁剪后的 `HOME`/`PATH`/`LANG` 基线环境变量（绝不透传 UnApp 密钥）。
-- **零静默拉包探测**：`/api/status` 与运行时设置仅做本地路径存在性探测（`PATH`、`~/.local/bin`、`/opt/homebrew/bin`、`/usr/local/bin`、`UNAPP_ACP_BIN`），绝不触发模型推理，也绝不通过 `npx`/`uvx` 静默下载外部包。
-- **暂未入驻官方 ACP Registry 的工具（如 `ZCode`、`Mimo Code`）**：在其提供标准 ACP stdio 后可直接通过「自定义 ACP 命令（`agentId: "custom"`，无 shell `spawn` 且严禁元字符与 `..` 路径穿越）」接入，或直接使用 `openai-compatible` 通道。
+### 分组二 — 协议端点（`category: "protocol"`）
 
-### 配置 `openai-compatible`
+| Agent ID | 名称 | 驱动 `kind` | 传输与行为 |
+| --- | --- | --- | --- |
+| `openai-compatible` | OpenAI-Compatible API | `openai-compatible` | 标准 `/v1/chat/completions`（`stream: true`）HTTP/SSE 逐行流式推送至 `StreamOpCollector`，兼容整包 JSON 回退 |
+| `ag-ui` | AG-UI 端点 | `ag-ui` | 独立抽离的 MIT `@ag-ui/antigravity`（`AntigravityAgent`）HTTP SSE 客户端（`RUN_STARTED`、`TEXT_MESSAGE_CONTENT`、`STATE_DELTA`、`STATE_SNAPSHOT`、`RUN_FINISHED`、`RUN_ERROR`），强制 `http(s)` 校验与 Bearer 令牌仅写不回显 |
+| `acp-custom` | 自定义 ACP 命令 | `acp-custom` | 用户指定的本地只读 ACP 可执行文件与安全参数数组（无 shell `spawn`，严格拒绝 shell 元字符、`..` 与 `npx`/`uvx`） |
+
+### 分组三 — 离线演示（`category: "demo"`）
+
+| Agent ID | 名称 | 驱动 `kind` | 行为 |
+| --- | --- | --- | --- |
+| `demo-stream` | 离线流式演示 | `demo` | 内置零配置离线可控 SSE 演示流，支持 `delayMs` 与确定性故障注入（`out_of_order`、`malicious`、`abort`、`error`） |
+
+## 4. 共享只读沙箱、ACP 方言层与 Codex `app-server`
+
+### 共享只读子进程沙箱（`bridge/sandboxRunner.ts`）
+所有本地子进程通道（`acp`、`codex`、`claude` 及回退 CLI）共用同一治理底座：
+- 每次请求创建独立空 `mkdtemp` 临时目录，`finally` 中保证销毁。
+- 最小环境变量白名单（`HOME`、`PATH`、`LANG`），绝不透传 UnApp API Key、OAuth 令牌、`GITHUB_TOKEN` 或 `UNAPP_ACCESS_TOKEN`。
+- 中止、超时或结束时按进程组执行 `SIGKILL`（`process.kill(-pid, "SIGKILL")`），杜绝僵尸进程。
+- 统一限制输出字节上限并对 `stderr` 执行密钥脱敏与截断。
+
+### `AcpLaunchSpec` + 薄 `AcpDialect` 方言层（`bridge/acpDialect.ts`、`bridge/acp.ts`）
+服务端直接复用官方 Apache-2.0 `@agentclientprotocol/sdk`（前端零新增体积）：
+- `initialize` 仅声明 `{ fs: { readTextFile: false, writeTextFile: false }, terminal: false }`。
+- 一切入站 `session/request_permission`、`fs/*`、`terminal/*`、`elicitation/*` 请求一律 fail-closed 拒绝。
+- 薄方言钩子负责各 Agent 差异化的启动参数（如 `agy acp --stdio --sandbox --disable-telemetry`）、零额度能力探测（`agy acp --help`）、鉴权/配额错误分类与用量提取。
+- 探测全程 100% 离线本地路径扫描，绝不通过 `npx`/`uvx` 自动拉包。
+
+### 原生 `codex app-server` 真增量流式（`bridge/codexAppServer.ts`）
+Codex 通过 `codex app-server --stdio` JSON-RPC 2.0 协议实现真增量流式输出：
+- 标准握手流程：`initialize` → `initialized` → `thread/start`（强制 `sandbox: "read-only"`、`approvalPolicy: "never"`、`ephemeral: true`）→ `turn/start`（强制 `sandboxPolicy: { type: "readOnly", networkAccess: false }`）。
+- 实时监听 `item/agentMessage/delta` 增量文本并喂入 `StreamOpCollector` → `/api/intent/stream` SSE Op Patch（具备真实 `firstOpMs` / `firstBindMs` / `commitMs` 渐进体验），并归一化 `thread/tokenUsage/updated`。
+- 对服务端发起的所有命令执行、文件修改、权限申请与工具调用请求（`item/commandExecution/requestApproval`、`item/fileChange/requestApproval`、`item/permissions/requestApproval`、`item/tool/call` 等）一律 fail-closed 拒绝；若出现非消息工具完成项立刻中止并判非法。
+- 完整保留 macOS 桌面内置 MCP 探测与禁用逻辑（`codex mcp list` → `-c mcp_servers.<name>.enabled=false`），Linux/WSL 保持 fail-closed。
+- 收到 `AbortSignal` 时发送 `turn/interrupt` 并按进程组可靠回收子进程。
+
+## 5. 配置与向后兼容迁移（`bridge/runtimeConfig.ts`）
+
+所有后端与端点均可在 **设置 → 运行时与连接器设置** 实时切换保存（私有落盘于 `~/.config/unapp/runtime.json`，权限 `0600`，密钥仅写不回显），也可通过环境变量覆盖：
 
 ```bash
-export UNAPP_PROVIDER=openai-compatible
+# 直接指定统一注册表中的任意 Agent ID：
+export UNAPP_AGENT=antigravity   # 或 codex、claude、opencode、ag-ui、openai-compatible、demo-stream 等
+
+# OpenAI-Compatible 端点：
 export UNAPP_API_BASE=http://127.0.0.1:11434/v1
 export UNAPP_MODEL=your-model-name
-# 仅在需要鉴权的上游配置（切勿硬编码密钥到仓库）：
 export UNAPP_API_KEY=your-secret-key
+
+# 独立 AG-UI 协议端点（@ag-ui/antigravity）：
+export UNAPP_AGUI_URL=http://127.0.0.1:8009/agentic_chat
+export UNAPP_AGUI_TOKEN=your-bearer-token
+
+# 自定义本地 ACP 可执行文件覆盖（严禁 npx/uvx）：
+export UNAPP_ACP_BIN=/usr/local/bin/my-acp-agent
+export UNAPP_ACP_MODEL=optional-model
 ```
+
+读取旧版 `runtime.json`（如旧的 `activeProvider: "antigravity"` + `mode: "ag-ui" | "cli"`、`activeProvider: "acp"` + `acp.agentId` 或 `activeProvider: "codex"`）时会在内存中自动无损映射到新结构，不破坏既有配置、密钥与 `0600` 文件权限。
 
 ### `/api/intent/stream` 安全边界
 
-- 与 `/api/intent` 保持一致的回环同源校验（`127.0.0.1`、`host`、`origin`、`sec-fetch-site: same-origin`、`x-personal-agent: 1`）
-- 严格保留 24 KiB 请求体限额（`maxBytes`）、前台并发互斥、60 秒超时及客户端断连 `AbortSignal` 即时清理
-- 前端在遇到 `404` / `405` / `501` 时平滑回退到 `/api/intent`
+- 与 `/api/intent` 保持一致的回环同源校验（`127.0.0.1`、`host`、`origin`、`sec-fetch-site: same-origin`、`x-personal-agent: 1`），非回环部署启用 fail-closed 口令鉴权。
+- 严格保留 24 KiB 请求体限额（`maxBytes`）、前台并发互斥、60 秒超时及客户端断连 `AbortSignal` 即时清理。
+- 前端在遇到 `404` / `405` / `501` 时平滑回退到 `/api/intent`。
 
-## 4. 分段性能指标（`src/uiMetrics.ts`）
+## 6. 分段性能指标（`src/uiMetrics.ts`）
 
-在保留 `queue` / `route` / `model` / `apply` / `render` 与 Token 实测基础上，新增向后兼容的可选流式指标：
+在保留 `queue` / `route` / `model` / `apply` / `render` 与 Token 实测基础上，记录流式分段指标：
 
 - `firstOpMs`：首个合法模型 `op` 到达耗时
 - `firstBindMs`：首个数据绑定结果到达耗时

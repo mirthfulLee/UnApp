@@ -24,7 +24,7 @@ async function isolateOffline(p: Page) {
   return { errors };
 }
 
-test("Runtime Settings Panel: Universal ACP provider selection, preset switcher, custom command validation, and bilingual hot switch", async ({
+test("Runtime Settings Panel: unified grouped agent catalog (zero duplicates), custom ACP validation, and bilingual hot switch", async ({
   page: p,
 }) => {
   const { errors } = await isolateOffline(p);
@@ -43,49 +43,53 @@ test("Runtime Settings Panel: Universal ACP provider selection, preset switcher,
   const panel = p.locator("[data-runtime-settings-panel]");
   await expect(panel).toBeVisible();
 
-  // Switch active provider to ACP (Universal)
-  const acpBtn = panel.locator('[data-runtime-provider="acp"]');
-  await expect(acpBtn).toBeVisible();
-  await expect(acpBtn).toContainText("ACP (Universal)");
-  await acpBtn.click();
-  await expect(panel.locator("[data-runtime-notice]")).toContainText("acp");
-  await expect(acpBtn).toHaveAttribute("aria-pressed", "true");
+  // Verify the 3 unified groups exist cleanly
+  const subGroup = panel.locator('[data-runtime-group="subscription"]');
+  const protoGroup = panel.locator('[data-runtime-group="protocol"]');
+  const demoGroup = panel.locator('[data-runtime-group="demo"]');
+  await expect(subGroup).toBeVisible();
+  await expect(protoGroup).toBeVisible();
+  await expect(demoGroup).toBeVisible();
+  await expect(subGroup.locator("[data-runtime-subscription-count]")).toBeVisible();
 
-  // Inspect Universal ACP configuration section
-  const acpSection = panel.locator("[data-runtime-acp-section]");
-  await expect(acpSection).toBeVisible();
-  await expect(acpSection.locator("[data-runtime-acp-detected-count]")).toBeVisible();
+  // Expand all subscriptions so we can verify zero duplicate Codex / Antigravity / Claude entries
+  const toggleMore = subGroup.locator("[data-runtime-toggle-more-subs]");
+  if (await toggleMore.isVisible()) {
+    await toggleMore.click();
+  }
+  await expect(panel.locator('[data-runtime-agent="codex"]')).toHaveCount(1);
+  await expect(panel.locator('[data-runtime-agent="antigravity"]')).toHaveCount(1);
+  await expect(panel.locator('[data-runtime-agent="claude"]')).toHaveCount(1);
 
-  // Switch between official presets and verify install hint for uninstalled preset
-  const agentSelect = acpSection.locator("[data-runtime-acp-agent]");
-  await agentSelect.selectOption("opencode");
-  await expect(
-    acpSection.locator('[data-runtime-acp-preset-hint="opencode"]'),
-  ).toContainText("opencode");
+  // Switch active backend to Claude Code and save an optional model override
+  const claudeBtn = panel.locator('[data-runtime-agent="claude"]');
+  await claudeBtn.click();
+  await expect(panel.locator("[data-runtime-notice]")).toContainText("claude");
+  await expect(claudeBtn).toHaveAttribute("aria-pressed", "true");
+  const modelInput = subGroup.locator("[data-runtime-acp-model]");
+  await expect(modelInput).toBeVisible();
+  await modelInput.fill("sonnet");
+  await subGroup.locator("[data-runtime-save-acp-model]").click();
+  await expect(panel.locator("[data-runtime-notice]")).toBeVisible();
 
-  await agentSelect.selectOption("antigravity-acp");
-  await acpSection.locator("[data-runtime-acp-model]").fill("gemini-4-neon");
-  await acpSection.locator("[data-runtime-save-acp]").click();
-  await expect(panel.locator("[data-runtime-notice]")).toContainText("ACP");
-
-  // Switch to Custom ACP Command and verify shell injection & npx are rejected
-  await agentSelect.selectOption("custom");
-  const cmdInput = acpSection.locator("[data-runtime-acp-custom-cmd]");
-  const argsInput = acpSection.locator("[data-runtime-acp-custom-args]");
-  await expect(cmdInput).toBeVisible();
+  // Custom ACP Command section inside Protocol Endpoints: reject shell injection & npx
+  const customSection = protoGroup.locator("[data-runtime-custom-acp-section]");
+  await expect(customSection).toBeVisible();
+  const cmdInput = customSection.locator("[data-runtime-acp-custom-cmd]");
+  const argsInput = customSection.locator("[data-runtime-acp-custom-args]");
 
   await cmdInput.fill("sh; rm -rf /");
-  await acpSection.locator("[data-runtime-save-acp]").click();
+  await customSection.locator("[data-runtime-save-custom-acp]").click();
   await expect(panel.locator("[data-runtime-error]")).toBeVisible();
 
   await cmdInput.fill("npx");
-  await acpSection.locator("[data-runtime-save-acp]").click();
+  await customSection.locator("[data-runtime-save-custom-acp]").click();
   await expect(panel.locator("[data-runtime-error]")).toContainText(/npx|runner/i);
 
   // Save a valid safe custom ACP command & arguments
   await cmdInput.fill("/usr/local/bin/custom-acp-agent");
   await argsInput.fill("--acp --stdio");
-  await acpSection.locator("[data-runtime-save-acp]").click();
+  await customSection.locator("[data-runtime-save-custom-acp]").click();
   await expect(panel.locator("[data-runtime-notice]")).toContainText("ACP");
   await expect(cmdInput).toHaveValue("/usr/local/bin/custom-acp-agent");
   await expect(argsInput).toHaveValue("--acp --stdio");
@@ -93,23 +97,29 @@ test("Runtime Settings Panel: Universal ACP provider selection, preset switcher,
   // Bilingual hot switch EN -> ZH -> EN without reload
   await panel.locator('[data-runtime-lang="zh"]').click();
   await expect(p.locator("html")).toHaveAttribute("lang", "zh-CN");
-  await expect(acpSection).toContainText("通用 ACP 订阅通道");
-  await expect(acpSection).toContainText("自定义 ACP 可执行文件");
+  await expect(subGroup).toContainText("本地订阅 Agent");
+  await expect(protoGroup).toContainText("协议端点");
+  await expect(demoGroup).toContainText("离线演示");
+  await expect(customSection).toContainText("自定义 ACP 可执行文件");
   expect(
     await p.evaluate(() => (window as unknown as Record<string, unknown>).__ACP_HOT_MARKER__),
   ).toBe("alive");
 
   await panel.locator('[data-runtime-lang="en"]').click();
   await expect(p.locator("html")).toHaveAttribute("lang", "en-US");
-  await expect(acpSection).toContainText("ACP (Universal) Subscriptions");
+  await expect(subGroup).toContainText("Local Subscription Agents");
 
-  // Restore clean preset & codex activeProvider for subsequent suites
-  await agentSelect.selectOption("claude-acp");
-  await acpSection.locator("[data-runtime-acp-model]").fill("");
-  await acpSection.locator("[data-runtime-save-acp]").click();
+  // Restore clean state & codex activeAgentId for subsequent suites
+  await modelInput.fill("");
+  await subGroup.locator("[data-runtime-save-acp-model]").click();
   await expect(panel.locator("[data-runtime-notice]")).toBeVisible();
 
-  await panel.locator('[data-runtime-provider="codex"]').click();
+  await cmdInput.fill("");
+  await argsInput.fill("");
+  await customSection.locator("[data-runtime-save-custom-acp]").click();
+  await expect(panel.locator("[data-runtime-notice]")).toBeVisible();
+
+  await panel.locator('[data-runtime-agent="codex"]').click();
   await expect(panel.locator("[data-runtime-notice]")).toContainText("codex");
 
   // Only the two intentional 400 responses from bad custom command validation are expected

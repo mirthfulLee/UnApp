@@ -18,6 +18,13 @@ import {
   validateCustomAcpCommand,
   type AcpAgentId,
 } from "./acpRegistry.ts";
+import {
+  UNIFIED_AGENT_IDS,
+  normalizeAgentId,
+  unifiedAgentToAcpAgentId,
+  unifiedAgentToLegacyProvider,
+  type UnifiedAgentId,
+} from "./providers/agentIds.ts";
 import { service, type Service } from "../src/services/contracts.ts";
 import type { ModelProviderId } from "./providers/types.ts";
 
@@ -33,10 +40,12 @@ const providerIdSchema = z.enum([
   "codex",
   "antigravity",
   "acp",
+  "ag-ui",
   "openai-compatible",
   "demo-stream",
 ]);
 
+const unifiedAgentIdSchema = z.enum(UNIFIED_AGENT_IDS);
 const antigravityModeSchema = z.enum(["cli", "ag-ui"]);
 const antigravityEffortSchema = z.enum(["low", "medium", "high", "xhigh"]);
 const acpAgentIdSchema = z.enum([...ACP_PRESET_IDS, "custom"]);
@@ -45,6 +54,18 @@ const storedOpenAISchema = z.strictObject({
   apiBase: z.string().trim().max(512).optional(),
   model: z.string().trim().max(120).optional(),
   apiKey: z.string().max(4096).optional(),
+});
+
+const storedAgUiSchema = z.strictObject({
+  endpointUrl: z.string().trim().max(512).optional(),
+  authToken: z.string().max(4096).optional(),
+  model: z.string().trim().max(120).optional(),
+});
+
+const storedCustomAcpSchema = z.strictObject({
+  command: z.string().trim().max(256).optional(),
+  args: z.array(z.string().trim().max(256)).max(16).optional(),
+  model: z.string().trim().max(120).optional(),
 });
 
 const storedAntigravitySchema = z.strictObject({
@@ -63,9 +84,12 @@ const storedAcpSchema = z.strictObject({
 });
 
 const storedRuntimeConfigSchema = z.strictObject({
+  activeAgentId: unifiedAgentIdSchema.optional(),
   activeProvider: providerIdSchema.optional(),
   antigravity: storedAntigravitySchema.optional(),
+  agUi: storedAgUiSchema.optional(),
   acp: storedAcpSchema.optional(),
+  customAcp: storedCustomAcpSchema.optional(),
   openaiCompatible: storedOpenAISchema.optional(),
   localFilesRoot: z.string().trim().max(1024).nullable().optional(),
 });
@@ -73,6 +97,14 @@ const storedRuntimeConfigSchema = z.strictObject({
 export type StoredRuntimeConfig = z.infer<typeof storedRuntimeConfigSchema>;
 
 export const runtimeSettingsUpdateSchema = z.strictObject({
+  activeAgentId: z
+    .string()
+    .trim()
+    .max(64)
+    .refine((v) => normalizeAgentId(v) !== null, {
+      message: "Unknown agent ID.",
+    })
+    .optional(),
   activeProvider: providerIdSchema.optional(),
   antigravity: z
     .strictObject({
@@ -84,11 +116,26 @@ export const runtimeSettingsUpdateSchema = z.strictObject({
       clearAuthToken: z.boolean().optional(),
     })
     .optional(),
+  agUi: z
+    .strictObject({
+      endpointUrl: z.string().trim().max(512).optional(),
+      authToken: z.string().max(4096).optional(),
+      clearAuthToken: z.boolean().optional(),
+      model: z.string().trim().max(120).optional(),
+    })
+    .optional(),
   acp: z
     .strictObject({
       agentId: acpAgentIdSchema.optional(),
       customCommand: z.string().trim().max(256).optional(),
       customArgs: z.array(z.string().trim().max(256)).max(16).optional(),
+      model: z.string().trim().max(120).optional(),
+    })
+    .optional(),
+  customAcp: z
+    .strictObject({
+      command: z.string().trim().max(256).optional(),
+      args: z.array(z.string().trim().max(256)).max(16).optional(),
       model: z.string().trim().max(120).optional(),
     })
     .optional(),
@@ -104,9 +151,103 @@ export const runtimeSettingsUpdateSchema = z.strictObject({
 });
 export type RuntimeSettingsUpdate = z.infer<typeof runtimeSettingsUpdateSchema>;
 
-export function resolveRuntimeConfigPath(env: NodeJS.ProcessEnv = process.env): string {
+/**
+ * Lossless in-memory migration from legacy runtime.json schemas:
+ * - `activeProvider: "antigravity"` + `antigravity.mode: "ag-ui"` -> `activeAgentId: "ag-ui"` + `agUi`
+ * - `activeProvider: "antigravity"` + `mode: "cli"` (or omitted) -> `activeAgentId: "antigravity"`
+ * - `activeProvider: "acp"` + `acp.agentId` -> normalized canonical `activeAgentId` (e.g. `claude`, `acp-custom`)
+ * - `activeProvider: "codex" | "openai-compatible" | "demo-stream"` -> same `activeAgentId`
+ */
+export function migrateRuntimeConfig(
+  raw: StoredRuntimeConfig,
+): StoredRuntimeConfig {
+  const migrated: StoredRuntimeConfig = {
+    ...raw,
+    ...(raw.antigravity ? { antigravity: { ...raw.antigravity } } : {}),
+    ...(raw.agUi ? { agUi: { ...raw.agUi } } : {}),
+    ...(raw.acp
+      ? {
+          acp: {
+            ...raw.acp,
+            ...(raw.acp.customArgs
+              ? { customArgs: [...raw.acp.customArgs] }
+              : {}),
+          },
+        }
+      : {}),
+    ...(raw.customAcp
+      ? {
+          customAcp: {
+            ...raw.customAcp,
+            ...(raw.customAcp.args ? { args: [...raw.customAcp.args] } : {}),
+          },
+        }
+      : {}),
+    ...(raw.openaiCompatible
+      ? { openaiCompatible: { ...raw.openaiCompatible } }
+      : {}),
+  };
+
+  if (
+    !migrated.agUi &&
+    (migrated.antigravity?.endpointUrl || migrated.antigravity?.authToken)
+  ) {
+    migrated.agUi = {
+      ...(migrated.antigravity.endpointUrl
+        ? { endpointUrl: migrated.antigravity.endpointUrl }
+        : {}),
+      ...(migrated.antigravity.authToken
+        ? { authToken: migrated.antigravity.authToken }
+        : {}),
+      ...(migrated.antigravity.model
+        ? { model: migrated.antigravity.model }
+        : {}),
+    };
+  }
+
+  if (
+    !migrated.customAcp &&
+    (migrated.acp?.customCommand || migrated.acp?.customArgs?.length)
+  ) {
+    migrated.customAcp = {
+      ...(migrated.acp.customCommand
+        ? { command: migrated.acp.customCommand }
+        : {}),
+      ...(migrated.acp.customArgs?.length
+        ? { args: [...migrated.acp.customArgs] }
+        : {}),
+      ...(migrated.acp.model ? { model: migrated.acp.model } : {}),
+    };
+  }
+
+  if (!migrated.activeAgentId && migrated.activeProvider) {
+    if (migrated.activeProvider === "antigravity") {
+      migrated.activeAgentId =
+        migrated.antigravity?.mode === "ag-ui" ? "ag-ui" : "antigravity";
+    } else if (migrated.activeProvider === "acp") {
+      migrated.activeAgentId =
+        normalizeAgentId(migrated.acp?.agentId) ?? "claude";
+    } else if (migrated.activeProvider === "ag-ui") {
+      migrated.activeAgentId = "ag-ui";
+    } else if (migrated.activeProvider === "openai-compatible") {
+      migrated.activeAgentId = "openai-compatible";
+    } else if (migrated.activeProvider === "demo-stream") {
+      migrated.activeAgentId = "demo-stream";
+    } else {
+      migrated.activeAgentId = "codex";
+    }
+  }
+
+  return migrated;
+}
+
+export function resolveRuntimeConfigPath(
+  env: NodeJS.ProcessEnv = process.env,
+): string {
   const custom = env.UNAPP_RUNTIME_CONFIG?.trim();
-  return custom ? resolve(custom) : join(homedir(), ".config", "unapp", "runtime.json");
+  return custom
+    ? resolve(custom)
+    : join(homedir(), ".config", "unapp", "runtime.json");
 }
 
 function safeRealpath(target: string): string | null {
@@ -261,7 +402,10 @@ export function validateOpenAIBaseUrl(raw: string): string {
   return validateHttpEndpointUrl(raw, "OpenAI-compatible API base URL");
 }
 
-export function validateHttpEndpointUrl(raw: string, label = "Endpoint URL"): string {
+export function validateHttpEndpointUrl(
+  raw: string,
+  label = "Endpoint URL",
+): string {
   const trimmed = raw.trim();
   if (!trimmed) return "";
   let parsed: URL;
@@ -291,10 +435,13 @@ export function readRuntimeConfig(
   const filePath = resolveRuntimeConfigPath(env);
   if (!existsSync(filePath)) return {};
   try {
-    const raw = readPrivateJsonFile(filePath, { maxSize: 64 * 1024, lstat: true });
+    const raw = readPrivateJsonFile(filePath, {
+      maxSize: 64 * 1024,
+      lstat: true,
+    });
     if (!raw) return {};
     const parsed = storedRuntimeConfigSchema.safeParse(raw);
-    return parsed.success ? parsed.data : {};
+    return parsed.success ? migrateRuntimeConfig(parsed.data) : {};
   } catch {
     return {};
   }
@@ -345,19 +492,36 @@ export function updateRuntimeSettings(
 ): { config: StoredRuntimeConfig; localFilesRootChanged: boolean } {
   const parsed = runtimeSettingsUpdateSchema.safeParse(rawPatch);
   if (!parsed.success) {
-    throw new RuntimeConfigError("invalid_input", "Invalid runtime settings payload.");
+    throw new RuntimeConfigError(
+      "invalid_input",
+      "Invalid runtime settings payload.",
+    );
   }
   const patch = parsed.data;
   const current = readRuntimeConfig(env);
   const next: StoredRuntimeConfig = {
-    ...(current.activeProvider ? { activeProvider: current.activeProvider } : {}),
+    ...(current.activeAgentId ? { activeAgentId: current.activeAgentId } : {}),
+    ...(current.activeProvider
+      ? { activeProvider: current.activeProvider }
+      : {}),
     ...(current.antigravity ? { antigravity: { ...current.antigravity } } : {}),
+    ...(current.agUi ? { agUi: { ...current.agUi } } : {}),
     ...(current.acp
       ? {
           acp: {
             ...current.acp,
             ...(current.acp.customArgs
               ? { customArgs: [...current.acp.customArgs] }
+              : {}),
+          },
+        }
+      : {}),
+    ...(current.customAcp
+      ? {
+          customAcp: {
+            ...current.customAcp,
+            ...(current.customAcp.args
+              ? { args: [...current.customAcp.args] }
               : {}),
           },
         }
@@ -369,10 +533,6 @@ export function updateRuntimeSettings(
       ? { localFilesRoot: current.localFilesRoot }
       : {}),
   };
-
-  if (patch.activeProvider !== undefined) {
-    next.activeProvider = patch.activeProvider;
-  }
 
   if (patch.antigravity !== undefined) {
     const ag = { ...(next.antigravity ?? {}) };
@@ -401,9 +561,19 @@ export function updateRuntimeSettings(
       );
       if (cleaned) ag.endpointUrl = cleaned;
       else delete ag.endpointUrl;
+      // Keep agUi synced when legacy antigravity.endpointUrl is updated
+      const agUiNext = { ...(next.agUi ?? {}) };
+      if (cleaned) agUiNext.endpointUrl = cleaned;
+      else delete agUiNext.endpointUrl;
+      if (Object.keys(agUiNext).length > 0) next.agUi = agUiNext;
+      else delete next.agUi;
     }
     if (patch.antigravity.clearAuthToken) {
       delete ag.authToken;
+      if (next.agUi) {
+        delete next.agUi.authToken;
+        if (Object.keys(next.agUi).length === 0) delete next.agUi;
+      }
     } else if (patch.antigravity.authToken !== undefined) {
       const tok = patch.antigravity.authToken.trim();
       if (/[\r\n\0]/.test(tok)) {
@@ -412,11 +582,57 @@ export function updateRuntimeSettings(
           "Auth token contains invalid control characters.",
         );
       }
-      if (tok) ag.authToken = tok;
-      else delete ag.authToken;
+      if (tok) {
+        ag.authToken = tok;
+        next.agUi = { ...(next.agUi ?? {}), authToken: tok };
+      } else {
+        delete ag.authToken;
+      }
     }
     if (Object.keys(ag).length > 0) next.antigravity = ag;
     else delete next.antigravity;
+  }
+
+  if (patch.agUi !== undefined) {
+    const agUiCfg = { ...(next.agUi ?? {}) };
+    if (patch.agUi.endpointUrl !== undefined) {
+      const cleaned = validateHttpEndpointUrl(
+        patch.agUi.endpointUrl,
+        "AG-UI endpoint URL",
+      );
+      if (cleaned) agUiCfg.endpointUrl = cleaned;
+      else delete agUiCfg.endpointUrl;
+    }
+    if (patch.agUi.model !== undefined) {
+      const m = patch.agUi.model.trim();
+      if (/[\p{Cc}\p{Cf}]/u.test(m)) {
+        throw new RuntimeConfigError(
+          "invalid_input",
+          "AG-UI model name contains invalid control characters.",
+        );
+      }
+      if (m) agUiCfg.model = m;
+      else delete agUiCfg.model;
+    }
+    if (patch.agUi.clearAuthToken) {
+      delete agUiCfg.authToken;
+      if (next.antigravity) {
+        delete next.antigravity.authToken;
+        if (Object.keys(next.antigravity).length === 0) delete next.antigravity;
+      }
+    } else if (patch.agUi.authToken !== undefined) {
+      const tok = patch.agUi.authToken.trim();
+      if (/[\r\n\0]/.test(tok)) {
+        throw new RuntimeConfigError(
+          "invalid_input",
+          "Auth token contains invalid control characters.",
+        );
+      }
+      if (tok) agUiCfg.authToken = tok;
+      else delete agUiCfg.authToken;
+    }
+    if (Object.keys(agUiCfg).length > 0) next.agUi = agUiCfg;
+    else delete next.agUi;
   }
 
   if (patch.acp !== undefined) {
@@ -434,6 +650,11 @@ export function updateRuntimeSettings(
       }
       if (check.command) acpCfg.customCommand = check.command;
       else delete acpCfg.customCommand;
+      const customNext = { ...(next.customAcp ?? {}) };
+      if (check.command) customNext.command = check.command;
+      else delete customNext.command;
+      if (Object.keys(customNext).length > 0) next.customAcp = customNext;
+      else delete next.customAcp;
     }
     if (patch.acp.customArgs !== undefined) {
       const check = validateCustomAcpArgs(patch.acp.customArgs);
@@ -442,6 +663,11 @@ export function updateRuntimeSettings(
       }
       if (check.args.length > 0) acpCfg.customArgs = check.args;
       else delete acpCfg.customArgs;
+      const customNext = { ...(next.customAcp ?? {}) };
+      if (check.args.length > 0) customNext.args = [...check.args];
+      else delete customNext.args;
+      if (Object.keys(customNext).length > 0) next.customAcp = customNext;
+      else delete next.customAcp;
     }
     if (patch.acp.model !== undefined) {
       const m = patch.acp.model.trim();
@@ -455,6 +681,62 @@ export function updateRuntimeSettings(
       else delete acpCfg.model;
     }
     if (Object.keys(acpCfg).length > 0) next.acp = acpCfg;
+    else delete next.acp;
+  }
+
+  if (patch.customAcp !== undefined) {
+    const customNext = {
+      ...(next.customAcp ?? {}),
+      ...(next.customAcp?.args ? { args: [...next.customAcp.args] } : {}),
+    };
+    const acpNext = {
+      ...(next.acp ?? {}),
+      ...(next.acp?.customArgs ? { customArgs: [...next.acp.customArgs] } : {}),
+    };
+    if (patch.customAcp.command !== undefined) {
+      const check = validateCustomAcpCommand(patch.customAcp.command);
+      if (!check.ok) {
+        throw new RuntimeConfigError("invalid_input", check.reason);
+      }
+      if (check.command) {
+        customNext.command = check.command;
+        acpNext.customCommand = check.command;
+      } else {
+        delete customNext.command;
+        delete acpNext.customCommand;
+      }
+    }
+    if (patch.customAcp.args !== undefined) {
+      const check = validateCustomAcpArgs(patch.customAcp.args);
+      if (!check.ok) {
+        throw new RuntimeConfigError("invalid_input", check.reason);
+      }
+      if (check.args.length > 0) {
+        customNext.args = check.args;
+        acpNext.customArgs = [...check.args];
+      } else {
+        delete customNext.args;
+        delete acpNext.customArgs;
+      }
+    }
+    if (patch.customAcp.model !== undefined) {
+      const m = patch.customAcp.model.trim();
+      if (/[\p{Cc}\p{Cf}]/u.test(m)) {
+        throw new RuntimeConfigError(
+          "invalid_input",
+          "Custom ACP model name contains invalid control characters.",
+        );
+      }
+      if (m) {
+        customNext.model = m;
+        acpNext.model = m;
+      } else {
+        delete customNext.model;
+      }
+    }
+    if (Object.keys(customNext).length > 0) next.customAcp = customNext;
+    else delete next.customAcp;
+    if (Object.keys(acpNext).length > 0) next.acp = acpNext;
     else delete next.acp;
   }
 
@@ -491,6 +773,51 @@ export function updateRuntimeSettings(
     }
     if (Object.keys(oc).length > 0) next.openaiCompatible = oc;
     else delete next.openaiCompatible;
+  }
+
+  if (patch.activeAgentId !== undefined) {
+    const normalized = normalizeAgentId(patch.activeAgentId);
+    if (!normalized) {
+      throw new RuntimeConfigError("invalid_input", "Unknown agent ID.");
+    }
+    next.activeAgentId = normalized;
+    next.activeProvider = unifiedAgentToLegacyProvider(normalized);
+    const acpId = unifiedAgentToAcpAgentId(normalized);
+    if (next.activeProvider === "acp" && acpId) {
+      next.acp = { ...(next.acp ?? {}), agentId: acpId };
+    } else if (normalized === "antigravity") {
+      next.antigravity = { ...(next.antigravity ?? {}), mode: "cli" };
+    }
+  } else if (patch.activeProvider !== undefined) {
+    next.activeProvider = patch.activeProvider;
+    if (patch.activeProvider === "antigravity") {
+      next.activeAgentId =
+        next.antigravity?.mode === "ag-ui" ? "ag-ui" : "antigravity";
+    } else if (patch.activeProvider === "acp") {
+      next.activeAgentId = normalizeAgentId(next.acp?.agentId) ?? "claude";
+    } else if (patch.activeProvider === "ag-ui") {
+      next.activeAgentId = "ag-ui";
+    } else if (patch.activeProvider === "openai-compatible") {
+      next.activeAgentId = "openai-compatible";
+    } else if (patch.activeProvider === "demo-stream") {
+      next.activeAgentId = "demo-stream";
+    } else {
+      next.activeAgentId = "codex";
+    }
+  } else if (
+    patch.acp?.agentId !== undefined &&
+    next.activeProvider === "acp"
+  ) {
+    const normalized = normalizeAgentId(patch.acp.agentId);
+    if (normalized) next.activeAgentId = normalized;
+  } else if (
+    patch.antigravity?.mode !== undefined &&
+    (next.activeProvider === "antigravity" ||
+      next.activeAgentId === "antigravity" ||
+      next.activeAgentId === "ag-ui")
+  ) {
+    next.activeAgentId =
+      patch.antigravity.mode === "ag-ui" ? "ag-ui" : "antigravity";
   }
 
   let localFilesRootChanged = false;
@@ -559,15 +886,20 @@ export function summarizeMcpConnectors(): ExternalMcpSummary[] {
 }
 
 export type PublicRuntimeSettings = {
+  activeAgentId: UnifiedAgentId;
+  effectiveAgentId: UnifiedAgentId;
   activeProvider: ModelProviderId;
   effectiveProvider: ModelProviderId;
   envOverrides: {
+    agent: boolean;
     provider: boolean;
     antigravityMode: boolean;
     antigravityModel: boolean;
     antigravityEffort: boolean;
     antigravityUrl: boolean;
     antigravityToken: boolean;
+    agUiUrl: boolean;
+    agUiToken: boolean;
     acpAgent: boolean;
     acpBin: boolean;
     acpModel: boolean;
@@ -583,6 +915,17 @@ export type PublicRuntimeSettings = {
     endpointUrl: string;
     hasAuthToken: boolean;
     tokenSource: "env" | "config" | "none";
+  };
+  agUi: {
+    endpointUrl: string;
+    model: string;
+    hasAuthToken: boolean;
+    tokenSource: "env" | "config" | "none";
+  };
+  customAcp: {
+    command: string;
+    args: string[];
+    model: string;
   };
   acp: {
     agentId: AcpAgentId;

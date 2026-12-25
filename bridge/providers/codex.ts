@@ -1,4 +1,13 @@
-import { BridgeError, execute } from "../codex.ts";
+import {
+  BridgeError,
+  checkCodexAppServerSupport,
+  execute,
+} from "../codex.ts";
+import {
+  executeCodexAppServer,
+  streamCodexAppServer,
+  type CodexAppServerRunOptions,
+} from "../codexAppServer.ts";
 import { parsePureIntent } from "../../src/protocol.ts";
 import {
   intentToStreamEvents,
@@ -8,57 +17,106 @@ import {
   type StreamEmit,
 } from "./types.ts";
 
-// Wraps the local Codex CLI (`bridge/codex.ts`, supporting macOS, WSL, and Linux).
-// Honestly declares `streamingOps: false` because `codex exec --json` emits
-// process lifecycle events rather than incremental token-level UI ops.
-// After the single-shot agent_message passes full validation, it is wrapped
-// into a valid `start -> op... -> commit` sequence for the unified stream engine.
-export const codexProvider: ModelProvider = {
-  id: "codex",
-  capabilities: Object.freeze({ streamingOps: false }),
+export type CodexTransportMode = "app-server" | "exec";
 
-  async status(signal: AbortSignal): Promise<ProviderStatus> {
-    const res = (await execute(null, signal)) as {
-      codex: { available: boolean; detail: string };
-    };
-    return {
-      id: "codex",
-      available: res.codex.available,
-      detail: res.codex.detail,
-      streamingOps: false,
-    };
-  },
+/**
+ * Wraps the local Codex CLI using native `codex app-server` JSON-RPC incremental
+ * streaming by default (falling back cleanly to single-shot `codex exec` only when
+ * an older Codex CLI lacks `app-server` or `UNAPP_CODEX_TRANSPORT=exec` is forced).
+ */
+export function createCodexProvider(
+  opts: CodexAppServerRunOptions = {},
+  env: NodeJS.ProcessEnv = process.env,
+): ModelProvider {
+  const preferExec = env.UNAPP_CODEX_TRANSPORT?.trim() === "exec";
 
-  async infer(data, signal, reportUsage) {
-    return execute(data, signal, reportUsage);
-  },
+  return {
+    id: "codex",
+    capabilities: Object.freeze({ streamingOps: !preferExec }),
 
-  async inferStream(
-    data,
-    ctx: StreamContext,
-    emit: StreamEmit,
-    signal: AbortSignal,
-    reportUsage?: (header: string) => void,
-  ) {
-    let measuredUsage: string | undefined;
-    const raw = await execute(data, signal, (h) => {
-      measuredUsage = h;
-      reportUsage?.(h);
-    });
-    if (signal.aborted) return;
-    if (!raw || typeof raw !== "object" || !("intent" in raw)) {
-      throw new BridgeError("invalid");
-    }
-    const intent = parsePureIntent(raw);
-    const events = intentToStreamEvents(
-      intent,
-      ctx,
-      "codex",
-      measuredUsage && measuredUsage !== "none" ? measuredUsage : undefined,
-    );
-    for (const ev of events) {
+    async status(signal: AbortSignal): Promise<ProviderStatus> {
+      const res = (await execute(null, signal)) as {
+        codex: { available: boolean; detail: string };
+      };
+      if (!res.codex.available) {
+        return {
+          id: "codex",
+          available: false,
+          detail: res.codex.detail,
+          streamingOps: !preferExec,
+        };
+      }
+      const hasAppServer =
+        !preferExec &&
+        (await checkCodexAppServerSupport(
+          signal,
+          opts.executable,
+          opts.environment,
+        ));
+      return {
+        id: "codex",
+        available: true,
+        detail: hasAppServer
+          ? `${res.codex.detail} · app-server`
+          : res.codex.detail,
+        streamingOps: hasAppServer,
+      };
+    },
+
+    async infer(data, signal, reportUsage) {
+      if (preferExec) {
+        return execute(data, signal, reportUsage);
+      }
+      const hasAppServer = await checkCodexAppServerSupport(
+        signal,
+        opts.executable,
+        opts.environment,
+      );
+      if (hasAppServer) {
+        return executeCodexAppServer(data, signal, reportUsage, opts);
+      }
+      return execute(data, signal, reportUsage);
+    },
+
+    async inferStream(
+      data,
+      ctx: StreamContext,
+      emit: StreamEmit,
+      signal: AbortSignal,
+      reportUsage?: (header: string) => void,
+    ) {
+      if (!preferExec) {
+        const hasAppServer = await checkCodexAppServerSupport(
+          signal,
+          opts.executable,
+          opts.environment,
+        );
+        if (hasAppServer) {
+          return streamCodexAppServer(data, ctx, emit, signal, reportUsage, opts);
+        }
+      }
+      let measuredUsage: string | undefined;
+      const raw = await execute(data, signal, (h) => {
+        measuredUsage = h;
+        reportUsage?.(h);
+      });
       if (signal.aborted) return;
-      emit(ev);
-    }
-  },
-};
+      if (!raw || typeof raw !== "object" || !("intent" in raw)) {
+        throw new BridgeError("invalid");
+      }
+      const intent = parsePureIntent(raw);
+      const events = intentToStreamEvents(
+        intent,
+        ctx,
+        "codex",
+        measuredUsage && measuredUsage !== "none" ? measuredUsage : undefined,
+      );
+      for (const ev of events) {
+        if (signal.aborted) return;
+        emit(ev);
+      }
+    },
+  };
+}
+
+export const codexProvider: ModelProvider = createCodexProvider();

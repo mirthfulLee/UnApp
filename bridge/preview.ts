@@ -8,14 +8,18 @@ import { command, assignment, maxBytes, streamCommand, type Command } from "../s
 import { reflectionInput } from "../src/reflection.ts";
 import { BridgeError } from "./codex.ts";
 import {
+  activeAgentId,
   activeProviderId,
   allProviderStatuses,
   listPublicAcpPresets,
+  normalizeAgentId,
   readAcpConfig,
+  readAgUiConfig,
   readAntigravityConfig,
   resolveProvider,
   type ModelProviderId,
   type StreamFaultMode,
+  type UnifiedAgentId,
 } from "./providers/index.ts";
 import {
   allowed,
@@ -62,6 +66,7 @@ const PROVIDERS = new Set<ModelProviderId>([
   "codex",
   "antigravity",
   "acp",
+  "ag-ui",
   "openai-compatible",
   "demo-stream",
 ]);
@@ -75,7 +80,7 @@ const FAULTS = new Set<StreamFaultMode>([
 ]);
 
 function parseStreamQuery(url: string): {
-  provider?: ModelProviderId;
+  provider?: ModelProviderId | UnifiedAgentId;
   delayMs?: number;
   fault?: StreamFaultMode;
 } {
@@ -83,12 +88,15 @@ function parseStreamQuery(url: string): {
   if (idx === -1) return {};
   const params = new URLSearchParams(url.slice(idx + 1));
   const out: {
-    provider?: ModelProviderId;
+    provider?: ModelProviderId | UnifiedAgentId;
     delayMs?: number;
     fault?: StreamFaultMode;
   } = {};
+  const agentParam = normalizeAgentId(params.get("agent"));
   const p = params.get("provider");
-  if (p && PROVIDERS.has(p as ModelProviderId)) out.provider = p as ModelProviderId;
+  if (agentParam) out.provider = agentParam;
+  else if (p && PROVIDERS.has(p as ModelProviderId))
+    out.provider = p as ModelProviderId;
   const d = params.get("delayMs");
   if (d !== null && /^\d+$/.test(d)) {
     const n = Number(d);
@@ -314,21 +322,33 @@ async function buildRuntimeSettingsResponse(signal: AbortSignal) {
   const hasEnvKey = Boolean(env.UNAPP_API_KEY?.trim());
   const hasCfgKey = Boolean(cfg.openaiCompatible?.apiKey?.trim());
   const agCfg = readAntigravityConfig(env);
+  const agUiCfg = readAgUiConfig(env);
   const acpCfg = readAcpConfig(env);
   const acpPresets = listPublicAcpPresets(env);
-  const hasEnvAgToken = Boolean(env.UNAPP_ANTIGRAVITY_TOKEN?.trim());
-  const hasCfgAgToken = Boolean(cfg.antigravity?.authToken?.trim());
+  const hasEnvAgToken = Boolean(
+    env.UNAPP_AGUI_TOKEN?.trim() || env.UNAPP_ANTIGRAVITY_TOKEN?.trim(),
+  );
+  const hasCfgAgToken = Boolean(
+    cfg.agUi?.authToken?.trim() || cfg.antigravity?.authToken?.trim(),
+  );
   const effectiveScope = resolveEffectiveWorkspaceScope(process.env, true);
   return {
-    activeProvider: cfg.activeProvider ?? "codex",
+    activeAgentId: cfg.activeAgentId ?? activeAgentId(env),
+    effectiveAgentId: activeAgentId(env),
+    activeProvider: cfg.activeProvider ?? activeProviderId(env),
     effectiveProvider: activeProviderId(env),
     envOverrides: {
+      agent: Boolean(env.UNAPP_AGENT?.trim()),
       provider: Boolean(env.UNAPP_PROVIDER?.trim()),
       antigravityMode: Boolean(env.UNAPP_ANTIGRAVITY_MODE?.trim()),
       antigravityModel: Boolean(env.UNAPP_ANTIGRAVITY_MODEL?.trim()),
       antigravityEffort: Boolean(env.UNAPP_ANTIGRAVITY_EFFORT?.trim()),
       antigravityUrl: Boolean(env.UNAPP_ANTIGRAVITY_URL?.trim()),
-      antigravityToken: hasEnvAgToken,
+      antigravityToken: Boolean(env.UNAPP_ANTIGRAVITY_TOKEN?.trim()),
+      agUiUrl: Boolean(
+        env.UNAPP_AGUI_URL?.trim() || env.UNAPP_ANTIGRAVITY_URL?.trim(),
+      ),
+      agUiToken: hasEnvAgToken,
       acpAgent: Boolean(env.UNAPP_ACP_AGENT?.trim()),
       acpBin: Boolean(env.UNAPP_ACP_BIN?.trim()),
       acpModel: Boolean(env.UNAPP_ACP_MODEL?.trim()),
@@ -344,6 +364,17 @@ async function buildRuntimeSettingsResponse(signal: AbortSignal) {
       endpointUrl: agCfg.endpointUrl ?? "",
       hasAuthToken: hasEnvAgToken || hasCfgAgToken,
       tokenSource: hasEnvAgToken ? "env" : hasCfgAgToken ? "config" : "none",
+    },
+    agUi: {
+      endpointUrl: agUiCfg.endpointUrl ?? "",
+      model: agUiCfg.model ?? "",
+      hasAuthToken: hasEnvAgToken || hasCfgAgToken,
+      tokenSource: hasEnvAgToken ? "env" : hasCfgAgToken ? "config" : "none",
+    },
+    customAcp: {
+      command: cfg.customAcp?.command ?? acpCfg.customCommand ?? "",
+      args: cfg.customAcp?.args ?? acpCfg.customArgs ?? [],
+      model: cfg.customAcp?.model ?? acpCfg.model ?? "",
     },
     acp: {
       agentId: acpCfg.agentId,
@@ -374,6 +405,7 @@ async function buildRuntimeSettingsResponse(signal: AbortSignal) {
       unifiedScope: Boolean(effectiveScope),
     },
     vault: getVaultSummary(env),
+    agents: statusInfo.agents,
     providers: statusInfo.providers,
     provider: statusInfo.provider,
     codex: statusInfo.codex,

@@ -18,7 +18,7 @@ flowchart LR
     end
 
     subgraph Bridge["服务端桥接层（bridge/）"]
-        Providers["多 ModelProvider 注册表<br/>demo-stream · codex · acp<br/>antigravity · openai-compatible"]
+        Providers["统一后端目录与流式桥接<br/>ACP · Codex app-server · Claude<br/>AG-UI · OpenAI-Compatible · Demo"]
         Host["受管 MCP Host<br/>只读 + 两阶段写确认门禁"]
         Vault["AES-256-GCM 加密库与<br/>Fail-Closed 鉴权门禁"]
         DB["node:sqlite 工作区库<br/>乐观并发控制"]
@@ -84,7 +84,7 @@ UnApp 通过四级渐进阶梯响应用户意图——能本地瞬时完成绝�
 
 位于 `bridge/` 的服务端模块统一受回环边界与可选多端个人鉴权（`bridge/accessAuth.ts`）保护：
 
-- **多 ModelProvider 桥接（`bridge/providers/`）**：统一 `ModelProvider` 接口，支持 `demo-stream`、跨平台隔离只读 `codex` CLI、双模式 `antigravity`（本机沙箱 `agy` CLI + MIT `@ag-ui/antigravity` AG-UI SSE 端点）、通用 ACP 订阅通道 `acp`（基于 Apache-2.0 `@agentclientprotocol/sdk` 的只读隔离宿主，内置 14 项官方 ACP 预设、本机 `claude` CLI 回退及受控自定义命令）与 `openai-compatible` 真流式接口；通过 `/api/runtime/settings` 实时配置并写入 `~/.config/unapp/runtime.json`（权限 `0600`）。详见 [STREAMING.zh-CN.md](STREAMING.zh-CN.md)。
+- **统一后端目录与流式桥接（`bridge/providers/catalog.ts`、`bridge/sandboxRunner.ts`）**：以单一去重注册表收口全部 19 个后端，划分为**本地订阅 Agent**（15 个独立条目：Antigravity 以 `agy acp` 为主力、Codex 走原生 `codex app-server` 真增量流式、Claude Code 支持 ACP 与只读 `claude` CLI 回退，外加 12 个精选 ACP Agent）、**协议端点**（`openai-compatible`、基于 MIT `@ag-ui/antigravity` 的独立 `ag-ui` 端点、`acp-custom`）与**离线演示**（`demo-stream`）；底层共享只读子进程沙箱（`bridge/sandboxRunner.ts`）与 `AcpLaunchSpec` + `AcpDialect` 方言层（`bridge/acpDialect.ts`）。通过 `/api/runtime/settings` 实时配置并写入 `~/.config/unapp/runtime.json`（权限 `0600`），自动无损迁移旧版配置。详见 [STREAMING.zh-CN.md](STREAMING.zh-CN.md)。
 - **受管 MCP Host（`bridge/host.ts`）**：统一承载 stdio 连接器（`local-files`、`github` 及流程示例服务）、Google OAuth + PKCE（`/api/google`）、离线 Mock（`/api/mock-google`）及部署端外部只读 HTTPS MCP 覆盖。所有写操作强制经由两阶段确认（`write_preview` → `confirm`）。详见 [MCP_CONNECTORS.zh-CN.md](MCP_CONNECTORS.zh-CN.md)。
 - **加密授权库（`bridge/sessionVault.ts`）**：使用 Node.js 原生 AES-256-GCM 将已授权 MCP 能力与 Google OAuth 令牌加密落盘至 `~/.config/unapp/vault.enc.json`（权限 `0600`）；一次性写确认令牌绝不持久化。详见 [DEPLOYMENT.zh-CN.md](DEPLOYMENT.zh-CN.md)。
 
@@ -131,7 +131,7 @@ UnApp 通过四级渐进阶梯响应用户意图——能本地瞬时完成绝�
 | `src/harness/` | 声明式 L1/L2 `HarnessSurfaceSpec`、不可变安全内核、结构轨迹缓冲与离线 Shadow Replay 账本。 |
 | `src/StudioView.tsx`、`src/StudioDailyViews.tsx`、`src/StudioOverlays.tsx` | 核心可塑性微应用渲染器、懒加载高频骨架（`schedule`/`doc`/`chart`）与 Radix 受控覆盖层。 |
 | `src/attachments.ts`、`src/surfaceContext.ts`、`src/pinnedRefresh.ts` | 纯内存多模态附件、有界活跃界面上下文与可见性门控 Pinned 后台刷新。 |
-| `bridge/providers/` | 多模型提供方抽象（`codex.ts`、`antigravity.ts`、`acp.ts`、`openaiCompatible.ts`、`demoStream.ts`、`streamOps.ts`）以及 `bridge/acp.ts`、`bridge/acpRegistry.ts`。 |
+| `bridge/providers/`、`bridge/sandboxRunner.ts`、`bridge/codexAppServer.ts`、`bridge/acp*.ts` | 统一 Agent 注册表（`catalog.ts`）、共享只读子进程沙箱（`sandboxRunner.ts`）、原生 `codex app-server` 流式客户端（`codexAppServer.ts`）、`AcpLaunchSpec` + `AcpDialect`（`acpDialect.ts`、`acpRegistry.ts`、`acp.ts`）、独立 `ag-ui`（`agUi.ts`）、`openaiCompatible.ts`、`demoStream.ts` 与 `streamOps.ts`。 |
 | `bridge/host.ts`、`bridge/localFiles.ts`、`bridge/githubMcp.ts` | 受管 MCP Host、两阶段写确认门禁与 `local-files` / `github` 连接器。 |
 | `bridge/workspaceDb.ts`、`bridge/sessionVault.ts`、`bridge/accessAuth.ts`、`bridge/runtimeConfig.ts` | SQLite 持久化、AES-256-GCM 加密库、Fail-Closed 多端鉴权与 `0600` 运行时配置。 |
 | `scripts/macos-service.mjs`、`deploy/` | 零硬编码路径 macOS LaunchAgent CLI 与模板，以及 Linux/WSL systemd 配置。 |

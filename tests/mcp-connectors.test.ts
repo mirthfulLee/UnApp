@@ -594,8 +594,14 @@ test("Open-source bilingual documentation links and hygiene check", () => {
 
   const readmeEn = readFileSync(resolve("README.md"), "utf8");
   const readmeZh = readFileSync(resolve("README.zh-CN.md"), "utf8");
-  assert.match(readmeEn, /```mermaid/);
-  assert.match(readmeZh, /```mermaid/);
+  const archEn = readFileSync(resolve("docs/ARCHITECTURE.md"), "utf8");
+  const archZh = readFileSync(resolve("docs/ARCHITECTURE.zh-CN.md"), "utf8");
+  assert.match(archEn, /```mermaid/);
+  assert.match(archZh, /```mermaid/);
+  assert.match(readmeEn, /<kbd>/);
+  assert.match(readmeZh, /<kbd>/);
+  assert.match(readmeEn, /docs\/ARCHITECTURE\.md/);
+  assert.match(readmeZh, /docs\/ARCHITECTURE\.zh-CN\.md/);
   assert.match(readmeEn, /README\.zh-CN\.md/);
   assert.match(readmeZh, /README\.md/);
   assert.match(readmeEn, /docs\/MCP_CONNECTORS\.md/);

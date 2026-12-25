@@ -412,8 +412,8 @@ test("DirtyStateTracker protects user edits and preserves W2 Dataset data across
   assert.equal(binding.data?.[0].values.name, "Voyager");
 });
 
-test("ModelProvider routing, capabilities, and Codex single-shot wrapper", async () => {
-  assert.equal(codexProvider.capabilities.streamingOps, false);
+test("ModelProvider routing, capabilities, and Codex app-server / single-shot wrapper", async () => {
+  assert.equal(codexProvider.capabilities.streamingOps, true);
   assert.equal(demoStreamProvider.capabilities.streamingOps, true);
   assert.equal(activeProviderId({}), "codex");
   assert.equal(activeProviderId({ UNAPP_PROVIDER: "demo-stream" }), "demo-stream");

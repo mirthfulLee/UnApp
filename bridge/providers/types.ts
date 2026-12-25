@@ -15,6 +15,7 @@ export type ModelProviderId =
   | "codex"
   | "antigravity"
   | "acp"
+  | "ag-ui"
   | "openai-compatible"
   | "demo-stream";
 export type ModelProviderCapabilities = { readonly streamingOps: boolean };

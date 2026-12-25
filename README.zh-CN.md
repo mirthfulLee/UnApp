@@ -20,6 +20,31 @@
 
 ---
 
+## 支持的后端 Agent 与协议
+
+直接复用你本机已登录的 Agent 订阅，或对接任意标准流式协议端点——在 **设置 → 运行时与连接器设置** 中随时一键切换（详细配置与传输架构见 [流式协议与后端指南](docs/STREAMING.zh-CN.md)）：
+
+<p>
+  <a href="https://docs.anthropic.com/en/docs/claude-code/overview"><kbd><img src="https://www.google.com/s2/favicons?domain=anthropic.com&sz=64" alt="Claude Code logo" width="16" valign="middle" /> Claude Code</kbd></a> &nbsp;
+  <a href="https://github.com/openai/codex"><kbd><img src="https://www.google.com/s2/favicons?domain=openai.com&sz=64" alt="Codex logo" width="16" valign="middle" /> Codex</kbd></a> &nbsp;
+  <a href="https://antigravity.google/docs/getting-started?tab=cli"><kbd><img src="https://www.google.com/s2/favicons?domain=antigravity.google&sz=64" alt="Antigravity logo" width="16" valign="middle" /> Antigravity</kbd></a> &nbsp;
+  <a href="https://cursor.com/cli"><kbd><img src="https://www.google.com/s2/favicons?domain=cursor.com&sz=64" alt="Cursor logo" width="16" valign="middle" /> Cursor</kbd></a> &nbsp;
+  <a href="https://x.ai/cli"><kbd><img src="https://www.google.com/s2/favicons?domain=x.ai&sz=64" alt="Grok Build logo" width="16" valign="middle" /> Grok Build</kbd></a> &nbsp;
+  <a href="https://docs.github.com/en/copilot/how-tos/set-up/install-copilot-cli"><kbd><img src="https://www.google.com/s2/favicons?domain=github.com&sz=64" alt="GitHub Copilot logo" width="16" valign="middle" /> GitHub Copilot</kbd></a> &nbsp;
+  <a href="https://github.com/google-gemini/gemini-cli"><kbd><img src="https://www.google.com/s2/favicons?domain=gemini.google.com&sz=64" alt="Gemini CLI logo" width="16" valign="middle" /> Gemini CLI</kbd></a> &nbsp;
+  <a href="https://dev.meta.ai/docs/muse-code"><kbd><img src="https://www.google.com/s2/favicons?domain=meta.ai&sz=64" alt="Muse Code logo" width="16" valign="middle" /> Muse Code</kbd></a> &nbsp;
+  <a href="https://opencode.ai/docs/cli/"><kbd><img src="https://www.google.com/s2/favicons?domain=opencode.ai&sz=64" alt="OpenCode logo" width="16" valign="middle" /> OpenCode</kbd></a> &nbsp;
+  <a href="https://mimo.xiaomi.com/coder"><kbd><img src="https://www.google.com/s2/favicons?domain=mimo.xiaomi.com&sz=64" alt="MiMo Code logo" width="16" valign="middle" /> MiMo Code</kbd></a> &nbsp;
+  <a href="https://agent.minimax.io/download"><kbd><img src="https://www.google.com/s2/favicons?domain=minimax.io&sz=64" alt="MiniMax Code logo" width="16" valign="middle" /> MiniMax Code</kbd></a> &nbsp;
+  <a href="https://ampcode.com/manual#install"><kbd><img src="https://www.google.com/s2/favicons?domain=ampcode.com&sz=64" alt="Amp logo" width="16" valign="middle" /> Amp</kbd></a> &nbsp;
+  <a href="https://github.com/QwenLM/qwen-code"><kbd><img src="https://www.google.com/s2/favicons?domain=qwenlm.github.io&sz=64" alt="Qwen Code logo" width="16" valign="middle" /> Qwen Code</kbd></a> &nbsp;
+  <a href="https://www.codebuddy.ai/cli"><kbd><img src="https://www.google.com/s2/favicons?domain=codebuddy.ai&sz=64" alt="CodeBuddy logo" width="16" valign="middle" /> CodeBuddy</kbd></a> &nbsp;
+  <a href="https://www.kimi.com/code/docs/en/kimi-code-cli/getting-started.html"><kbd><img src="https://www.google.com/s2/favicons?domain=moonshot.cn&sz=64" alt="Kimi Code logo" width="16" valign="middle" /> Kimi Code</kbd></a> &nbsp;
+  <kbd>+ 任意 ACP / AG-UI / OpenAI-Compatible</kbd>
+</p>
+
+---
+
 ## 为什么选择 UnApp？
 
 | 维度 | 传统对话式 Chatbot | 独立 SaaS / 原生 App | **UnApp** |
@@ -29,50 +54,7 @@
 | **数据与视图边界** | Prompt 混杂原始业务数据与文本；重写易丢失状态 | 数据与权限割裂在各自 App 孤岛中 | **数据视图分离**：纯声明式 `ViewSpec` + 受控 `Dataset`/`DataBinding` + 撤销即清 |
 | **本地优先与安全** | 云端托管聊天记录；工具权限不透明 | 默认云端账号、强绑定与遥测 | **零遥测 MIT Core**：本地 SQLite、AES-256-GCM 加密库、两阶段写确认、`?extensions=none` |
 
----
-
-## 核心架构一览
-
-```mermaid
-flowchart TD
-    User["意图输入 · 拖入 .md/.csv / 粘贴截图 · Cmd/Ctrl+K · 范式演示"] --> Ladder
-
-    subgraph Ladder["四级界面生成阶梯（L0 → L3）"]
-        L0["L0 · 本地零推理快路（~20 ms）<br/>确定性模板 · Int8 语义缓存 · 局部 Patch"]
-        L1["L1 · 8 大经典骨架 + 局部 Delta（载荷缩减 -81.5%）<br/>progress · budget · inbox · board · explore · schedule · doc · chart"]
-        L2["L2 · 流式 Op Patch 渐进生长（firstOpMs ~61 ms）<br/>隔离临时树 · DirtyStateTracker 草稿保护 · 就地 Merge"]
-        L3["L3 · 多视图导航与按需动态子视图<br/>具名子视图 · 受控覆盖层 · 关闭即中止槽位"]
-        L0 --> L1 --> L2 --> L3
-    end
-
-    Ladder --> Core
-
-    subgraph Core["UnApp Core（MIT · 零遥测 · ?extensions=none 纯净启动）"]
-        Proto["纯声明式 UI 协议与多端自适应解析<br/>ViewSpec · Archetypes · Navigation · Desktop/Tablet/Mobile"]
-        Data["四层数据视图分离<br/>ViewSpec · Dataset · DataBinding · ViewState"]
-        AGUI["轻量 MIT AG-UI React 运行时<br/>@ag-ui/client · @ag-ui/core · rxjs"]
-        Store["异步 StorageAdapter + 加密授权库<br/>浏览器回退 · Node 24 SQLite · AES-256-GCM Vault"]
-    end
-
-    Core --> Providers["多 ModelProvider 服务端桥接（/api/intent/stream）"]
-    Providers --> Demo["demo-stream<br/>零配置离线可控 SSE"]
-    Providers --> Agy["antigravity<br/>本机 agy CLI / @ag-ui/antigravity"]
-    Providers --> Acp["acp（通用订阅通道）<br/>@agentclientprotocol/sdk · 14 预设 + 自定义"]
-    Providers --> Codex["codex<br/>跨平台只读隔离 CLI"]
-    Providers --> OAI["openai-compatible<br/>真流式 NDJSON SSE"]
-
-    Core --> Host["受管 MCP Host（两阶段写确认门禁）"]
-    Host --> LocalFiles["local-files<br/>realpath · 符号链接与敏感文件防线"]
-    Host --> GitHub["github<br/>离线 Mock · 实连 REST + GITHUB_TOKEN"]
-    Host --> Google["Google OAuth 与流程服务<br/>PKCE · 离线 Mock · 外部 HTTPS MCP"]
-
-    Core --> Ext["可插拔扩展（ExtensionRegistry）"]
-    Ext --> Soul["soul<br/>个人记忆 · 场景库 · 后台反思"]
-    Ext --> MultiPA["multi-pa<br/>多助手目录 · 委派 · 收件箱"]
-    Ext --> Harness["harness-evolution<br/>L1/L2 规则 · Shadow Replay 账本"]
-
-    Host -. "显式授权 · 撤销即刻清空受控数据" .-> Data
-```
+完整系统设计、Core 与 Extensions 解耦边界以及四级界面生成阶梯（`L0 → L3`），请查阅 **[核心架构总览](docs/ARCHITECTURE.zh-CN.md)**。
 
 ---
 
@@ -92,12 +74,7 @@ npm run preview
 - **零配置本地演示**：默认英文启动，顶栏或设置面板支持**一键热切换简体中文（不刷新页面、不丢未提交草稿）**，全程零 API Key、零外网计费。
 - **1 分钟范式演示（Showcase）**：点击顶栏 **Showcase / 范式演示**（或按 `Cmd/Ctrl + K` → **1 分钟范式演示**），一站体验经典骨架、离线流式 Op Patch 与 `dirty` 状态保护、多视图对比覆盖层、受控 MCP 连接器（`local-files` + `github`）撤销即清，以及 SQLite 固定微应用。
 - **拖入文件即生微应用**：直接拖入 `.md`/`.txt` 即刻生成带大纲目录与受保护批注的 `doc` 阅读视图；拖入 `.csv`/`.tsv`/指标 `.json` 即刻渲染零依赖纯 SVG `chart` 看板——附件全程仅驻留内存，零持久化污染。
-- **运行时设置一键切模型**：打开 **设置 → 运行时与连接器设置** 即可实时切换：
-  - **通用 ACP 订阅通道（`acp`）** — 基于 Apache-2.0 官方 `@agentclientprotocol/sdk` 的只读隔离宿主，内置 14 个主流带订阅 Agent 预设（`claude-acp` 含本机 `claude` CLI 只读直连回退、`antigravity-acp`、`codex-acp`、`cursor`、`grok-build`、`muse-code`、`opencode`、`minimax-code`、`amp-acp`、`qwen-code`、`codebuddy-code`、`kimi-code`、`gemini`、`github-copilot-cli`）与受控自定义 ACP 命令（暂未入驻官方 Registry 的 `ZCode`、`Mimo Code` 可通过自定义 ACP 命令或 `openai-compatible` 接入）
-  - **Antigravity** — 本机 `agy` CLI 沙箱流式直连（复用已登录订阅）或基于 MIT `@ag-ui/antigravity` 的 **AG-UI 端点模式**
-  - **Codex CLI** — 跨平台隔离只读本机 `codex` CLI（macOS / Linux / WSL）
-  - **OpenAI-compatible SSE** — 对接任意 `/v1/chat/completions` 流式接口（`UNAPP_API_BASE` / `UNAPP_MODEL` / 仅写不回显的 `UNAPP_API_KEY`，私有存储于 `~/.config/unapp/runtime.json` 权限 `0600`）
-  - **Demo Stream** — 零配置离线可控流式提供方，适用于演示与确定性回归测试
+- **运行时设置一键切后端**：打开 **设置 → 运行时与连接器设置**，即可在本地已检测到的订阅 Agent、标准协议端点（OpenAI-Compatible、AG-UI 或自定义本地 ACP 命令）与零配置离线演示之间一键切换，配置私有落盘于 `~/.config/unapp/runtime.json`（权限 `0600`）。环境变量与传输细节详见 [流式协议与模型提供方](docs/STREAMING.zh-CN.md)。
 
 ---
 
@@ -120,7 +97,7 @@ npm run preview
 
 ### 3. 多模态附件与有界活跃界面上下文
 - **零持久化污染的多模态附件**：支持剪贴板粘贴图片（单张 `<=2 MB`、最多 4 张）与拖拽/选择文本及数据文件（`.md`、`.txt`、`.csv`、`.tsv`、`.json` 及代码文件，`64 KB` 读取上限与截断提示）；附件正文与 base64 绝不写入 `localStorage`、`sessionStorage` 或 SQLite。
-- **活跃界面上下文注入**：在已有应用内多轮追问时，自动注入有界脱敏的当前骨架、子视图/覆盖层、选中项、生效筛选、`uiChoices` 偏好及最近最多 4 轮精简对话，覆盖全部 5 类 Provider，不污染 `semanticCache` 且零原始行/凭据泄露。
+- **活跃界面上下文注入**：在已有应用内多轮追问时，自动注入有界脱敏的当前骨架、子视图/覆盖层、选中项、生效筛选、`uiChoices` 偏好及最近最多 4 轮精简对话，覆盖所有支持的后端，不污染 `semanticCache` 且零原始行/凭据泄露。
 
 ### 4. 受控只读与两阶段写 MCP 连接器
 - **`local-files`**：默认指向内置 `bridge/sample-workspace`，也可通过 `UNAPP_LOCAL_FILES_ROOT` 或运行时设置指定白名单目录。强制 `realpath` 边界校验，拦截系统目录、符号链接逃逸与敏感文件（`.env*`、`*.key`、`*.pem`、`.ssh`、`.git`）；`append_note`（带 `mtimeMs` + `sha256` 冲突检测）与 `create_draft`（原子新建不覆盖）必须经宿主二次确认。
@@ -166,7 +143,7 @@ npm run preview
 ## 公开路线图（Roadmap）
 
 - [x] 四级界面生成阶梯（`L0 → L3`）、8 套经典 App 骨架与四层数据视图分离
-- [x] 多 ModelProvider 流式桥接（`demo-stream`、`codex`、双模式 `antigravity`、通用订阅通道 `acp`、`openai-compatible`）
+- [x] 统一后端目录与流式桥接（15 个本地订阅 Agent + OpenAI-Compatible、AG-UI、自定义 ACP 与离线演示）
 - [x] 受控 `local-files` 与 `github` MCP 连接器及两阶段写确认门禁
 - [x] AES-256-GCM 加密授权库、局域网/Tailscale 多端鉴权、Pinned 主动刷新与 macOS 常驻脚本
 - [x] 声明式 L1/L2 Harness 自演化与 Shadow Replay 账本

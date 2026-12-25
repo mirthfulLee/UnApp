@@ -840,4 +840,12 @@ export const english: Record<string, string> = {
   "、": ", ",
   "。": ".",
   反思中: "Reflecting",
+  "本机 Antigravity": "Local Antigravity",
+  "只读隔离": "read-only isolation",
+  "（只读流式）": " (read-only stream)",
+  "未配置 AG-UI 端点地址": "AG-UI endpoint URL not configured",
+  "未配置 OpenAI-compatible 端点": "OpenAI-compatible endpoint not configured",
+  "Codex 客户端检查失败。": "Codex client check failed.",
+  "本地离线流式演示（零外网、可控帧率与故障注入）":
+    "Offline progressive stream demo (zero network, configurable cadence & faults)",
 };
