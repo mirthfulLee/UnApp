@@ -3,6 +3,7 @@ import { local, tr } from "./i18n.ts";
 import { useEffect, useState } from "react";
 import { Check, Monitor, RefreshCw, Sparkles } from "lucide-react";
 import {
+  isTestDemoUiEnabled,
   messages,
   post,
   statuses,
@@ -16,6 +17,7 @@ import { IconButton, Modal } from "./ui";
 // A previous choice of subscription-only mode is not consent to the configured provider's rates.
 export const modeKey = scoped("personal-agent.model.2");
 export function savedMode(): Mode {
+  if (!isTestDemoUiEnabled()) return "codex";
   try {
     return localStorage.getItem(modeKey) === "codex" ? "codex" : "demo";
   } catch {
@@ -38,8 +40,10 @@ export function ModePicker({
   onOpenRuntimeSettings?: () => void;
   close: () => void;
 }) {
+  const testDemoUi = isTestDemoUiEnabled();
   const [status, setStatus] = useState<Access>();
   const [providerInfo, setProviderInfo] = useState<ProviderStatusInfo>();
+  const [activeAgentName, setActiveAgentName] = useState<string>("Codex");
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
@@ -55,6 +59,10 @@ export function ModePicker({
           const parsed = statuses.parse(data);
           setStatus(parsed.codex);
           setProviderInfo(parsed.provider);
+          const matched = parsed.agents?.find(
+            (a) => a.id === parsed.activeAgentId,
+          );
+          if (matched?.name) setActiveAgentName(matched.name);
         }
       })
       .catch((e) => {
@@ -91,19 +99,21 @@ export function ModePicker({
         >
           <Sparkles />
           <span>
-            <strong>Codex</strong>
+            <strong>{testDemoUi ? "Codex" : activeAgentName}</strong>
             <small>{status?.detail ?? tr("正在检查 WSL 客户端…")}</small>
           </span>
           {mode === "codex" && <Check />}
         </button>
-        <button aria-pressed={mode === "demo"} onClick={() => choose("demo")}>
-          <Monitor />
-          <span>
-            <strong>{tr("本地演示")}</strong>
-            <small>{tr("离线中文规则，不调用模型")}</small>
-          </span>
-          {mode === "demo" && <Check />}
-        </button>
+        {testDemoUi && (
+          <button aria-pressed={mode === "demo"} onClick={() => choose("demo")}>
+            <Monitor />
+            <span>
+              <strong>{tr("本地演示")}</strong>
+              <small>{tr("离线中文规则，不调用模型")}</small>
+            </span>
+            {mode === "demo" && <Check />}
+          </button>
+        )}
       </div>
       {chooseStream && (
         <div className="streamSettings" style={{ marginTop: 12 }}>
@@ -120,7 +130,7 @@ export function ModePicker({
             <select
               className="field"
               aria-label={local("Progressive streaming UI", "流式渐进渲染")}
-              value={streamMode}
+              value={streamMode === "demo-stream" && !testDemoUi ? "off" : streamMode}
               onChange={(e) => chooseStream(e.target.value as StreamMode)}
             >
               <option value="off">
@@ -135,12 +145,14 @@ export function ModePicker({
                   "流式 Op 通道（/api/intent/stream）",
                 )}
               </option>
-              <option value="demo-stream">
-                {local(
-                  "Stream Demo (offline progressive SSE)",
-                  "离线流式演示（零外网可控 SSE）",
-                )}
-              </option>
+              {testDemoUi && (
+                <option value="demo-stream">
+                  {local(
+                    "Stream Demo (offline progressive SSE)",
+                    "离线流式演示（零外网可控 SSE）",
+                  )}
+                </option>
+              )}
             </select>
           </label>
           {providerInfo && (

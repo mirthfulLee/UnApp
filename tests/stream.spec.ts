@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
+import { TEST_ORIGIN } from "./testOrigin.ts";
 
-const origin = "http://127.0.0.1:4217";
+const origin = TEST_ORIGIN;
 test.use({ baseURL: origin, viewport: { width: 1420, height: 960 } });
 test.describe.configure({ mode: "serial" });
 

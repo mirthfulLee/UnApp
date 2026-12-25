@@ -58,7 +58,7 @@ export function resolveAgyClient(
   const execPath = opts.execPath ?? process.execPath;
   const platform = opts.platform ?? process.platform;
   const env = opts.env ?? process.env;
-  const home = opts.home ?? homedir();
+  const home = opts.home ?? (env.HOME?.trim() || homedir());
   const exists = opts.exists ?? existsSync;
 
   const overrideBin = env.UNAPP_AGY_BIN?.trim();

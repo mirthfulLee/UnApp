@@ -71,10 +71,10 @@ npm run preview
 Open **[http://127.0.0.1:4217/](http://127.0.0.1:4217/)** in your browser.
 
 ### Zero-Config Out of the Box
-- **Instant Local Demo**: Launches in English (live switch to Simplified Chinese anytime without reloading or losing drafts) with zero API keys and zero external billing.
-- **1-Minute Guided Showcase**: Click **Showcase** in the top bar (or press `Cmd/Ctrl + K` → **1-min Showcase**) to walk through Classic Archetypes, offline Streaming Op Patch with dirty-state protection, Multi-View Compare overlays, controlled MCP connectors (`local-files` + `github`) with revoke-to-clear, and SQLite-backed Pinning.
+- **Instant Bilingual Switch**: Launches in English (live switch to Simplified Chinese anytime without reloading or losing drafts) and automatically detects installed local subscription agents with zero API keys.
+- **1-Minute Guided Showcase**: Click **Showcase** in the top bar (or press `Cmd/Ctrl + K` → **1-min Showcase**) to walk through Classic Archetypes, Streaming Op Patch with dirty-state protection, Multi-View Compare overlays, controlled MCP connectors (`local-files` + `github`) with revoke-to-clear, and SQLite-backed Pinning.
 - **Drop Files to Build Micro-Apps**: Drag any `.md`/`.txt` file into the composer to launch an interactive `doc` reader with outline TOC and local annotations, or drop a `.csv`/`.tsv`/metrics `.json` file to render a pure-SVG `chart` dashboard — all in ephemeral memory with zero storage pollution.
-- **One-Click Backend Switch**: Open **Settings → Runtime & connectors** to choose from locally detected subscription agents, standard protocol endpoints (OpenAI-Compatible, AG-UI, or custom local ACP commands), or the zero-config offline demo stream — all persisted privately in `~/.config/unapp/runtime.json` (`0600`). See [Streaming & Providers](docs/STREAMING.md) for environment variables and transport details.
+- **One-Click Backend Switch**: Open **Settings → Runtime & connectors** (or click the backend selector in the top bar) to choose from locally detected subscription agents or standard protocol endpoints (OpenAI-Compatible, AG-UI, or custom local ACP commands) — all persisted privately in `~/.config/unapp/runtime.json` (`0600`). See [Streaming & Providers](docs/STREAMING.md) for environment variables and transport details.
 
 ---
 
@@ -121,7 +121,7 @@ Instead of emitting monolithic page trees, UnApp compiles versioned deltas (`-81
 | Production Bundle (`dist/`) | **~1.3 MB total** | **0 TS errors**, **0 circular chunks**, **0 `>500 kB` chunk warnings** |
 | Archetype + Delta Savings | **-81.5% payload** | Compact `Archetype + Delta` vs. equivalent full `design` JSON |
 | L0 Zero-Inference Fast Path | **~20 ms** | Local semantic cache, templates, and deterministic patches |
-| Offline Streaming `firstOpMs` | **~61 ms** | Controllable `demo-stream` SSE Op Patch runtime |
+| Streaming Benchmark `firstOpMs` | **~61 ms** | Automated SSE Op Patch test stub (`UNAPP_ENABLE_TEST_DEMO=1`) |
 | Standalone Pure Core Gate | **`?extensions=none`** | Full archetypes, streaming, navigation, MCP, Pin, and SQLite with `[]` extensions |
 
 ---
@@ -143,7 +143,7 @@ Browse the full **[Documentation Index](docs/README.md)** ([中文文档索引](
 ## Roadmap
 
 - [x] Four-level UI resolution ladder (`L0 → L3`), 8 classic archetypes, and Data-View separation
-- [x] Unified agent catalog & streaming bridge (15 local subscription agents + OpenAI-Compatible, AG-UI, Custom ACP, and offline demo)
+- [x] Unified agent catalog & streaming bridge (15 local subscription agents + OpenAI-Compatible, AG-UI, and Custom ACP)
 - [x] Managed `local-files` and `github` MCP connectors with two-phase write confirmation
 - [x] Encrypted session vault, optional LAN/Tailscale auth, live pinned refresh, and macOS LaunchAgent CLI
 - [x] Declarative L1/L2 Harness Self-Evolution with Shadow Replay ledger

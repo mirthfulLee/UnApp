@@ -1,15 +1,16 @@
 import "./zh.ts";
 import { seed } from "../src/model.ts";
 import { test, expect, type Page } from "@playwright/test";
+import { TEST_ORIGIN } from "./testOrigin.ts";
 
 test.use({
-  baseURL: "http://127.0.0.1:4217",
+  baseURL: TEST_ORIGIN,
   locale: "zh-CN",
   storageState: {
     cookies: [],
     origins: [
       {
-        origin: "http://127.0.0.1:4217",
+        origin: TEST_ORIGIN,
         localStorage: [
           { name: "personal-agent.workspace.1", value: JSON.stringify(seed()) },
           { name: "personal-agent.language.1", value: "zh" },
@@ -52,7 +53,7 @@ test.beforeEach(async ({ page }) => {
   });
   page.on("request", (req) => {
     if (
-      !req.url().startsWith("http://127.0.0.1:4217/") &&
+      !req.url().startsWith(TEST_ORIGIN + "/") &&
       !req.url().startsWith("data:")
     )
       errors.push(req.url());
@@ -68,12 +69,12 @@ test("Google Mock: offline queries, conflict, filtering, scenarios and clean res
   const external: string[] = [];
   const requests: string[] = [];
   await context.addCookies([
-    { name: "unapp_google", value: "sentinel", url: "http://127.0.0.1:4217/" },
+    { name: "unapp_google", value: "sentinel", url: TEST_ORIGIN + "/" },
   ]);
   await page.route("**/*", async (route) => {
     const req = route.request();
     const url = new URL(req.url());
-    const local = url.origin === "http://127.0.0.1:4217";
+    const local = url.origin === TEST_ORIGIN;
     if (local && url.pathname === "/api/mock-google") {
       expect(await req.headerValue("cookie")).toBeNull();
       expect(await req.headerValue("authorization")).toBeNull();

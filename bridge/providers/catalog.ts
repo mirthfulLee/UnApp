@@ -11,6 +11,7 @@ import { readAgUiConfig } from "./agUi.ts";
 import { readOpenAIConfig } from "./openaiCompatible.ts";
 import {
   UNIFIED_AGENT_IDS,
+  isTestDemoEnabled,
   isUnifiedAgentId,
   normalizeAgentId,
   unifiedAgentToAcpAgentId,
@@ -20,6 +21,7 @@ import {
 
 export {
   UNIFIED_AGENT_IDS,
+  isTestDemoEnabled,
   isUnifiedAgentId,
   normalizeAgentId,
   unifiedAgentToAcpAgentId,
@@ -446,7 +448,12 @@ export async function probeUnifiedAgentCatalog(
     { env },
   );
 
-  return AGENT_CATALOG.map((entry): UnifiedAgentStatus => {
+  const demoEnabled = isTestDemoEnabled(env);
+  const catalogEntries = demoEnabled
+    ? AGENT_CATALOG
+    : AGENT_CATALOG.filter((entry) => entry.category !== "demo");
+
+  return catalogEntries.map((entry): UnifiedAgentStatus => {
     if (entry.id === "antigravity") {
       const detectedTransport: AgentTransportKind | null = !agyCheck.available
         ? null

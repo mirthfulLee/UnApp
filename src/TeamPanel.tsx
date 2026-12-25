@@ -270,8 +270,8 @@ export function TeamPanel({
                     </legend>
                     <small>
                       {l(
-                        "Allow any local lead to send read-only briefs for these skills and receive results automatically, even in Local demo. No private memory or tools. Clear to revoke.",
-                        "允许本机其他主 PA 就勾选的能力发送只读简报，用 Codex 执行并自动回传，即使本 PA 处于本地演示模式。不含私有记忆或工具。取消勾选可撤销。",
+                        "Allow any local lead to send read-only briefs for these skills and receive results automatically. No private memory or tools. Clear to revoke.",
+                        "允许本机其他主 PA 就勾选的能力发送只读简报，用已配置模型自动执行并回传。不含私有记忆或工具。取消勾选可撤销。",
                       )}
                     </small>
                     {Object.entries(skills).map(([key, title]) => (

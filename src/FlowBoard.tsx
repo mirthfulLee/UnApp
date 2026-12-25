@@ -93,7 +93,7 @@ const hosts: Record<Service, string> = {
   get github() {
     return local(
       "Controlled · Offline Mock / REST + two-phase comment confirm",
-      "受控连接器 · 离线演示或 REST + 两阶段评论确认",
+      "受控连接器 · 离线模拟或 REST + 两阶段评论确认",
     );
   },
 };
@@ -252,7 +252,7 @@ function Manager({
               <p>
                 {local(
                   "local-files uses UNAPP_LOCAL_FILES_ROOT (falls back to built-in sample-workspace) with symlink & secret guards. github runs zero-config Offline Mock or live REST with optional env GITHUB_TOKEN (never stored in browser/SQLite). External HTTPS MCP overrides still live in ~/.config/unapp/services.json.",
-                  "local-files 默认指向内置样例目录（可用 UNAPP_LOCAL_FILES_ROOT 指定本地白名单目录，内置符号链接与敏感文件拦截）；github 支持零配置离线演示与环境变量 GITHUB_TOKEN 实连（绝不写入浏览器或 SQLite）；外部 HTTPS MCP 仍可通过 ~/.config/unapp/services.json 替换。",
+                  "local-files 默认指向内置样例目录（可用 UNAPP_LOCAL_FILES_ROOT 指定本地白名单目录，内置符号链接与敏感文件拦截）；github 支持零配置离线模拟与环境变量 GITHUB_TOKEN 实连（绝不写入浏览器或 SQLite）；外部 HTTPS MCP 仍可通过 ~/.config/unapp/services.json 替换。",
                 )}
               </p>
               <div className="flowActions">

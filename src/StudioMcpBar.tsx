@@ -295,7 +295,7 @@ export function StudioMcpBar({
             setReceipt(
               local(
                 `Comment #${res.commentId} posted to ${res.repo}#${res.issueNumber} (${res.mode}).`,
-                `已提交评论 #${res.commentId} 到 ${res.repo}#${res.issueNumber}（${res.mode === "mock" ? "离线演示" : "真实接口"}）。`,
+                `已提交评论 #${res.commentId} 到 ${res.repo}#${res.issueNumber}（${res.mode === "mock" ? "离线模拟" : "真实接口"}）。`,
               ),
             );
             const launch =
@@ -325,7 +325,7 @@ export function StudioMcpBar({
           ? connector.authenticated
             ? local("Live · Authenticated", "实连 · 已鉴权")
             : local("Live · Public", "实连 · 公开")
-          : local("Offline Mock", "离线演示")
+          : local("Offline Mock", "离线模拟")
       }`;
 
   return (
@@ -352,7 +352,7 @@ export function StudioMcpBar({
               >
                 {(
                   [
-                    ["mock", local("Offline Mock", "离线演示")],
+                    ["mock", local("Offline Mock", "离线模拟")],
                     ["live", local("Live REST", "真实接口")],
                   ] as const
                 ).map(([m, label]) => (
@@ -535,7 +535,7 @@ export function StudioMcpBar({
                 {repoInput} ·{" "}
                 {ghMode === "live"
                   ? local("Live REST (requires GITHUB_TOKEN)", "真实接口（需配置 GITHUB_TOKEN）")
-                  : local("Offline Mock (isolated memory)", "离线演示（内存隔离态）")}
+                  : local("Offline Mock (isolated memory)", "离线模拟（内存隔离态）")}
               </small>
             </div>
           ) : (
@@ -773,7 +773,7 @@ export function StudioMcpBar({
                   ·{" "}
                   {pendingWrite.preview.mode === "live"
                     ? local("Live REST", "真实接口")
-                    : local("Offline Mock", "离线演示")}{" "}
+                    : local("Offline Mock", "离线模拟")}{" "}
                   · {pendingWrite.preview.bytes} B
                 </p>
                 <pre>{pendingWrite.preview.bodyPreview}</pre>

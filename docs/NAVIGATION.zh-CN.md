@@ -31,7 +31,7 @@ UnApp 生成的微应用不再局限于单页静态画布。声明式导航与�
 ## 3. 按需局部动态子内容加载（`src/SubSurfaceStream.tsx`）
 
 - 打开详情/对比子视图或弹窗时，优先由本地骨架子视图 + `Dataset` 通道即时注水（零延迟）。
-- 当视图或弹窗带有 `dynamicPrompt`（例如在 `explore` 对比弹窗或对比子页点击「展开动态对比分析」），仅在目标子槽位内局部调用 `/api/intent/stream`（离线零配置走 `demo-stream`）逐帧长出动态分析区块。
+- 当视图或弹窗带有 `dynamicPrompt`（例如在 `explore` 对比弹窗或对比子页点击「展开动态对比分析」），仅在目标子槽位内局部调用 `/api/intent/stream`（使用当前已配置后端；自动化测试环境下可通过 `UNAPP_ENABLE_TEST_DEMO=1` 走内部测试桩）逐帧长出动态分析区块。
 - **零重挂载与中止不污染缓存**：外层主视图绝不重挂载；加载中途关闭弹窗或点返回时立即触发 `AbortController.abort()` 取消请求、丢弃后续帧，且**绝不写入** `personal-agent.templates.2` 或 `personal-agent.semantic.1`。
 
 ## 4. 经典骨架流转升级（`inbox` / `board` / `explore`）

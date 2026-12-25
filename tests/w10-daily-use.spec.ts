@@ -2,8 +2,9 @@ import { test, expect, type Page } from "@playwright/test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { TEST_ORIGIN } from "./testOrigin.ts";
 
-const origin = "http://127.0.0.1:4217";
+const origin = TEST_ORIGIN;
 test.use({
   baseURL: origin,
   viewport: { width: 1440, height: 920 },

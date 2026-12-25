@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { lang, local } from "./i18n.ts";
 import { iso, openTask, uid, type Task, type Workspace } from "./model.ts";
+import { isTestDemoUiEnabled } from "./protocol.ts";
 import { openHome } from "./workspace.ts";
 import { compile, install, saveRow, type Mini } from "./studio.ts";
 import { compileArchetype, makeArchetypeSelection } from "./ui/archetypes.ts";
@@ -450,11 +451,18 @@ export function ShowcasePanel({
             step="streaming"
             icon={<Zap size={16} />}
             title={local("2. Streaming Op Patch Growth", "2. W3 流式 Op Patch 渐进生长")}
-            tag="demo-stream"
-            desc={local(
-              "Watch sections stream in op-by-op via offline demo-stream. Edit filters or open a draft mid-stream to verify dirty-state protection.",
-              "使用离线 demo-stream 观察界面按 Op 渐进长出，边长边改筛选/草稿可验证 dirty 保护不被回滚。",
-            )}
+            tag={isTestDemoUiEnabled() ? "demo-stream" : "Op Stream"}
+            desc={
+              isTestDemoUiEnabled()
+                ? local(
+                    "Watch sections stream in op-by-op via offline demo-stream. Edit filters or open a draft mid-stream to verify dirty-state protection.",
+                    "使用离线 demo-stream 观察界面按 Op 渐进长出，边长边改筛选/草稿可验证 dirty 保护不被回滚。",
+                  )
+                : local(
+                    "Watch sections stream in op-by-op via /api/intent/stream using your active backend. Edit filters or open a draft mid-stream to verify dirty-state protection.",
+                    "通过当前后端的 /api/intent/stream 观察界面按 Op 渐进长出，边长边改筛选/草稿可验证 dirty 保护不被回滚。",
+                  )
+            }
           >
             <button
               type="button"

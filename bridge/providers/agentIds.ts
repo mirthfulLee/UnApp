@@ -28,6 +28,12 @@ export const UNIFIED_AGENT_IDS = [
 
 export type UnifiedAgentId = (typeof UNIFIED_AGENT_IDS)[number];
 
+export function isTestDemoEnabled(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return env.UNAPP_ENABLE_TEST_DEMO?.trim() === "1";
+}
+
 const UNIFIED_AGENT_SET = new Set<string>(UNIFIED_AGENT_IDS);
 
 const LEGACY_AGENT_ALIASES: Record<string, UnifiedAgentId> = {

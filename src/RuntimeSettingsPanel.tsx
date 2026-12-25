@@ -113,7 +113,7 @@ export type RuntimeSettingsSnapshot = {
     corrupted: boolean;
   };
   agents: UnifiedAgentStatusInfo[];
-  providers: Record<StreamProviderId, ProviderStatusInfo>;
+  providers: Partial<Record<StreamProviderId, ProviderStatusInfo>>;
   mcpConnectors: McpConnectorOverview[];
 };
 
@@ -1071,17 +1071,29 @@ export function RuntimeSettingsPanel({
                 </p>
               </div>
 
-              {/* Group 3: Offline Demo */}
-              <div className="rtGroup" data-runtime-group="demo">
-                <div className="rtSectionHead">
-                  <span className="rtAcpGroupLabel">
-                    {local("Offline Demo", "离线演示")}
-                  </span>
+              {/* Group 3: Offline Demo (automated test mode only) */}
+              {demoAgents.length > 0 && (
+                <div className="rtGroup" data-runtime-group="demo">
+                  <div className="rtSectionHead">
+                    <span className="rtAcpGroupLabel">
+                      {local("Offline Demo", "离线演示")}
+                    </span>
+                  </div>
+                  <div className="rtProviders">
+                    {demoAgents.map(renderAgentRow)}
+                  </div>
                 </div>
-                <div className="rtProviders">
-                  {demoAgents.map(renderAgentRow)}
-                </div>
-              </div>
+              )}
+              {demoAgents.length === 0 &&
+                installedSubs.length === 0 &&
+                protocolEndpoints.every((a) => !a.available) && (
+                  <p className="rtHint" data-runtime-no-ready-agent="">
+                    {local(
+                      "No ready backend agent detected. Sign in to a local CLI or configure a protocol endpoint above.",
+                      "未检测到已就绪的后端 Agent，请在上方登录本地 CLI 或配置协议端点。",
+                    )}
+                  </p>
+                )}
             </>
           ) : (
             <p className="rtHint">

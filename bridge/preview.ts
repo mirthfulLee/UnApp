@@ -8,14 +8,14 @@ import { command, assignment, maxBytes, streamCommand, type Command } from "../s
 import { reflectionInput } from "../src/reflection.ts";
 import { BridgeError } from "./codex.ts";
 import {
-  activeAgentId,
-  activeProviderId,
   allProviderStatuses,
+  isTestDemoEnabled,
   listPublicAcpPresets,
   normalizeAgentId,
   readAcpConfig,
   readAgUiConfig,
   readAntigravityConfig,
+  resolveFallbackRealProvider,
   resolveProvider,
   type ModelProviderId,
   type StreamFaultMode,
@@ -332,11 +332,20 @@ async function buildRuntimeSettingsResponse(signal: AbortSignal) {
     cfg.agUi?.authToken?.trim() || cfg.antigravity?.authToken?.trim(),
   );
   const effectiveScope = resolveEffectiveWorkspaceScope(process.env, true);
+  const demoEnabled = isTestDemoEnabled(env);
+  const visibleActiveAgentId =
+    !demoEnabled && cfg.activeAgentId === "demo-stream"
+      ? statusInfo.activeAgentId
+      : (cfg.activeAgentId ?? statusInfo.activeAgentId);
+  const visibleActiveProvider =
+    !demoEnabled && cfg.activeProvider === "demo-stream"
+      ? statusInfo.provider.id
+      : (cfg.activeProvider ?? statusInfo.provider.id);
   return {
-    activeAgentId: cfg.activeAgentId ?? activeAgentId(env),
-    effectiveAgentId: activeAgentId(env),
-    activeProvider: cfg.activeProvider ?? activeProviderId(env),
-    effectiveProvider: activeProviderId(env),
+    activeAgentId: visibleActiveAgentId,
+    effectiveAgentId: statusInfo.activeAgentId,
+    activeProvider: visibleActiveProvider,
+    effectiveProvider: statusInfo.provider.id,
     envOverrides: {
       agent: Boolean(env.UNAPP_AGENT?.trim()),
       provider: Boolean(env.UNAPP_PROVIDER?.trim()),
@@ -473,17 +482,27 @@ export const privateBridge: Plugin = {
         if (!req.url?.startsWith("/api/")) {
           const authRequired = isAccessAuthRequired();
           const hasConfiguredScope = Boolean(configuredWorkspaceScope());
+          const testDemoEnabled = isTestDemoEnabled();
           const pathname = (req.url || "/").split("?")[0];
           if (
-            (authRequired || hasConfiguredScope) &&
+            (authRequired || hasConfiguredScope || testDemoEnabled) &&
             req.method === "GET" &&
             (pathname === "/" || pathname === "/index.html") &&
             existsSync(distIndexPath)
           ) {
             const rawHtml = readFileSync(distIndexPath, "utf8");
-            const metaTag = `<meta name="unapp-auth" content="${authRequired ? "required" : "scope"}" />`;
+            const metaTags: string[] = [];
+            if (authRequired || hasConfiguredScope) {
+              metaTags.push(
+                `<meta name="unapp-auth" content="${authRequired ? "required" : "scope"}" />`,
+              );
+            }
+            if (testDemoEnabled) {
+              metaTags.push(`<meta name="unapp-test-demo" content="1" />`);
+            }
+            const injection = metaTags.map((tag) => `  ${tag}`).join("\n");
             const html = rawHtml.includes("</head>")
-              ? rawHtml.replace("</head>", `  ${metaTag}\n  </head>`)
+              ? rawHtml.replace("</head>", `${injection}\n  </head>`)
               : rawHtml;
             const previewHeaders = server.config.preview.headers ?? {};
             for (const [hk, hv] of Object.entries(previewHeaders)) {
@@ -592,7 +611,11 @@ export const privateBridge: Plugin = {
             if (!parsed.success || !validateIntentPayloadGuards(parsed.data))
               return send(res, { error: "input" });
             const query = parseStreamQuery(req.url);
-            const provider = resolveProvider(query.provider ?? parsed.data.provider);
+            const requestedProvider = query.provider ?? parsed.data.provider;
+            const provider =
+              requestedProvider === "demo-stream" && !isTestDemoEnabled()
+                ? await resolveFallbackRealProvider(controller.signal)
+                : resolveProvider(requestedProvider);
             const streamMeta = parsed.data.stream;
             const runId = streamMeta?.runId ?? randomUUID();
             const surfaceId = streamMeta?.surfaceId ?? randomUUID();

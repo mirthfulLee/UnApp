@@ -53,7 +53,7 @@ UNAPP_LOCAL_FILES_ROOT=~/notes npm run preview
 | `comment_issue` | 仅两阶段写确认 | 经预览与二次确认后向 `owner/repo` 指定 Issue/PR 提交评论 |
 
 ### 两种运行模式
-1. **离线演示模式（`mode: "mock"`）**：零配置、零外网返回结构化 GitHub Issue / PR 样例，直接注水到 **`inbox`（GitHub Issue 分诊）** 与 **`board`（GitHub PR 看板）** 经典骨架；确认后的 `comment_issue` 写入进程内内存隔离态，可立即经 `list_issue_comments` / `list_issues` 回读验证。
+1. **离线模拟模式（`mode: "mock"`）**：零配置、零外网返回结构化 GitHub Issue / PR 样例，直接注水到 **`inbox`（GitHub Issue 分诊）** 与 **`board`（GitHub PR 看板）** 经典骨架；确认后的 `comment_issue` 写入进程内内存隔离态，可立即经 `list_issue_comments` / `list_issues` 回读验证。
 2. **真实接口模式（`mode: "live"`）**：
    - 未设置 Token：支持公开只读查询 `https://api.github.com`（未配置 `GITHUB_TOKEN` 时禁止实连提交评论）。
    - 设置进程环境变量 `GITHUB_TOKEN`：仅在服务端附带 `Authorization: Bearer <token>`；**Token 绝不返回浏览器、绝不落盘到 `localStorage` 或 SQLite。**

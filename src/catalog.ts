@@ -682,6 +682,8 @@ export const english: Record<string, string> = {
   改成表格: "Switch to table",
   "本地演示支持“添加字段：成员”、“改成卡片”或“改成表格”。开放式调整请选择 Codex。":
     "Local demo supports Add field: Member, Switch to cards and Switch to table. Choose Codex for other changes.",
+  "未检测到已就绪的后端 Agent，请在 Runtime Settings 中登录本地 CLI 或配置协议端点":
+    "No ready backend agent detected. Sign in to a local CLI or configure a protocol endpoint in Runtime Settings.",
   网页搜索: "Web search",
   地点导航: "Directions",
   商品购物: "Shopping",

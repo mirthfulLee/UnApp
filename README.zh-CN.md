@@ -71,10 +71,10 @@ npm run preview
 打开浏览器访问 **[http://127.0.0.1:4217/](http://127.0.0.1:4217/)** 即可体验。
 
 ### 开箱即用亮点
-- **零配置本地演示**：默认英文启动，顶栏或设置面板支持**一键热切换简体中文（不刷新页面、不丢未提交草稿）**，全程零 API Key、零外网计费。
-- **1 分钟范式演示（Showcase）**：点击顶栏 **Showcase / 范式演示**（或按 `Cmd/Ctrl + K` → **1 分钟范式演示**），一站体验经典骨架、离线流式 Op Patch 与 `dirty` 状态保护、多视图对比覆盖层、受控 MCP 连接器（`local-files` + `github`）撤销即清，以及 SQLite 固定微应用。
+- **零刷新中英文切换**：默认英文启动，顶栏或设置面板支持**一键热切换简体中文（不刷新页面、不丢未提交草稿）**，自动探测本机已登录订阅 Agent，无需额外 API Key。
+- **1 分钟范式演示（Showcase）**：点击顶栏 **Showcase / 范式演示**（或按 `Cmd/Ctrl + K` → **1 分钟范式演示**），一站体验经典骨架、流式 Op Patch 与 `dirty` 状态保护、多视图对比覆盖层、受控 MCP 连接器（`local-files` + `github`）撤销即清，以及 SQLite 固定微应用。
 - **拖入文件即生微应用**：直接拖入 `.md`/`.txt` 即刻生成带大纲目录与受保护批注的 `doc` 阅读视图；拖入 `.csv`/`.tsv`/指标 `.json` 即刻渲染零依赖纯 SVG `chart` 看板——附件全程仅驻留内存，零持久化污染。
-- **运行时设置一键切后端**：打开 **设置 → 运行时与连接器设置**，即可在本地已检测到的订阅 Agent、标准协议端点（OpenAI-Compatible、AG-UI 或自定义本地 ACP 命令）与零配置离线演示之间一键切换，配置私有落盘于 `~/.config/unapp/runtime.json`（权限 `0600`）。环境变量与传输细节详见 [流式协议与模型提供方](docs/STREAMING.zh-CN.md)。
+- **运行时设置一键切后端**：点击顶栏后端按钮或打开 **设置 → 运行时与连接器设置**，即可在本地已检测到的订阅 Agent 与标准协议端点（OpenAI-Compatible、AG-UI 或自定义本地 ACP 命令）之间一键切换，配置私有落盘于 `~/.config/unapp/runtime.json`（权限 `0600`）。环境变量与传输细节详见 [流式协议与模型提供方](docs/STREAMING.zh-CN.md)。
 
 ---
 
@@ -121,7 +121,7 @@ npm run preview
 | 生产产物总大小（`dist/`） | **约 1.3 MB** | **0 TS 错误**、**0 循环 chunk 告警**、**0 个 `>500 kB` chunk 告警** |
 | Archetype + Delta 载荷缩减 | **-81.5%** | 对比等价完整开放式 `design` JSON 体积 |
 | L0 零推理快路延迟 | **~20 ms** | 本地语义缓存、模板复用与确定性局部 Patch |
-| 离线流式首包延迟（`firstOpMs`） | **~61 ms** | 可控离线 `demo-stream` SSE Op Patch 运行时 |
+| 流式基准首包延迟（`firstOpMs`） | **~61 ms** | 自动化测试内部 SSE Op Patch 测试桩（`UNAPP_ENABLE_TEST_DEMO=1`） |
 | 纯净 Core 独立启动门禁 | **`?extensions=none`** | 零扩展加载下完整支持骨架、流式、多视图、MCP、Pin 与 SQLite |
 
 ---
@@ -143,7 +143,7 @@ npm run preview
 ## 公开路线图（Roadmap）
 
 - [x] 四级界面生成阶梯（`L0 → L3`）、8 套经典 App 骨架与四层数据视图分离
-- [x] 统一后端目录与流式桥接（15 个本地订阅 Agent + OpenAI-Compatible、AG-UI、自定义 ACP 与离线演示）
+- [x] 统一后端目录与流式桥接（15 个本地订阅 Agent + OpenAI-Compatible、AG-UI 与自定义 ACP）
 - [x] 受控 `local-files` 与 `github` MCP 连接器及两阶段写确认门禁
 - [x] AES-256-GCM 加密授权库、局域网/Tailscale 多端鉴权、Pinned 主动刷新与 macOS 常驻脚本
 - [x] 声明式 L1/L2 Harness 自演化与 Shadow Replay 账本

@@ -22,7 +22,7 @@
 | [核心架构总览](ARCHITECTURE.zh-CN.md) | Core 与 Extensions 解耦边界、四级界面生成阶梯、轻量 AG-UI 运行时、SQLite 持久化与 5 分钟代码库地图。 | [Architecture Overview](ARCHITECTURE.md) |
 | [经典 App 骨架](ARCHETYPES.zh-CN.md) | 纯 UI 协议、8 套带版本 v1 骨架（`progress`、`budget`、`inbox`、`board`、`explore`、`schedule`、`doc`、`chart`）、`Archetype + Delta` 与拖拽路由。 | [Classic Archetypes](ARCHETYPES.md) |
 | [数据与视图分离](DATASETS.zh-CN.md) | 四层分离（`ViewSpec`、`Dataset`、`DataBinding`、`ViewState`）、独立注水、局部容错与撤销即清。 | [Data-View Separation](DATASETS.md) |
-| [流式协议与统一后端架构](STREAMING.zh-CN.md) | SSE Op Patch 信封、`DirtyStateTracker`、统一后端注册表（`ACP`、`codex app-server`、`claude`、`ag-ui`、`openai-compatible`、`demo-stream`）、共享只读沙箱与配置向后迁移。 | [Streaming & Unified Backends](STREAMING.md) |
+| [流式协议与统一后端架构](STREAMING.zh-CN.md) | SSE Op Patch 信封、`DirtyStateTracker`、统一后端注册表（`ACP`、`codex app-server`、`claude`、`ag-ui`、`openai-compatible`）、共享只读沙箱与配置向后迁移。 | [Streaming & Unified Backends](STREAMING.md) |
 | [多视图导航与受控覆盖层](NAVIGATION.zh-CN.md) | 声明式 `views`、`navStack` 返回栈、Radix 受控覆盖层（`modal`/`drawer`/`confirm`）、跨应用跳转与关闭即中止动态槽位。 | [Multi-View Navigation](NAVIGATION.md) |
 | [多端自适应渲染](RESPONSIVE.zh-CN.md) | 桌面/平板/手机三档断点、组件形态适配矩阵、动态缩放零重挂载、按端 `uiChoices` 分档与 `viewport` 提示。 | [Responsive Rendering](RESPONSIVE.md) |
 

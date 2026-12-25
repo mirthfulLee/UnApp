@@ -257,10 +257,11 @@ test("W10 Runtime settings: loopback HTTP guard, 0600 credential isolation, API 
   updateRuntimeSettings({ openaiCompatible: { clearApiKey: true } }, env);
   assert.equal(readRuntimeConfig(env).openaiCompatible?.apiKey, undefined);
 
-  // Env vars override runtime.json
+  // Env vars override runtime.json (demo-stream requires UNAPP_ENABLE_TEST_DEMO=1)
   const envOverride: NodeJS.ProcessEnv = {
     UNAPP_RUNTIME_CONFIG: cfgPath,
     UNAPP_PROVIDER: "demo-stream",
+    UNAPP_ENABLE_TEST_DEMO: "1",
     UNAPP_LOCAL_FILES_ROOT: allowedRoot,
   };
   assert.equal(activeProviderId(envOverride), "demo-stream");

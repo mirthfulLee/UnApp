@@ -52,7 +52,7 @@ Subsequent `op` frames and the final `commit` merge in place onto the same React
 
 ## 3. Unified Agent Catalog & Layered Transports (`bridge/providers/catalog.ts`)
 
-Instead of scattering duplicate entries across overlapping providers, UnApp maintains a **single authoritative catalog** (`bridge/providers/catalog.ts`) where every subscription agent, protocol endpoint, and demo backend appears **exactly once**, each declaring explicit `capabilities`:
+Instead of scattering duplicate entries across overlapping providers, UnApp maintains a **single authoritative catalog** (`bridge/providers/catalog.ts`) where every local subscription agent and protocol endpoint appears **exactly once**, each declaring explicit `capabilities`:
 
 ```ts
 type AgentCapabilities = {
@@ -93,11 +93,9 @@ type AgentCapabilities = {
 | `ag-ui` | AG-UI Endpoint | `ag-ui` | Standalone MIT `@ag-ui/antigravity` (`AntigravityAgent`) HTTP SSE client (`RUN_STARTED`, `TEXT_MESSAGE_CONTENT`, `STATE_DELTA`, `STATE_SNAPSHOT`, `RUN_FINISHED`, `RUN_ERROR`) with `http(s)` validation and write-only Bearer auth |
 | `acp-custom` | Custom ACP Command | `acp-custom` | User-specified local ACP binary + safe args array (shell-free `spawn`, strictly rejects shell metacharacters, `..`, and `npx`/`uvx`) |
 
-### Group C — Offline Demo (`category: "demo"`)
+### Automated Testing Stub (Internal Only)
 
-| Agent ID | Name | Driver `kind` | Behavior |
-| --- | --- | --- | --- |
-| `demo-stream` | Offline Stream Demo | `demo` | Built-in zero-config offline progressive SSE stream with controllable `delayMs` and deterministic fault injection (`out_of_order`, `malicious`, `abort`, `error`) |
+The product UI and `/api/status` expose only the 18 real backends above (Groups A & B). For deterministic offline unit tests and Playwright E2E suites (including `delayMs` and fault injection such as `out_of_order`, `malicious`, `abort`, and `error`), set `UNAPP_ENABLE_TEST_DEMO=1` in the isolated test server environment to enable the internal `demo-stream` test stub. Production runs and LaunchAgent deployments never enable this flag; any legacy config referencing `demo-stream` automatically falls back to the first available real backend.
 
 ## 4. Shared Read-Only Sandbox, ACP Dialects & Codex `app-server`
 
@@ -129,7 +127,7 @@ Runtime settings can be edited live in **Settings → Runtime & connectors** (pe
 
 ```bash
 # Select any unified catalog agent ID directly:
-export UNAPP_AGENT=antigravity   # or codex, claude, opencode, ag-ui, openai-compatible, demo-stream, ...
+export UNAPP_AGENT=antigravity   # or codex, claude, opencode, ag-ui, openai-compatible, ...
 
 # OpenAI-Compatible endpoint:
 export UNAPP_API_BASE=http://127.0.0.1:11434/v1

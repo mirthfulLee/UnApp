@@ -416,7 +416,15 @@ test("ModelProvider routing, capabilities, and Codex app-server / single-shot wr
   assert.equal(codexProvider.capabilities.streamingOps, true);
   assert.equal(demoStreamProvider.capabilities.streamingOps, true);
   assert.equal(activeProviderId({}), "codex");
-  assert.equal(activeProviderId({ UNAPP_PROVIDER: "demo-stream" }), "demo-stream");
+  // demo-stream requires explicit UNAPP_ENABLE_TEST_DEMO=1; product mode falls back to codex
+  assert.equal(activeProviderId({ UNAPP_PROVIDER: "demo-stream" }), "codex");
+  assert.equal(
+    activeProviderId({
+      UNAPP_PROVIDER: "demo-stream",
+      UNAPP_ENABLE_TEST_DEMO: "1",
+    }),
+    "demo-stream",
+  );
   // openai-compatible does NOT activate unless apiBase and model are explicitly configured
   assert.equal(activeProviderId({ UNAPP_PROVIDER: "openai-compatible" }), "codex");
   assert.equal(
@@ -427,7 +435,10 @@ test("ModelProvider routing, capabilities, and Codex app-server / single-shot wr
     }),
     "openai-compatible",
   );
-  assert.equal(resolveProvider("demo-stream").id, "demo-stream");
+  assert.equal(
+    resolveProvider("demo-stream", { UNAPP_ENABLE_TEST_DEMO: "1" }).id,
+    "demo-stream",
+  );
 
   // intentToStreamEvents wraps a validated design intent into monotonic start -> op... -> commit
   const events = intentToStreamEvents(

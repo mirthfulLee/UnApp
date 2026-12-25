@@ -96,9 +96,12 @@ import type {
 } from "./pinnedRefresh";
 import { views, startDiscovery, type View } from "./discover";
 import {
+  isTestDemoUiEnabled,
   labels,
+  post,
   savedStreamMode,
   saveStreamMode,
+  statuses,
   type Mode,
   type StreamMode,
 } from "./protocol";
@@ -266,8 +269,14 @@ export function App() {
   const [refreshingPins, setRefreshingPins] = useState(false);
   const [pinIntervalDraft, setPinIntervalDraft] = useState<PinRefreshInterval>("off");
   const pinCoordinatorRef = useRef<PinnedRefreshCoordinator | null>(null);
+  const testDemoUi = isTestDemoUiEnabled();
   const [mode, setMode] = useState<Mode>(savedMode);
   const [streamMode, setStreamMode] = useState<StreamMode>(savedStreamMode);
+  const [activeBackend, setActiveBackend] = useState<{
+    id: string;
+    name: string;
+    available: boolean;
+  } | null>(null);
   const [epoch, reopen] = useState(0);
   const [cleared, reportClear] = useState("");
   const [rename, setRename] = useState("");
@@ -516,6 +525,38 @@ export function App() {
     if (overlay === "settings" || overlay === "showcase")
       void storageController.probeServer();
   }, [overlay]);
+  const prevOverlayRef = useRef<Overlay>(overlay);
+  const [statusTick, setStatusTick] = useState(0);
+  useEffect(() => {
+    if (prevOverlayRef.current === "runtime" && overlay !== "runtime") {
+      setStatusTick((n) => n + 1);
+    }
+    prevOverlayRef.current = overlay;
+  }, [overlay]);
+  useEffect(() => {
+    if (testDemoUi || authLocked) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([
+      controller.signal,
+      AbortSignal.timeout(12000),
+    ]);
+    void post("status", {}, signal)
+      .then((raw) => {
+        if (controller.signal.aborted) return;
+        const parsed = statuses.parse(raw);
+        const effId = parsed.activeAgentId ?? parsed.provider?.id ?? "codex";
+        const matched = parsed.agents?.find((a) => a.id === effId);
+        setActiveBackend({
+          id: effId,
+          name: matched?.name ?? effId,
+          available: matched?.available ?? parsed.codex.available,
+        });
+      })
+      .catch(() => {
+        /* ignore offline/unauthenticated background probe */
+      });
+    return () => controller.abort();
+  }, [testDemoUi, authLocked, statusTick]);
   useEffect(() => {
     if (isReady && s.tasks) persist(s);
   }, [isReady, s]);
@@ -804,7 +845,7 @@ export function App() {
       : []),
     openAction("services", tr("MCP 服务")),
     openAction("runtime", local("Runtime & connectors", "运行时与连接器设置")),
-    openAction("about", tr("模型设置"), { disabled: busy }),
+    ...(testDemoUi ? [openAction("about", tr("模型设置"), { disabled: busy })] : []),
     openAction("showcase", local("1-min Showcase", "1 分钟范式演示")),
     openAction("goal", local("Examples & services", "示例与服务")),
     openAction("help", help, { key: "?" }),
@@ -1021,15 +1062,31 @@ export function App() {
             <span>{local("Showcase", "范式演示")}</span>
           </button>
           {language}
-          <button
-            className="currentMode"
-            disabled={busy}
-            aria-label={tr("切换模型：") + labels[mode]}
-            onClick={command("about").run}
-          >
-            {labels[mode]}
-            <ChevronDown />
-          </button>
+          {testDemoUi ? (
+            <button
+              className="currentMode"
+              disabled={busy}
+              aria-label={tr("切换模型：") + labels[mode]}
+              onClick={command("about").run}
+            >
+              {labels[mode]}
+              <ChevronDown />
+            </button>
+          ) : (
+            <button
+              className="currentMode"
+              disabled={busy}
+              data-runtime-header-btn=""
+              aria-label={
+                local("Runtime & connectors", "运行时与连接器设置") +
+                (activeBackend ? " · " + activeBackend.name : "")
+              }
+              onClick={command("runtime").run}
+            >
+              {activeBackend?.name ?? local("Runtime", "后端")}
+              <ChevronDown />
+            </button>
+          )}
           <IconButton className="mobile" label={tr("新任务")} {...bind("new")}>
             <Plus />
           </IconButton>
@@ -1332,8 +1389,11 @@ export function App() {
             }}
             onRunPrompt={(prompt) => queue.submit(prompt, "", "queue", true)}
             onRunDemoStream={(prompt) => {
-              saveStreamMode("demo-stream");
-              setStreamMode("demo-stream");
+              const targetStream: StreamMode = testDemoUi
+                ? "demo-stream"
+                : "stream";
+              saveStreamMode(targetStream);
+              setStreamMode(targetStream);
               update(openHome);
               setTimeout(() => queue.submit(prompt, "", "queue", true), 30);
             }}
@@ -1399,7 +1459,9 @@ export function App() {
             </label>
             {(
               [
-                ["about", Monitor, tr("模型设置")],
+                ...(testDemoUi
+                  ? ([["about", Monitor, tr("模型设置")]] as const)
+                  : []),
                 ["runtime", Settings, local("Runtime & connectors", "运行时与连接器设置"), false, true],
                 ...(hasSoul
                   ? ([

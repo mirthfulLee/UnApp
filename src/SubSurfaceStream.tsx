@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Sparkles, Square } from "lucide-react";
 import { lang, local } from "./i18n.ts";
 import { iso, uid } from "./model.ts";
-import { postStream } from "./protocol.ts";
+import { isTestDemoUiEnabled, postStream, type StreamProviderId } from "./protocol.ts";
 import type { Field, Row } from "./studio.ts";
 import { formatStudioNumber } from "./studioFields.tsx";
 import {
@@ -90,11 +90,18 @@ export function SubSurfaceStream({
     setOpCount(0);
     setProjection(null);
     const delayMs = requestedDelayMs();
+    const useTestDemo = isTestDemoUiEnabled();
+    const streamProvider: StreamProviderId = useTestDemo
+      ? "demo-stream"
+      : "codex";
+    const streamQuery = useTestDemo
+      ? `provider=demo-stream&delayMs=${delayMs}`
+      : `delayMs=${delayMs}`;
     try {
       const result = await postStream(
         {
           lang,
-          provider: "demo-stream",
+          provider: streamProvider,
           text: prompt.slice(0, 240),
           today: iso(),
           activePlan: null,
@@ -114,7 +121,7 @@ export function SubSurfaceStream({
         },
         sub.controller.signal,
         undefined,
-        `provider=demo-stream&delayMs=${delayMs}`,
+        streamQuery,
       );
       if (!mountedRef.current || subRef.current !== sub) return;
       if (result.fallback) {

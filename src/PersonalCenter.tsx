@@ -16,6 +16,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { active, type Workspace } from "./model";
+import { isTestDemoUiEnabled } from "./protocol";
 import { Modal, IconButton, type Update } from "./ui";
 import { bookmark, launch, sceneOf } from "./scenes";
 import { dimension, feedback, forgetFeedback, pauseEvolution, undo } from "./evolution";
@@ -700,21 +701,23 @@ export function PersonalCenter({
   close: () => void;
   onOpenHarness?: () => void;
 }) {
+  const testDemoUi = isTestDemoUiEnabled();
   const scene = active(s)
     ? sceneOf(active(s))
     : { scope: "全局", lane: "personal" as const };
   const [tab, select] = useState<(typeof tabs)[number]>(library ? "场景库" : "记忆中心");
-  const [lane, set] = useState<Lane>(scene.lane);
+  const [lane, set] = useState<Lane>(testDemoUi ? scene.lane : "personal");
   const edit: Edit = (fn) => update((n) => fn(n.personal[lane]));
   const m = s.personal[lane];
   return (
     <Modal title={tr("个人智能")} close={close} kind="personalCenter">
       <div className="habitBar">
-        {(["demo", "personal"] as const).map((k) => (
-          <button key={k} aria-pressed={lane === k} onClick={() => set(k)}>
-            {tr(areas[k])}
-          </button>
-        ))}
+        {testDemoUi &&
+          (["demo", "personal"] as const).map((k) => (
+            <button key={k} aria-pressed={lane === k} onClick={() => set(k)}>
+              {tr(areas[k])}
+            </button>
+          ))}
         {onOpenHarness && (
           <button
             type="button"
@@ -727,7 +730,7 @@ export function PersonalCenter({
         )}
       </div>
       <small>
-        {lane === "demo"
+        {testDemoUi && lane === "demo"
           ? tr("示例与演示应用 · 不发送给模型")
           : tr("Codex · 仅发送有效人格与相关的已确认文字偏好")}
       </small>

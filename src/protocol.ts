@@ -48,17 +48,33 @@ const STREAM_FAULTS = new Set([
 type StreamFault =
   "none" | "out_of_order" | "duplicate" | "abort" | "error" | "malicious";
 
+export function isTestDemoUiEnabled(): boolean {
+  try {
+    if (typeof document !== "undefined") {
+      const meta = document.querySelector<HTMLMetaElement>(
+        'meta[name="unapp-test-demo"]',
+      );
+      return meta?.content === "1";
+    }
+  } catch {
+    /* ignore */
+  }
+  return false;
+}
+
 export function savedStreamMode(): StreamMode {
+  const demoAllowed = isTestDemoUiEnabled();
   try {
     if (typeof location !== "undefined" && location.search) {
       const q = new URLSearchParams(location.search).get("stream");
-      if (q === "demo-stream") return "demo-stream";
+      if (q === "demo-stream") return demoAllowed ? "demo-stream" : "off";
       if (q === "1" || q === "true" || q === "stream") return "stream";
       if (q === "0" || q === "off") return "off";
     }
     const raw =
       typeof localStorage !== "undefined" ? localStorage.getItem(streamModeKey) : null;
-    if (raw === "demo-stream" || raw === "stream" || raw === "off") return raw;
+    if (raw === "demo-stream") return demoAllowed ? "demo-stream" : "off";
+    if (raw === "stream" || raw === "off") return raw;
   } catch {
     /* ignore storage errors */
   }

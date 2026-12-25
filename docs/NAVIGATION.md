@@ -31,7 +31,7 @@ All navigation configs, views, overlays, actions, stream ops, and patch ops pass
 ## 3. On-Demand Dynamic Sub-Surface Streaming (`src/SubSurfaceStream.tsx`)
 
 - Opening a `detail` / `compare` sub-view or overlay hydrates **instantly** from local `Dataset` bindings (zero latency).
-- When a view or overlay carries a `dynamicPrompt` (e.g., clicking **Expand dynamic comparison analysis** inside `explore`'s compare view or modal), an isolated local stream runs against `/api/intent/stream` (working offline via zero-config `demo-stream`) inside the sub-surface slot only.
+- When a view or overlay carries a `dynamicPrompt` (e.g., clicking **Expand dynamic comparison analysis** inside `explore`'s compare view or modal), an isolated local stream runs against `/api/intent/stream` (using the active backend, or the internal test stub under `UNAPP_ENABLE_TEST_DEMO=1`) inside the sub-surface slot only.
 - **Zero remount & clean abort**: The outer main view never remounts. Closing the overlay or navigating back immediately aborts the `AbortController`, cancels the SSE request, ignores late frames, and **never** writes to `personal-agent.templates.2` or `personal-agent.semantic.1`.
 
 ## 4. Classic Archetype Flows (`inbox` / `board` / `explore`)

@@ -52,7 +52,7 @@ UnApp 实现了统一的 **流式 UI Op Patch 协议**、带 `dirty` 状态保�
 
 ## 3. 统一 Agent 注册表与分层传输（`bridge/providers/catalog.ts`）
 
-UnApp 使用**单一权威注册表**（`bridge/providers/catalog.ts`）收口全部后端，每个本地订阅 Agent、协议端点与离线演示在目录与 UI 中**仅出现一次**，并显式声明能力矩阵 `capabilities`：
+UnApp 使用**单一权威注册表**（`bridge/providers/catalog.ts`）收口全部后端，每个本地订阅 Agent 与协议端点在目录与产品 UI 中**仅出现一次**，并显式声明能力矩阵 `capabilities`：
 
 ```ts
 type AgentCapabilities = {
@@ -93,11 +93,9 @@ type AgentCapabilities = {
 | `ag-ui` | AG-UI 端点 | `ag-ui` | 独立抽离的 MIT `@ag-ui/antigravity`（`AntigravityAgent`）HTTP SSE 客户端（`RUN_STARTED`、`TEXT_MESSAGE_CONTENT`、`STATE_DELTA`、`STATE_SNAPSHOT`、`RUN_FINISHED`、`RUN_ERROR`），强制 `http(s)` 校验与 Bearer 令牌仅写不回显 |
 | `acp-custom` | 自定义 ACP 命令 | `acp-custom` | 用户指定的本地只读 ACP 可执行文件与安全参数数组（无 shell `spawn`，严格拒绝 shell 元字符、`..` 与 `npx`/`uvx`） |
 
-### 分组三 — 离线演示（`category: "demo"`）
+### 自动化测试内部桩（仅测试环境启用）
 
-| Agent ID | 名称 | 驱动 `kind` | 行为 |
-| --- | --- | --- | --- |
-| `demo-stream` | 离线流式演示 | `demo` | 内置零配置离线可控 SSE 演示流，支持 `delayMs` 与确定性故障注入（`out_of_order`、`malicious`、`abort`、`error`） |
+正式产品界面与默认 `/api/status` 仅暴露上述 18 个真实后端（分组一与分组二）。仅在隔离的离线单元测试或 Playwright E2E 测试环境中显式设置 `UNAPP_ENABLE_TEST_DEMO=1` 时，才启用内部 `demo-stream` 测试桩（支持可控 `delayMs` 与 `out_of_order`、`malicious`、`abort`、`error` 确定性故障注入）。正式部署与 LaunchAgent 绝不开启该环境变量；若旧配置指向 `demo-stream`，运行时会自动回退到首个可用的真实后端。
 
 ## 4. 共享只读沙箱、ACP 方言层与 Codex `app-server`
 
@@ -129,7 +127,7 @@ Codex 通过 `codex app-server --stdio` JSON-RPC 2.0 协议实现真增量流式
 
 ```bash
 # 直接指定统一注册表中的任意 Agent ID：
-export UNAPP_AGENT=antigravity   # 或 codex、claude、opencode、ag-ui、openai-compatible、demo-stream 等
+export UNAPP_AGENT=antigravity   # 或 codex、claude、opencode、ag-ui、openai-compatible 等
 
 # OpenAI-Compatible 端点：
 export UNAPP_API_BASE=http://127.0.0.1:11434/v1

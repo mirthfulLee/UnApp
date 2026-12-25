@@ -583,11 +583,13 @@ test("Offline mock codex app-server: handshake, true incremental delta streaming
 });
 
 test("Unified status probe validates /api/status agents[] schema and probes host CLIs with zero inference", async () => {
+  // Default product mode exposes 18 real backends (zero demo-stream)
   const statusPayload = await allProviderStatuses(AbortSignal.timeout(10000));
-  assert.equal(statusPayload.agents.length, 19);
+  assert.equal(statusPayload.agents.length, 18);
 
   const uniqueAgentIds = new Set(statusPayload.agents.map((a) => a.id));
-  assert.equal(uniqueAgentIds.size, 19);
+  assert.equal(uniqueAgentIds.size, 18);
+  assert.equal(uniqueAgentIds.has("demo-stream"), false);
 
   // Validate strictly against src/protocol.ts statuses schema
   const parsed = statuses.safeParse(statusPayload);
@@ -612,12 +614,23 @@ test("Unified status probe validates /api/status agents[] schema and probes host
   // Verify probeUnifiedAgentCatalog works deterministically on a clean isolated env
   const emptyTmp = makeTmpDir("unapp-empty-env-");
   try {
-    const cleanAgents = await probeUnifiedAgentCatalog(
+    const cleanProdAgents = await probeUnifiedAgentCatalog(
       AbortSignal.timeout(5000),
       { env: { PATH: emptyTmp, HOME: emptyTmp } },
     );
-    assert.equal(cleanAgents.length, 19);
-    const demo = cleanAgents.find((a) => a.id === "demo-stream");
+    assert.equal(cleanProdAgents.length, 18);
+    assert.equal(
+      cleanProdAgents.some((a) => a.id === "demo-stream"),
+      false,
+    );
+
+    // Internal test-demo flag restores demo-stream for automated tests
+    const cleanTestAgents = await probeUnifiedAgentCatalog(
+      AbortSignal.timeout(5000),
+      { env: { PATH: emptyTmp, HOME: emptyTmp, UNAPP_ENABLE_TEST_DEMO: "1" } },
+    );
+    assert.equal(cleanTestAgents.length, 19);
+    const demo = cleanTestAgents.find((a) => a.id === "demo-stream");
     assert.equal(demo?.available, true);
     assert.equal(demo?.detectedTransport, "offline-demo");
   } finally {

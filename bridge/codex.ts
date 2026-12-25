@@ -28,8 +28,8 @@ import {
 
 export class BridgeError extends Error {
   code: Failure;
-  constructor(code: Failure) {
-    super(code);
+  constructor(code: Failure, detail?: string) {
+    super(detail ?? code);
     this.code = code;
   }
 }

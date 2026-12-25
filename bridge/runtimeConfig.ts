@@ -20,6 +20,7 @@ import {
 } from "./acpRegistry.ts";
 import {
   UNIFIED_AGENT_IDS,
+  isTestDemoEnabled,
   normalizeAgentId,
   unifiedAgentToAcpAgentId,
   unifiedAgentToLegacyProvider,
@@ -780,6 +781,12 @@ export function updateRuntimeSettings(
     if (!normalized) {
       throw new RuntimeConfigError("invalid_input", "Unknown agent ID.");
     }
+    if (normalized === "demo-stream" && !isTestDemoEnabled(env)) {
+      throw new RuntimeConfigError(
+        "invalid_input",
+        "Offline demo backend is only available in automated test mode.",
+      );
+    }
     next.activeAgentId = normalized;
     next.activeProvider = unifiedAgentToLegacyProvider(normalized);
     const acpId = unifiedAgentToAcpAgentId(normalized);
@@ -789,6 +796,12 @@ export function updateRuntimeSettings(
       next.antigravity = { ...(next.antigravity ?? {}), mode: "cli" };
     }
   } else if (patch.activeProvider !== undefined) {
+    if (patch.activeProvider === "demo-stream" && !isTestDemoEnabled(env)) {
+      throw new RuntimeConfigError(
+        "invalid_input",
+        "Offline demo backend is only available in automated test mode.",
+      );
+    }
     next.activeProvider = patch.activeProvider;
     if (patch.activeProvider === "antigravity") {
       next.activeAgentId =

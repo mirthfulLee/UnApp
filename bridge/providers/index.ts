@@ -26,6 +26,7 @@ import {
   AGENT_CATALOG,
   UNIFIED_AGENT_IDS,
   getAgentCatalogEntry,
+  isTestDemoEnabled,
   isUnifiedAgentId,
   normalizeAgentId,
   probeUnifiedAgentCatalog,
@@ -40,6 +41,8 @@ import {
   type UnifiedAgentId,
   type UnifiedAgentStatus,
 } from "./catalog.ts";
+import { BridgeError } from "../codex.ts";
+import { say } from "../locale.ts";
 import { demoStreamProvider } from "./demoStream.ts";
 import {
   createOpenAICompatibleProvider,
@@ -56,6 +59,7 @@ export {
   AGENT_CATALOG,
   UNIFIED_AGENT_IDS,
   getAgentCatalogEntry,
+  isTestDemoEnabled,
   isUnifiedAgentId,
   normalizeAgentId,
   probeUnifiedAgentCatalog,
@@ -103,11 +107,18 @@ export {
   type StreamFaultMode,
 } from "./types.ts";
 
+export const NO_READY_AGENT_MESSAGE_ZH =
+  "未检测到已就绪的后端 Agent，请在 Runtime Settings 中登录本地 CLI 或配置协议端点";
+
 export function activeAgentId(
   env: NodeJS.ProcessEnv = process.env,
 ): UnifiedAgentId {
+  const demoEnabled = isTestDemoEnabled(env);
   const envAgent = normalizeAgentId(env.UNAPP_AGENT);
   if (envAgent) {
+    if (envAgent === "demo-stream" && !demoEnabled) {
+      return "codex";
+    }
     if (envAgent === "openai-compatible" && !readOpenAIConfig(env)) {
       return "codex";
     }
@@ -128,12 +139,17 @@ export function activeAgentId(
     if (envProvider === "openai-compatible") {
       return readOpenAIConfig(env) ? "openai-compatible" : "codex";
     }
-    if (envProvider === "demo-stream") return "demo-stream";
+    if (envProvider === "demo-stream") {
+      return demoEnabled ? "demo-stream" : "codex";
+    }
     if (envProvider === "codex") return "codex";
   }
 
   const saved = readRuntimeConfigForEnv(env);
   if (saved.activeAgentId) {
+    if (saved.activeAgentId === "demo-stream" && !demoEnabled) {
+      return "codex";
+    }
     if (saved.activeAgentId === "openai-compatible" && !readOpenAIConfig(env)) {
       return "codex";
     }
@@ -145,8 +161,12 @@ export function activeAgentId(
 export function activeProviderId(
   env: NodeJS.ProcessEnv = process.env,
 ): ModelProviderId {
+  const demoEnabled = isTestDemoEnabled(env);
   const envAgent = normalizeAgentId(env.UNAPP_AGENT);
   if (envAgent) {
+    if (envAgent === "demo-stream" && !demoEnabled) {
+      return "codex";
+    }
     if (envAgent === "openai-compatible" && !readOpenAIConfig(env)) {
       return "codex";
     }
@@ -161,10 +181,15 @@ export function activeProviderId(
   if (configured === "acp") return "acp";
   if (configured === "openai-compatible" && readOpenAIConfig(env))
     return "openai-compatible";
-  if (configured === "demo-stream") return "demo-stream";
+  if (configured === "demo-stream") {
+    return demoEnabled ? "demo-stream" : "codex";
+  }
   if (configured === "codex") return "codex";
 
   if (saved.activeAgentId) {
+    if (saved.activeAgentId === "demo-stream" && !demoEnabled) {
+      return "codex";
+    }
     if (saved.activeAgentId === "openai-compatible" && !readOpenAIConfig(env)) {
       return "codex";
     }
@@ -177,7 +202,13 @@ export function resolveAgentProvider(
   agentId: UnifiedAgentId,
   env: NodeJS.ProcessEnv = process.env,
 ): ModelProvider {
-  if (agentId === "demo-stream") return demoStreamProvider;
+  if (agentId === "demo-stream") {
+    if (isTestDemoEnabled(env)) return demoStreamProvider;
+    const fallback = activeAgentId(env);
+    return fallback === "demo-stream"
+      ? createCodexProvider(undefined, env)
+      : resolveAgentProvider(fallback, env);
+  }
   if (agentId === "codex") return createCodexProvider(undefined, env);
   if (agentId === "antigravity") {
     const cfg = readAntigravityConfig(env);
@@ -204,7 +235,12 @@ export function resolveProvider(
   requested?: ModelProviderId | UnifiedAgentId,
   env: NodeJS.ProcessEnv = process.env,
 ): ModelProvider {
-  if (requested === "demo-stream") return demoStreamProvider;
+  const demoEnabled = isTestDemoEnabled(env);
+  if (requested === "demo-stream") {
+    if (demoEnabled) return demoStreamProvider;
+    // In production mode, never silently serve synthetic demo data; resolve real active backend instead.
+    requested = undefined;
+  }
   if (requested === "antigravity") {
     return createAntigravityProvider(undefined, env);
   }
@@ -248,14 +284,56 @@ export function resolveProvider(
   }
   if (active === "openai-compatible")
     return createOpenAICompatibleProvider(undefined, env);
-  return active === "demo-stream"
+  return active === "demo-stream" && demoEnabled
     ? demoStreamProvider
     : createCodexProvider(undefined, env);
 }
 
+/**
+ * Resolves a real backend provider when a legacy client or config requests `demo-stream`
+ * outside test mode: picks the active real backend if available, otherwise the first
+ * available real backend, or throws BridgeError("unavailable") if none is ready.
+ */
+export async function resolveFallbackRealProvider(
+  signal: AbortSignal,
+  env: NodeJS.ProcessEnv = process.env,
+  opts?: {
+    probeAgents?: (
+      signal: AbortSignal,
+    ) => Promise<UnifiedAgentStatus[]>;
+  },
+): Promise<ModelProvider> {
+  const status = await allProviderStatuses(signal, env, opts);
+  const current = status.agents.find(
+    (a) => a.id === status.activeAgentId && a.category !== "demo",
+  );
+  if (current?.available) {
+    return resolveAgentProvider(current.id, env);
+  }
+  const firstAvailable = status.agents.find(
+    (a) => a.category !== "demo" && a.available,
+  );
+  if (firstAvailable) {
+    return resolveAgentProvider(firstAvailable.id, env);
+  }
+  throw new BridgeError("unavailable", say(NO_READY_AGENT_MESSAGE_ZH));
+}
+
+export type ProviderStatusMap = Record<
+  Exclude<ModelProviderId, "demo-stream">,
+  ProviderStatus
+> & {
+  "demo-stream"?: ProviderStatus;
+};
+
 export async function allProviderStatuses(
   signal: AbortSignal,
   env: NodeJS.ProcessEnv = process.env,
+  opts?: {
+    probeAgents?: (
+      signal: AbortSignal,
+    ) => Promise<UnifiedAgentStatus[]>;
+  },
 ): Promise<{
   activeAgentId: UnifiedAgentId;
   agents: UnifiedAgentStatus[];
@@ -263,27 +341,33 @@ export async function allProviderStatuses(
   antigravity: { available: boolean; detail: string };
   acp: AcpStatusSummary;
   provider: ProviderStatus;
-  providers: Record<ModelProviderId, ProviderStatus>;
+  providers: ProviderStatusMap;
 }> {
+  const demoEnabled = isTestDemoEnabled(env);
   const saved = readRuntimeConfigForEnv(env);
   const acpCfg = readAcpConfig(env);
-  const [agents, acpSummary] = await Promise.all([
-    probeUnifiedAgentCatalog(signal, {
-      env,
-      customAcp: {
-        command: saved.customAcp?.command ?? acpCfg.customCommand,
-        args: saved.customAcp?.args ?? acpCfg.customArgs,
-      },
-    }),
+  const [rawAgents, acpSummary] = await Promise.all([
+    opts?.probeAgents
+      ? opts.probeAgents(signal)
+      : probeUnifiedAgentCatalog(signal, {
+          env,
+          customAcp: {
+            command: saved.customAcp?.command ?? acpCfg.customCommand,
+            args: saved.customAcp?.args ?? acpCfg.customArgs,
+          },
+        }),
     summarizeAcpStatus(signal, undefined, env),
   ]);
+  const agents = demoEnabled
+    ? rawAgents
+    : rawAgents.filter((a) => a.category !== "demo");
 
   const byId = new Map(agents.map((a) => [a.id, a]));
   const codexAgent = byId.get("codex")!;
   const agAgent = byId.get("antigravity")!;
   const agUiAgent = byId.get("ag-ui")!;
   const openaiAgent = byId.get("openai-compatible")!;
-  const demoAgent = byId.get("demo-stream")!;
+  const demoAgent = byId.get("demo-stream");
 
   const agCfg = readAntigravityConfig(env);
   const legacyAntigravityStatus: ProviderStatus =
@@ -301,7 +385,7 @@ export async function allProviderStatuses(
           streamingOps: true,
         };
 
-  const providers: Record<ModelProviderId, ProviderStatus> = {
+  const providers: ProviderStatusMap = {
     codex: {
       id: "codex",
       available: codexAgent.available,
@@ -327,24 +411,55 @@ export async function allProviderStatuses(
       detail: openaiAgent.detail,
       streamingOps: true,
     },
-    "demo-stream": {
-      id: "demo-stream",
-      available: demoAgent.available,
-      detail: demoAgent.detail,
-      streamingOps: true,
-    },
+    ...(demoEnabled && demoAgent
+      ? {
+          "demo-stream": {
+            id: "demo-stream" as const,
+            available: demoAgent.available,
+            detail: demoAgent.detail,
+            streamingOps: true,
+          },
+        }
+      : {}),
   };
 
-  const effAgentId = activeAgentId(env);
-  const effAgent = byId.get(effAgentId);
-  const activeLegacyProvider = providers[activeProviderId(env)];
+  const demoRequestedInProd =
+    !demoEnabled &&
+    (saved.activeAgentId === "demo-stream" ||
+      saved.activeProvider === "demo-stream" ||
+      env.UNAPP_AGENT?.trim() === "demo-stream" ||
+      env.UNAPP_PROVIDER?.trim() === "demo-stream");
 
-  const activeSummary = effAgent
+  const firstRealAvailable = agents.find(
+    (a) => a.category !== "demo" && a.available,
+  );
+
+  let effAgentId = activeAgentId(env);
+  if (demoRequestedInProd) {
+    effAgentId = firstRealAvailable ? firstRealAvailable.id : "codex";
+  }
+
+  const effAgent = byId.get(effAgentId);
+  const effLegacyProviderId = unifiedAgentToLegacyProvider(effAgentId);
+  let activeLegacyProvider =
+    providers[effLegacyProviderId] ?? providers.codex;
+
+  let activeSummary = effAgent
     ? { available: effAgent.available, detail: effAgent.detail }
     : {
         available: activeLegacyProvider.available,
         detail: activeLegacyProvider.detail,
       };
+
+  if (!demoEnabled && !firstRealAvailable && !activeSummary.available) {
+    const noReadyDetail = say(NO_READY_AGENT_MESSAGE_ZH);
+    activeSummary = { available: false, detail: noReadyDetail };
+    activeLegacyProvider = {
+      ...activeLegacyProvider,
+      available: false,
+      detail: noReadyDetail,
+    };
+  }
 
   return {
     activeAgentId: effAgentId,
