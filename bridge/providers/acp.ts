@@ -12,7 +12,10 @@ import {
   type AcpPresetId,
 } from "../acpRegistry.ts";
 import { say } from "../locale.ts";
-import { readRuntimeConfigForEnv } from "../runtimeConfig.ts";
+import {
+  readRuntimeConfigForEnv,
+  resolveAuthorizedLocalDir,
+} from "../runtimeConfig.ts";
 import type { ModelProvider, ProviderStatus } from "./types.ts";
 
 export type AcpConfig = {
@@ -178,12 +181,17 @@ export function createAcpProvider(
         "modelId" in data ? normalizeModelOverride(data.modelId) : undefined;
       const reqEffort =
         "effort" in data ? normalizeEffortOverride(data.effort) : undefined;
+      const authorizedDir = resolveAuthorizedLocalDir(
+        "localDir" in data ? data.localDir : undefined,
+        env,
+      );
       return executeAcp(
         data,
         target,
         {
           model: reqModel ?? cfg.model,
           ...(reqEffort ? { effort: reqEffort } : {}),
+          ...(authorizedDir ? { authorizedDir } : {}),
         },
         signal,
         reportUsage,
@@ -195,12 +203,14 @@ export function createAcpProvider(
       const target = resolveAcpTarget(cfg, { env });
       const reqModel = normalizeModelOverride(data.modelId);
       const reqEffort = normalizeEffortOverride(data.effort);
+      const authorizedDir = resolveAuthorizedLocalDir(data.localDir, env);
       return streamAcp(
         data,
         target,
         {
           model: reqModel ?? cfg.model,
           ...(reqEffort ? { effort: reqEffort } : {}),
+          ...(authorizedDir ? { authorizedDir } : {}),
         },
         ctx,
         emit,

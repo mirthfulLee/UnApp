@@ -44,10 +44,16 @@ const googleTokenEntrySchema = z.strictObject({
   updatedAt: z.string().min(1).max(64),
 });
 
+const pluginSecretMapSchema = z.record(
+  z.string().min(1).max(64),
+  z.record(z.string().min(1).max(48), z.string().min(1).max(4096)),
+);
+
 const vaultDataSchema = z.strictObject({
   v: z.literal(1),
   mcp: z.record(z.string(), z.partialRecord(service, mcpGrantEntrySchema)),
   google: z.record(z.string(), z.partialRecord(product, googleTokenEntrySchema)),
+  pluginSecrets: pluginSecretMapSchema.optional(),
 });
 
 export type VaultMcpGrant = z.infer<typeof mcpGrantEntrySchema>;
@@ -64,12 +70,19 @@ export type VaultSummary = {
   enabled: boolean;
   persistedMcpGrants: number;
   persistedGoogleTokens: number;
+  persistedPluginSecrets: number;
   scopes: number;
   corrupted: boolean;
 };
 
+const volatilePluginSecrets = new Map<string, Record<string, Record<string, string>>>();
+
+function volatileKey(env: NodeJS.ProcessEnv): string {
+  return resolveVaultPaths(env).dir;
+}
+
 function emptyVault(): VaultData {
-  return { v: 1, mcp: {}, google: {} };
+  return { v: 1, mcp: {}, google: {}, pluginSecrets: {} };
 }
 
 export function isVaultDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -383,7 +396,110 @@ export function getGoogleTokens(
   return out;
 }
 
+export function savePluginSecrets(
+  pluginId: string,
+  secrets: Record<string, string>,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const id = normalizeScopeKey(pluginId);
+  const cleaned: Record<string, string> = {};
+  for (const [k, v] of Object.entries(secrets)) {
+    const key = k.trim();
+    const val = v.trim();
+    if (!key || key.length > 48 || !val || val.length > 4096 || /[\0\r\n]/.test(val)) {
+      continue;
+    }
+    cleaned[key] = val;
+  }
+  if (Object.keys(cleaned).length === 0) return false;
+  if (isVaultDisabled(env)) {
+    const vk = volatileKey(env);
+    const bucket = volatilePluginSecrets.get(vk) ?? {};
+    bucket[id] = { ...(bucket[id] ?? {}), ...cleaned };
+    volatilePluginSecrets.set(vk, bucket);
+    return true;
+  }
+  const { data } = readVault(env);
+  const map = { ...(data.pluginSecrets ?? {}) };
+  map[id] = { ...(map[id] ?? {}), ...cleaned };
+  data.pluginSecrets = map;
+  return writeVault(data, env);
+}
+
+export function getPluginSecrets(
+  pluginId: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Record<string, string> {
+  let id: string;
+  try {
+    id = normalizeScopeKey(pluginId);
+  } catch {
+    return {};
+  }
+  if (isVaultDisabled(env)) {
+    const bucket = volatilePluginSecrets.get(volatileKey(env));
+    return { ...(bucket?.[id] ?? {}) };
+  }
+  const { data } = readVault(env);
+  return { ...(data.pluginSecrets?.[id] ?? {}) };
+}
+
+export function getAllPluginSecrets(
+  env: NodeJS.ProcessEnv = process.env,
+): Record<string, Record<string, string>> {
+  if (isVaultDisabled(env)) {
+    const bucket = volatilePluginSecrets.get(volatileKey(env)) ?? {};
+    const out: Record<string, Record<string, string>> = {};
+    for (const [k, v] of Object.entries(bucket)) out[k] = { ...v };
+    return out;
+  }
+  const { data } = readVault(env);
+  const out: Record<string, Record<string, string>> = {};
+  for (const [k, v] of Object.entries(data.pluginSecrets ?? {})) {
+    out[k] = { ...v };
+  }
+  return out;
+}
+
+export function removePluginSecrets(
+  pluginId: string,
+  fieldNames?: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  let id: string;
+  try {
+    id = normalizeScopeKey(pluginId);
+  } catch {
+    return false;
+  }
+  if (isVaultDisabled(env)) {
+    const vk = volatileKey(env);
+    const bucket = volatilePluginSecrets.get(vk);
+    if (!bucket || !bucket[id]) return false;
+    if (!fieldNames || fieldNames.length === 0) {
+      delete bucket[id];
+    } else {
+      for (const f of fieldNames) delete bucket[id][f];
+      if (Object.keys(bucket[id]).length === 0) delete bucket[id];
+    }
+    if (Object.keys(bucket).length === 0) volatilePluginSecrets.delete(vk);
+    return true;
+  }
+  const { data, corrupted } = readVault(env);
+  if (corrupted || !data.pluginSecrets?.[id]) return false;
+  if (!fieldNames || fieldNames.length === 0) {
+    delete data.pluginSecrets[id];
+  } else {
+    for (const f of fieldNames) delete data.pluginSecrets[id][f];
+    if (Object.keys(data.pluginSecrets[id]).length === 0) {
+      delete data.pluginSecrets[id];
+    }
+  }
+  return writeVault(data, env);
+}
+
 export function clearVault(env: NodeJS.ProcessEnv = process.env): void {
+  volatilePluginSecrets.delete(volatileKey(env));
   if (isVaultDisabled(env)) return;
   const { dataPath } = resolveVaultPaths(env);
   if (existsSync(dataPath)) {
@@ -402,6 +518,7 @@ export function getVaultSummary(env: NodeJS.ProcessEnv = process.env): VaultSumm
       enabled: false,
       persistedMcpGrants: 0,
       persistedGoogleTokens: 0,
+      persistedPluginSecrets: 0,
       scopes: 0,
       corrupted: false,
     };
@@ -410,6 +527,7 @@ export function getVaultSummary(env: NodeJS.ProcessEnv = process.env): VaultSumm
   const now = Date.now();
   let mcpCount = 0;
   let googleCount = 0;
+  let pluginSecretCount = 0;
   const scopeSet = new Set<string>();
   for (const [scope, entries] of Object.entries(data.mcp)) {
     const count = Object.keys(entries).length;
@@ -428,10 +546,14 @@ export function getVaultSummary(env: NodeJS.ProcessEnv = process.env): VaultSumm
       googleCount += valid;
     }
   }
+  for (const entries of Object.values(data.pluginSecrets ?? {})) {
+    pluginSecretCount += Object.keys(entries).length;
+  }
   return {
     enabled: true,
     persistedMcpGrants: mcpCount,
     persistedGoogleTokens: googleCount,
+    persistedPluginSecrets: pluginSecretCount,
     scopes: scopeSet.size,
     corrupted,
   };

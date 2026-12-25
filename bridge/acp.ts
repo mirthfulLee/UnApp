@@ -7,6 +7,7 @@ import {
   methods,
   ndJsonStream,
   type ClientCapabilities,
+  type NewSessionRequest,
   type RequestPermissionRequest,
   type RequestPermissionResponse,
 } from "@agentclientprotocol/sdk";
@@ -37,13 +38,13 @@ import {
 import type { AcpEnvironment, ResolvedAcpTarget } from "./acpRegistry.ts";
 import {
   classifyCliFailure,
-  createIsolatedCwd,
+  resolveReadOnlyWorkspaceCwd,
   runSandboxedProbe,
   spawnSandboxedProcess,
 } from "./sandboxRunner.ts";
 import {
-  STREAM_SYSTEM_PROMPT,
   StreamOpCollector,
+  buildOptimizedStreamPrompt,
   normalizeUsage,
   parseIntentOrOpsText,
   stripCodeFences,
@@ -69,8 +70,16 @@ export type AcpRunOptions = {
   model?: string;
   effort?: ReasoningEffort;
   providerId?: ModelProviderId;
+  authorizedDir?: string;
   onPermissionDenied?: (req: RequestPermissionRequest) => void;
 };
+
+export function buildAcpSessionNewParams(cwd: string): NewSessionRequest {
+  return {
+    cwd,
+    mcpServers: [],
+  };
+}
 
 function toAgyEffort(effort?: ReasoningEffort): AntigravityEffort | undefined {
   if (!effort) return undefined;
@@ -190,7 +199,7 @@ function createChildWebStreams(
 }
 
 function buildStreamPrompt(data: Command): string {
-  return `${STREAM_SYSTEM_PROMPT}\n${JSON.stringify(data)}`;
+  return buildOptimizedStreamPrompt(data).fullPrompt;
 }
 
 function validateStructuredOutput(
@@ -215,7 +224,10 @@ async function runAcpSession(
 ): Promise<{ stopReason?: string; stderrText: string }> {
   signal.throwIfAborted();
   const dialect = getAcpDialect(target.dialectId);
-  const isolated = await createIsolatedCwd("unapp-acp-run-");
+  const workspace = await resolveReadOnlyWorkspaceCwd(
+    opts.authorizedDir,
+    "unapp-acp-run-",
+  );
   const launchArgs = dialect.prepareLaunchArgs
     ? dialect.prepareLaunchArgs(target.args, {
         model: opts.model,
@@ -237,7 +249,7 @@ async function runAcpSession(
     const handle = spawnSandboxedProcess({
       executable: target.executable,
       args: launchArgs,
-      cwd: isolated.cwd,
+      cwd: workspace.cwd,
       env: launchEnv,
       signal,
       stdinMode: "pipe",
@@ -348,10 +360,7 @@ async function runAcpSession(
 
       const newSessionRes = await conn.agent.request(
         methods.agent.session.new,
-        {
-          cwd: isolated.cwd,
-          mcpServers: [],
-        },
+        buildAcpSessionNewParams(workspace.cwd),
       );
       activeSessionId = newSessionRes.sessionId;
 
@@ -449,7 +458,7 @@ async function runAcpSession(
       await handle.dispose();
     }
   } finally {
-    await isolated.cleanup();
+    await workspace.cleanup();
   }
 }
 
@@ -478,12 +487,16 @@ export async function checkClaudeCliVersion(
   return { ok: Boolean(version), version };
 }
 
+export const CLAUDE_READONLY_TOOLS = "Read,Glob,Grep";
+
 export function buildClaudeCliArgs(opts: {
   prompt: string;
   schemaJson: string;
   model?: string;
   effort?: ReasoningEffort;
+  authorizedDir?: string;
 }): string[] {
+  const authorizedDir = opts.authorizedDir?.trim();
   const args = [
     "-p",
     opts.prompt,
@@ -491,7 +504,8 @@ export function buildClaudeCliArgs(opts: {
     "stream-json",
     "--verbose",
     "--tools",
-    "",
+    authorizedDir ? CLAUDE_READONLY_TOOLS : "",
+    ...(authorizedDir ? ["--add-dir", authorizedDir] : []),
     "--json-schema",
     opts.schemaJson,
   ];
@@ -518,18 +532,22 @@ async function executeClaudeCli(
   const delegating = "brief" in data;
   const dialect = getAcpDialect("claude");
 
-  const isolated = await createIsolatedCwd("unapp-claude-run-");
+  const workspace = await resolveReadOnlyWorkspaceCwd(
+    opts.authorizedDir,
+    "unapp-claude-run-",
+  );
   try {
     const argv = buildClaudeCliArgs({
       prompt: buildPromptForData(data),
       schemaJson: buildIntentSchemaJson(data),
       model: opts.model,
       effort: opts.effort,
+      authorizedDir: workspace.isAuthorizedDir ? workspace.cwd : undefined,
     });
     const handle = spawnSandboxedProcess({
       executable: target.executable,
       args: argv,
-      cwd: isolated.cwd,
+      cwd: workspace.cwd,
       env: target.environment,
       signal,
       stdinMode: "close",
@@ -619,7 +637,7 @@ async function executeClaudeCli(
       throw new BridgeError("invalid");
     }
   } finally {
-    await isolated.cleanup();
+    await workspace.cleanup();
   }
 }
 
@@ -633,18 +651,22 @@ async function streamClaudeCli(
   reportUsage?: (header: string) => void,
 ): Promise<void> {
   const dialect = getAcpDialect("claude");
-  const isolated = await createIsolatedCwd("unapp-claude-stream-");
+  const workspace = await resolveReadOnlyWorkspaceCwd(
+    opts.authorizedDir,
+    "unapp-claude-stream-",
+  );
   try {
     const argv = buildClaudeCliArgs({
       prompt: buildStreamPrompt(data),
       schemaJson: buildIntentSchemaJson(data),
       model: opts.model,
       effort: opts.effort,
+      authorizedDir: workspace.isAuthorizedDir ? workspace.cwd : undefined,
     });
     const handle = spawnSandboxedProcess({
       executable: target.executable,
       args: argv,
-      cwd: isolated.cwd,
+      cwd: workspace.cwd,
       env: target.environment,
       signal,
       stdinMode: "close",
@@ -735,7 +757,7 @@ async function streamClaudeCli(
       signal,
     });
   } finally {
-    await isolated.cleanup();
+    await workspace.cleanup();
   }
 }
 
@@ -753,7 +775,11 @@ export async function executeAcp(
   if (target.transport === "agy-cli") {
     return executeAgy(
       data,
-      { model: opts.model, effort: toAgyEffort(opts.effort) },
+      {
+        model: opts.model,
+        effort: toAgyEffort(opts.effort),
+        ...(opts.authorizedDir ? { authorizedDir: opts.authorizedDir } : {}),
+      },
       signal,
       reportUsage,
     );
@@ -812,7 +838,11 @@ export async function streamAcp(
   if (target.transport === "agy-cli") {
     return streamAgy(
       data,
-      { model: opts.model, effort: toAgyEffort(opts.effort) },
+      {
+        model: opts.model,
+        effort: toAgyEffort(opts.effort),
+        ...(opts.authorizedDir ? { authorizedDir: opts.authorizedDir } : {}),
+      },
       ctx,
       emit,
       signal,

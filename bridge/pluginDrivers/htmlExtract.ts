@@ -1,0 +1,469 @@
+import { SaxesParser } from "saxes";
+import type {
+  ArticleDetailResult,
+  ProductDetailResult,
+  SearchResultItem,
+} from "../../src/servicePluginTypes.ts";
+
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  mdash: "—",
+  ndash: "–",
+  hellip: "…",
+  yen: "¥",
+  copy: "©",
+};
+
+export function decodeHtmlEntities(input: string): string {
+  if (!input) return "";
+  return input
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) => {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : "";
+    })
+    .replace(/&#(\d+);/g, (_, dec: string) => {
+      const code = Number.parseInt(dec, 10);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : "";
+    })
+    .replace(/&([a-zA-Z]+);/g, (full, name: string) => NAMED_ENTITIES[name.toLowerCase()] ?? full);
+}
+
+export function stripTags(html: string): string {
+  return decodeHtmlEntities(html.replace(/<[^>]+>/g, " "))
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function stripNoiseBlocks(html: string): string {
+  return html
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(script|style|noscript|iframe|svg|canvas|template|form|nav|footer|aside)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<[^>]+(?:class|id)\s*=\s*["'][^"']*(?:ad-|ads|advert|banner|cookie|popup|modal|sidebar|comment-list|promo)[^"']*["'][^>]*>[\s\S]*?<\/(?:div|section|aside)>/gi, " ");
+}
+
+export function extractOpenGraphMeta(html: string): Record<string, string> {
+  const meta: Record<string, string> = {};
+  const metaRe = /<meta\b[^>]*>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = metaRe.exec(html)) !== null) {
+    const tag = m[0];
+    const keyMatch = tag.match(/\b(?:property|name)\s*=\s*["']([^"']+)["']/i);
+    const valMatch = tag.match(/\bcontent\s*=\s*["']([^"']*)["']/i);
+    if (keyMatch && valMatch) {
+      const key = keyMatch[1].trim().toLowerCase();
+      const val = decodeHtmlEntities(valMatch[1].trim());
+      if (val && !(key in meta)) meta[key] = val;
+    }
+  }
+  return meta;
+}
+
+export function extractJsonLdObjects(html: string): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  const re =
+    /<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html)) !== null) {
+    const raw = m[1].trim();
+    if (!raw || raw.length > 200_000) continue;
+    try {
+      const parsed = JSON.parse(raw);
+      const pushObj = (val: unknown) => {
+        if (!val || typeof val !== "object") return;
+        if (Array.isArray(val)) {
+          for (const item of val) pushObj(item);
+          return;
+        }
+        const rec = val as Record<string, unknown>;
+        if (Array.isArray(rec["@graph"])) {
+          for (const g of rec["@graph"]) pushObj(g);
+        }
+        out.push(rec);
+      };
+      pushObj(parsed);
+    } catch {
+      /* ignore malformed JSON-LD block */
+    }
+  }
+  return out;
+}
+
+export function extractSpecTable(html: string): Record<string, string> {
+  const specs: Record<string, string> = {};
+  const addPair = (rawKey: string, rawVal: string) => {
+    const k = stripTags(rawKey).replace(/[:：]\s*$/, "").slice(0, 60);
+    const v = stripTags(rawVal).slice(0, 180);
+    if (k && v && Object.keys(specs).length < 24 && !(k in specs)) {
+      specs[k] = v;
+    }
+  };
+  const trRe = /<tr\b[^>]*>([\s\S]*?)<\/tr>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = trRe.exec(html)) !== null) {
+    const row = m[1];
+    const thTd = row.match(/<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>[\s\S]*?<td\b[^>]*>([\s\S]*?)<\/td>/i);
+    if (thTd) addPair(thTd[1], thTd[2]);
+  }
+  const dlRe = /<dt\b[^>]*>([\s\S]*?)<\/dt>\s*<dd\b[^>]*>([\s\S]*?)<\/dd>/gi;
+  while ((m = dlRe.exec(html)) !== null) {
+    addPair(m[1], m[2]);
+  }
+  return specs;
+}
+
+export function extractArticleFromHtml(
+  html: string,
+  url: string,
+): ArticleDetailResult {
+  const meta = extractOpenGraphMeta(html);
+  const titleMatch = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+  const h1Match = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i);
+  const title =
+    meta["og:title"] ||
+    (h1Match ? stripTags(h1Match[1]) : "") ||
+    (titleMatch ? stripTags(titleMatch[1]) : "") ||
+    url;
+
+  const cleaned = stripNoiseBlocks(html);
+  const articleBodyMatch =
+    cleaned.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i) ??
+    cleaned.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i);
+  const bodyHtml = articleBodyMatch ? articleBodyMatch[1] : cleaned;
+
+  const paragraphs: string[] = [];
+  const pRe = /<(?:p|h2|h3|li|blockquote)\b[^>]*>([\s\S]*?)<\/(?:p|h2|h3|li|blockquote)>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = pRe.exec(bodyHtml)) !== null && paragraphs.length < 40) {
+    const text = stripTags(m[1]);
+    if (text.length >= 16 && !paragraphs.includes(text)) {
+      paragraphs.push(text.slice(0, 1200));
+    }
+  }
+  if (paragraphs.length === 0) {
+    const fallback = stripTags(bodyHtml);
+    if (fallback) {
+      for (const chunk of fallback.split(/(?<=[。！？.!?])\s+/).slice(0, 20)) {
+        const trimmed = chunk.trim();
+        if (trimmed.length >= 12) paragraphs.push(trimmed.slice(0, 1200));
+      }
+    }
+  }
+
+  const excerpt =
+    meta["og:description"] ||
+    meta.description ||
+    paragraphs[0]?.slice(0, 280) ||
+    "";
+  const wordCount = paragraphs.reduce((acc, p) => acc + p.length, 0);
+
+  return {
+    url,
+    title: title.slice(0, 220),
+    ...(meta.author ? { byline: meta.author.slice(0, 80) } : {}),
+    ...(meta["og:site_name"] ? { siteName: meta["og:site_name"].slice(0, 80) } : {}),
+    ...(meta["article:published_time"]
+      ? { publishedAt: meta["article:published_time"].slice(0, 40) }
+      : {}),
+    excerpt: excerpt.slice(0, 320),
+    paragraphs,
+    wordCount,
+  };
+}
+
+function asNumber(val: unknown): number | undefined {
+  if (typeof val === "number" && Number.isFinite(val)) return val;
+  if (typeof val === "string") {
+    const cleaned = val.replace(/[,¥$€£\s]/g, "");
+    const n = Number(cleaned);
+    if (Number.isFinite(n)) return n;
+  }
+  return undefined;
+}
+
+export function extractProductDetailFromHtml(
+  html: string,
+  url: string,
+  source: string,
+): ProductDetailResult {
+  const meta = extractOpenGraphMeta(html);
+  const jsonLds = extractJsonLdObjects(html);
+  const specs = extractSpecTable(html);
+
+  const productLd = jsonLds.find((obj) => {
+    const t = obj["@type"];
+    if (typeof t === "string") return t.toLowerCase() === "product";
+    if (Array.isArray(t)) {
+      return t.some((x) => typeof x === "string" && x.toLowerCase() === "product");
+    }
+    return false;
+  });
+
+  const titleMatch = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+  const title =
+    (typeof productLd?.name === "string" ? productLd.name.trim() : "") ||
+    meta["og:title"] ||
+    (titleMatch ? stripTags(titleMatch[1]) : "") ||
+    url;
+
+  let brand: string | undefined;
+  if (typeof productLd?.brand === "string") brand = productLd.brand.trim();
+  else if (
+    productLd?.brand &&
+    typeof productLd.brand === "object" &&
+    typeof (productLd.brand as Record<string, unknown>).name === "string"
+  ) {
+    brand = String((productLd.brand as Record<string, unknown>).name).trim();
+  } else if (meta["product:brand"]) {
+    brand = meta["product:brand"];
+  }
+
+  let price: number | undefined;
+  let currency: string | undefined;
+  let availability: string | undefined;
+  const rawOffers = productLd?.offers;
+  const offer = (Array.isArray(rawOffers) ? rawOffers[0] : rawOffers) as
+    | Record<string, unknown>
+    | undefined;
+  if (offer && typeof offer === "object") {
+    price = asNumber(offer.price) ?? asNumber(offer.lowPrice);
+    if (typeof offer.priceCurrency === "string") currency = offer.priceCurrency.trim();
+    if (typeof offer.availability === "string") {
+      availability = offer.availability.replace(/^https?:\/\/schema\.org\//i, "");
+    }
+  }
+  if (price === undefined) {
+    price = asNumber(meta["product:price:amount"] ?? meta["og:price:amount"]);
+  }
+  if (!currency) {
+    currency = meta["product:price:currency"] ?? meta["og:price:currency"];
+  }
+
+  let rating: number | undefined;
+  let reviewCount: number | undefined;
+  const agg = productLd?.aggregateRating as Record<string, unknown> | undefined;
+  if (agg && typeof agg === "object") {
+    rating = asNumber(agg.ratingValue);
+    reviewCount = asNumber(agg.reviewCount ?? agg.ratingCount);
+  }
+
+  const images: string[] = [];
+  const pushImg = (raw: unknown) => {
+    if (typeof raw === "string" && /^https?:\/\//i.test(raw.trim())) {
+      const clean = raw.trim().slice(0, 512);
+      if (!images.includes(clean) && images.length < 6) images.push(clean);
+    }
+  };
+  if (Array.isArray(productLd?.image)) {
+    for (const img of productLd.image) pushImg(img);
+  } else {
+    pushImg(productLd?.image);
+  }
+  pushImg(meta["og:image"]);
+
+  // Additional properties in JSON-LD
+  if (Array.isArray(productLd?.additionalProperty)) {
+    for (const prop of productLd.additionalProperty) {
+      if (prop && typeof prop === "object") {
+        const rec = prop as Record<string, unknown>;
+        if (typeof rec.name === "string" && rec.value !== undefined) {
+          const k = rec.name.trim().slice(0, 60);
+          const v = String(rec.value).trim().slice(0, 180);
+          if (k && v && !(k in specs)) specs[k] = v;
+        }
+      }
+    }
+  }
+  if (typeof productLd?.sku === "string" && !("SKU" in specs)) {
+    specs.SKU = productLd.sku.trim().slice(0, 80);
+  }
+
+  const description =
+    (typeof productLd?.description === "string"
+      ? stripTags(productLd.description)
+      : "") ||
+    meta["og:description"] ||
+    meta.description ||
+    "";
+
+  const pros: string[] = [];
+  const cons: string[] = [];
+  const prosMatch = html.match(/(?:优点|Pros|亮点)[\s:：]*<\/[^>]+>\s*<ul[^>]*>([\s\S]*?)<\/ul>/i);
+  if (prosMatch) {
+    for (const li of prosMatch[1].matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)) {
+      const t = stripTags(li[1]);
+      if (t && pros.length < 6) pros.push(t.slice(0, 140));
+    }
+  }
+  const consMatch = html.match(/(?:缺点|Cons|不足)[\s:：]*<\/[^>]+>\s*<ul[^>]*>([\s\S]*?)<\/ul>/i);
+  if (consMatch) {
+    for (const li of consMatch[1].matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)) {
+      const t = stripTags(li[1]);
+      if (t && cons.length < 6) cons.push(t.slice(0, 140));
+    }
+  }
+
+  return {
+    url,
+    title: title.slice(0, 220),
+    ...(brand ? { brand: brand.slice(0, 80) } : {}),
+    ...(price !== undefined ? { price } : {}),
+    ...(price !== undefined
+      ? { priceText: `${currency ?? "USD"} ${price}` }
+      : {}),
+    ...(currency ? { currency: currency.slice(0, 12) } : {}),
+    ...(availability ? { availability: availability.slice(0, 60) } : {}),
+    ...(rating !== undefined ? { rating } : {}),
+    ...(reviewCount !== undefined ? { reviewCount } : {}),
+    images,
+    description: description.slice(0, 600),
+    specs,
+    pros,
+    cons,
+    source,
+  };
+}
+
+export function parseDuckDuckGoHtml(html: string): SearchResultItem[] {
+  const items: SearchResultItem[] = [];
+  const linkRe =
+    /<a\b[^>]*class\s*=\s*["'][^"']*result__a[^"']*["'][^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  const snippetRe =
+    /<(?:a|div|span)\b[^>]*class\s*=\s*["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/(?:a|div|span)>/gi;
+
+  const links: Array<{ url: string; title: string; index: number }> = [];
+  let m: RegExpExecArray | null;
+  while ((m = linkRe.exec(html)) !== null) {
+    let href = decodeHtmlEntities(m[1].trim());
+    if (href.startsWith("//")) href = "https:" + href;
+    try {
+      const parsed = new URL(href, "https://html.duckduckgo.com");
+      const uddg = parsed.searchParams.get("uddg");
+      if (uddg) href = uddg;
+    } catch {
+      /* keep raw */
+    }
+    if (!/^https?:\/\//i.test(href)) continue;
+    const title = stripTags(m[2]);
+    if (!title) continue;
+    links.push({ url: href, title: title.slice(0, 240), index: m.index });
+  }
+
+  const snippets: Array<{ text: string; index: number }> = [];
+  while ((m = snippetRe.exec(html)) !== null) {
+    snippets.push({ text: stripTags(m[1]).slice(0, 500), index: m.index });
+  }
+
+  for (let i = 0; i < links.length && items.length < 15; i += 1) {
+    const cur = links[i];
+    const nextIdx = links[i + 1]?.index ?? Infinity;
+    const snip = snippets.find((s) => s.index > cur.index && s.index < nextIdx);
+    if (!items.some((x) => x.url === cur.url)) {
+      items.push({
+        title: cur.title,
+        url: cur.url,
+        snippet: snip?.text ?? "",
+        source: "duckduckgo",
+      });
+    }
+  }
+  return items;
+}
+
+export function parseRssOrAtomFeed(
+  xml: string,
+  sourceLabel = "rss",
+): SearchResultItem[] {
+  const parser = new SaxesParser();
+  const items: SearchResultItem[] = [];
+  let inEntry = false;
+  let field = "";
+  let current: {
+    id?: string;
+    title: string;
+    url: string;
+    snippet: string;
+    publishedAt?: string;
+    authors: string[];
+  } | null = null;
+
+  parser.on("doctype", () => {
+    throw new Error("Blocked XML DOCTYPE declaration.");
+  });
+
+  parser.on("opentag", (tag) => {
+    const name = tag.name.toLowerCase();
+    if (name === "item" || name === "entry") {
+      inEntry = true;
+      current = { title: "", url: "", snippet: "", authors: [] };
+      field = "";
+      return;
+    }
+    if (!inEntry || !current) return;
+    field = name;
+    if (name === "link" && typeof tag.attributes.href === "string") {
+      const rel = String(tag.attributes.rel ?? "alternate").toLowerCase();
+      if (!current.url || rel === "alternate") {
+        current.url = String(tag.attributes.href).trim();
+      }
+    }
+  });
+
+  const appendText = (text: string) => {
+    if (!inEntry || !current) return;
+    if (field === "title") current.title += text;
+    else if (field === "link" && !current.url.startsWith("http")) current.url += text;
+    else if (field === "description" || field === "summary" || field === "content") {
+      if (current.snippet.length < 1200) current.snippet += text;
+    } else if (field === "pubdate" || field === "published" || field === "updated") {
+      current.publishedAt = (current.publishedAt ?? "") + text;
+    } else if (field === "id" || field === "guid") {
+      current.id = (current.id ?? "") + text;
+    } else if (field === "name" || field === "author") {
+      const clean = text.trim();
+      if (clean) current.authors.push(clean);
+    }
+  };
+
+  parser.on("text", appendText);
+  parser.on("cdata", appendText);
+
+  parser.on("closetag", (tag) => {
+    const name = tag.name.toLowerCase();
+    if ((name === "item" || name === "entry") && current) {
+      const title = stripTags(current.title).slice(0, 260);
+      const url = current.url.trim();
+      if (title && /^https?:\/\//i.test(url)) {
+        items.push({
+          ...(current.id ? { id: current.id.trim().slice(0, 120) } : {}),
+          title,
+          url,
+          snippet: stripTags(current.snippet).slice(0, 600),
+          source: sourceLabel,
+          ...(current.publishedAt
+            ? { publishedAt: current.publishedAt.trim().slice(0, 40) }
+            : {}),
+          ...(current.authors.length
+            ? { extra: { authors: current.authors.slice(0, 6).join(", ") } }
+            : {}),
+        });
+      }
+      inEntry = false;
+      current = null;
+      field = "";
+      return;
+    }
+    if (field === name) field = "";
+  });
+
+  parser.write(xml).close();
+  return items.slice(0, 30);
+}

@@ -14,7 +14,10 @@ import {
   type AntigravityEffort,
 } from "../antigravity.ts";
 import { say } from "../locale.ts";
-import { readRuntimeConfigForEnv } from "../runtimeConfig.ts";
+import {
+  readRuntimeConfigForEnv,
+  resolveAuthorizedLocalDir,
+} from "../runtimeConfig.ts";
 import {
   probeAgUiCapabilities,
   runAgUiInfer,
@@ -146,6 +149,10 @@ export function createAntigravityProvider(
         "modelId" in data ? normalizeModelOverride(data.modelId) : undefined;
       const reqEffort =
         "effort" in data ? normalizeEffortOverride(data.effort) : undefined;
+      const authorizedDir = resolveAuthorizedLocalDir(
+        "localDir" in data ? data.localDir : undefined,
+        env,
+      );
       const effModel = reqModel ?? cfg.model;
       const effEffort = reqEffort ?? cfg.effort;
       if (cfg.mode === "ag-ui") {
@@ -170,6 +177,7 @@ export function createAntigravityProvider(
               model: effModel,
               effort: effEffort,
               providerId: "antigravity",
+              ...(authorizedDir ? { authorizedDir } : {}),
             },
             signal,
             reportUsage,
@@ -178,7 +186,11 @@ export function createAntigravityProvider(
       }
       return executeAgy(
         data,
-        { model: effModel, effort: effEffort },
+        {
+          model: effModel,
+          effort: effEffort,
+          ...(authorizedDir ? { authorizedDir } : {}),
+        },
         signal,
         reportUsage,
         env,
@@ -189,6 +201,7 @@ export function createAntigravityProvider(
       const cfg = getConfig();
       const reqModel = normalizeModelOverride(data.modelId);
       const reqEffort = normalizeEffortOverride(data.effort);
+      const authorizedDir = resolveAuthorizedLocalDir(data.localDir, env);
       const effModel = reqModel ?? cfg.model;
       const effEffort = reqEffort ?? cfg.effort;
       if (cfg.mode === "ag-ui") {
@@ -216,6 +229,7 @@ export function createAntigravityProvider(
               model: effModel,
               effort: effEffort,
               providerId: "antigravity",
+              ...(authorizedDir ? { authorizedDir } : {}),
             },
             ctx,
             emit,
@@ -226,7 +240,11 @@ export function createAntigravityProvider(
       }
       return streamAgy(
         data,
-        { model: effModel, effort: effEffort },
+        {
+          model: effModel,
+          effort: effEffort,
+          ...(authorizedDir ? { authorizedDir } : {}),
+        },
         ctx,
         emit,
         signal,

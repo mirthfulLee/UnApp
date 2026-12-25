@@ -60,6 +60,15 @@ export const isAuthUrl = (url?: string): boolean =>
 export const isWorkspaceUrl = (url?: string): boolean =>
   Boolean(url && url.length <= 512 && WORKSPACE_PATHS.has(url.split("?")[0]));
 
+const PLUGIN_PATHS = new Set([
+  "/api/plugins",
+  "/api/plugins/update",
+  "/api/plugins/invoke",
+]);
+
+export const isPluginsUrl = (url?: string): boolean =>
+  Boolean(url && PLUGIN_PATHS.has(url));
+
 export const isRuntimeSettingsUrl = (url?: string): boolean =>
   url === "/api/runtime/settings";
 
@@ -121,6 +130,28 @@ export function allowedAgentModels(
     req.headers["sec-fetch-site"] === "same-origin" &&
     req.headers["x-personal-agent"] === "1"
   );
+}
+
+export function allowedPlugins(
+  req: Pick<IncomingMessage, "url" | "method" | "headers">,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (!isPluginsUrl(req.url) || !isAllowedRequestHost(req.headers.host, env)) {
+    return false;
+  }
+  if (req.url === "/api/plugins" && req.method === "GET") {
+    return (
+      req.headers["sec-fetch-site"] === "same-origin" &&
+      req.headers["x-personal-agent"] === "1"
+    );
+  }
+  if (
+    (req.url === "/api/plugins/update" || req.url === "/api/plugins/invoke") &&
+    req.method === "POST"
+  ) {
+    return sameOriginJsonPost(req.headers, maxBytes, env);
+  }
+  return false;
 }
 
 export function allowedRuntimeSettings(

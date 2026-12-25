@@ -284,6 +284,7 @@ export const command = z.strictObject({
     .regex(SAFE_MODEL_ID_RE)
     .optional(),
   effort: z.enum(reasoningEfforts).optional(),
+  localDir: z.string().trim().min(1).max(1024).optional(),
   routing: z.enum(["assess", "solo"]).optional(),
   app: definition.optional(),
   text: z

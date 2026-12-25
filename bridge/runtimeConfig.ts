@@ -27,6 +27,10 @@ import {
   type UnifiedAgentId,
 } from "./providers/agentIds.ts";
 import { service, type Service } from "../src/services/contracts.ts";
+import {
+  storedServicePluginsConfigSchema,
+  type StoredServicePluginsConfig,
+} from "../src/servicePluginTypes.ts";
 import type { ModelProviderId } from "./providers/types.ts";
 
 export class RuntimeConfigError extends Error {
@@ -95,6 +99,8 @@ const storedRuntimeConfigSchema = z.strictObject({
   customAcp: storedCustomAcpSchema.optional(),
   openaiCompatible: storedOpenAISchema.optional(),
   localFilesRoot: z.string().trim().max(1024).nullable().optional(),
+  allowedLocalDirs: z.array(z.string().trim().min(1).max(1024)).max(16).optional(),
+  servicePlugins: storedServicePluginsConfigSchema.optional(),
 });
 
 export type StoredRuntimeConfig = z.infer<typeof storedRuntimeConfigSchema>;
@@ -171,6 +177,7 @@ export const runtimeSettingsUpdateSchema = z.strictObject({
     })
     .optional(),
   localFilesRoot: z.string().trim().max(1024).nullable().optional(),
+  allowedLocalDirs: z.array(z.string().trim().min(1).max(1024)).max(16).optional(),
 });
 export type RuntimeSettingsUpdate = z.infer<typeof runtimeSettingsUpdateSchema>;
 
@@ -212,7 +219,43 @@ export function migrateRuntimeConfig(
     ...(raw.openaiCompatible
       ? { openaiCompatible: { ...raw.openaiCompatible } }
       : {}),
+    ...(raw.allowedLocalDirs
+      ? { allowedLocalDirs: Array.from(new Set(raw.allowedLocalDirs)) }
+      : {}),
+    ...(raw.servicePlugins
+      ? {
+          servicePlugins: {
+            ...(raw.servicePlugins.enabledPluginIds
+              ? { enabledPluginIds: Array.from(new Set(raw.servicePlugins.enabledPluginIds)) }
+              : {}),
+            ...(raw.servicePlugins.pluginPrefs
+              ? {
+                  pluginPrefs: Object.fromEntries(
+                    Object.entries(raw.servicePlugins.pluginPrefs).map(([k, v]) => [k, { ...v }]),
+                  ),
+                }
+              : {}),
+            ...(raw.servicePlugins.customPlugins
+              ? { customPlugins: raw.servicePlugins.customPlugins.map((c) => ({ ...c })) }
+              : {}),
+          },
+        }
+      : {}),
   };
+
+  if (
+    !migrated.allowedLocalDirs &&
+    typeof migrated.localFilesRoot === "string" &&
+    migrated.localFilesRoot.trim()
+  ) {
+    migrated.allowedLocalDirs = [migrated.localFilesRoot.trim()];
+  } else if (
+    migrated.allowedLocalDirs &&
+    migrated.allowedLocalDirs.length > 0 &&
+    migrated.localFilesRoot === undefined
+  ) {
+    migrated.localFilesRoot = migrated.allowedLocalDirs[0];
+  }
 
   if (
     !migrated.agUi &&
@@ -506,15 +549,89 @@ export function effectiveLocalFilesRoot(
   const envRoot = env.UNAPP_LOCAL_FILES_ROOT?.trim();
   if (envRoot) return { root: envRoot, source: "env" };
   const cfg = readRuntimeConfig(env);
-  if (cfg.localFilesRoot?.trim()) {
+  const candidate = cfg.localFilesRoot?.trim() || cfg.allowedLocalDirs?.[0]?.trim();
+  if (candidate) {
     try {
-      const checked = validateLocalFilesRoot(cfg.localFilesRoot);
+      const checked = validateLocalFilesRoot(candidate);
       return { root: checked.realPath, source: "config" };
     } catch {
       return { root: undefined, source: "sample" };
     }
   }
   return { root: undefined, source: "sample" };
+}
+
+export function effectiveAllowedLocalDirs(
+  env: NodeJS.ProcessEnv = process.env,
+): string[] {
+  const out: string[] = [];
+  const pushValid = (raw?: string | null) => {
+    if (!raw?.trim()) return;
+    try {
+      const checked = validateLocalFilesRoot(raw);
+      if (!out.includes(checked.realPath)) out.push(checked.realPath);
+    } catch {
+      /* skip invalid or missing persisted dir */
+    }
+  };
+  pushValid(env.UNAPP_LOCAL_FILES_ROOT);
+  const cfg = readRuntimeConfigForEnv(env);
+  if (Array.isArray(cfg.allowedLocalDirs)) {
+    for (const dir of cfg.allowedLocalDirs) pushValid(dir);
+  }
+  pushValid(cfg.localFilesRoot);
+  return out;
+}
+
+/**
+ * Resolve an authorized read-only local folder for underlying Coding Agents (R13).
+ * - When `requestedDir` is provided, it MUST pass `validateLocalFilesRoot` AND sit inside
+ *   one of the configured `allowedLocalDirs` (fail-closed: throws RuntimeConfigError otherwise).
+ * - When `requestedDir` is omitted, returns the first configured allowed dir only if `fallbackDefault` is true.
+ */
+export function resolveAuthorizedLocalDir(
+  requestedDir?: string | null,
+  env: NodeJS.ProcessEnv = process.env,
+  opts: { fallbackDefault?: boolean } = {},
+): string | undefined {
+  const allowedDirs = effectiveAllowedLocalDirs(env);
+  if (requestedDir && requestedDir.trim()) {
+    const validated = validateLocalFilesRoot(requestedDir);
+    const permitted = allowedDirs.some((allowed) =>
+      isSameOrInside(allowed, validated.realPath),
+    );
+    if (!permitted) {
+      throw new RuntimeConfigError(
+        "invalid_root",
+        "Blocked: requested localDir is not in authorized allowedLocalDirs.",
+      );
+    }
+    return validated.realPath;
+  }
+  if (opts.fallbackDefault && allowedDirs.length > 0) {
+    return allowedDirs[0];
+  }
+  return undefined;
+}
+
+export function readServicePluginsConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): StoredServicePluginsConfig {
+  return readRuntimeConfigForEnv(env).servicePlugins ?? {};
+}
+
+export function writeServicePluginsConfig(
+  servicePlugins: StoredServicePluginsConfig,
+  env: NodeJS.ProcessEnv = process.env,
+): StoredServicePluginsConfig {
+  const checked = storedServicePluginsConfigSchema.parse(servicePlugins);
+  const current = readRuntimeConfig(env);
+  const next: StoredRuntimeConfig = {
+    ...current,
+    servicePlugins: checked,
+  };
+  writeRuntimeConfig(next, env);
+  return checked;
 }
 
 export function updateRuntimeSettings(
@@ -566,6 +683,12 @@ export function updateRuntimeSettings(
       : {}),
     ...(current.localFilesRoot !== undefined
       ? { localFilesRoot: current.localFilesRoot }
+      : {}),
+    ...(current.allowedLocalDirs
+      ? { allowedLocalDirs: [...current.allowedLocalDirs] }
+      : {}),
+    ...(current.servicePlugins
+      ? { servicePlugins: current.servicePlugins }
       : {}),
   };
 
@@ -922,14 +1045,40 @@ export function updateRuntimeSettings(
   }
 
   let localFilesRootChanged = false;
+  if (patch.allowedLocalDirs !== undefined) {
+    const validatedDirs: string[] = [];
+    for (const rawDir of patch.allowedLocalDirs) {
+      const checked = validateLocalFilesRoot(rawDir);
+      if (!validatedDirs.includes(checked.realPath)) {
+        validatedDirs.push(checked.realPath);
+      }
+    }
+    const prevFirst = current.localFilesRoot ?? current.allowedLocalDirs?.[0] ?? null;
+    next.allowedLocalDirs = validatedDirs;
+    if (patch.localFilesRoot === undefined) {
+      next.localFilesRoot = validatedDirs[0] ?? null;
+      localFilesRootChanged = prevFirst !== next.localFilesRoot;
+    }
+  }
   if (patch.localFilesRoot !== undefined) {
     const prevRoot = current.localFilesRoot ?? null;
     if (patch.localFilesRoot === null || patch.localFilesRoot === "") {
       next.localFilesRoot = null;
+      if (patch.allowedLocalDirs === undefined) {
+        next.allowedLocalDirs = (next.allowedLocalDirs ?? []).filter(
+          (d) => d !== prevRoot,
+        );
+      }
       localFilesRootChanged = prevRoot !== null;
     } else {
       const validated = validateLocalFilesRoot(patch.localFilesRoot);
       next.localFilesRoot = validated.realPath;
+      if (patch.allowedLocalDirs === undefined) {
+        const rest = (next.allowedLocalDirs ?? []).filter(
+          (d) => d !== validated.realPath,
+        );
+        next.allowedLocalDirs = [validated.realPath, ...rest].slice(0, 16);
+      }
       localFilesRootChanged = prevRoot !== validated.realPath;
     }
   }
@@ -1046,6 +1195,7 @@ export type PublicRuntimeSettings = {
   };
   localFiles: {
     configuredRoot: string | null;
+    allowedDirs?: string[];
     effectiveLabel: string;
     mode: "custom" | "sample";
     source: "env" | "config" | "sample";

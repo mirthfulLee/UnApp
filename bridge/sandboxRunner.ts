@@ -3,7 +3,7 @@ import {
   type ChildProcess,
   type ChildProcessByStdio,
 } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
@@ -187,6 +187,34 @@ export async function createIsolatedCwd(prefix: string): Promise<IsolatedCwd> {
       await rm(cwd, { recursive: true, force: true }).catch(() => {});
     },
   };
+}
+
+/**
+ * Resolve a working directory for a Coding Agent turn:
+ * - If `authorizedDir` is provided (already verified against allowedLocalDirs),
+ *   mounts that directory directly in read-only mode and NEVER deletes it on cleanup.
+ * - Otherwise creates an isolated temporary directory that is cleaned up after the turn.
+ */
+export async function resolveReadOnlyWorkspaceCwd(
+  authorizedDir: string | undefined,
+  fallbackPrefix: string,
+): Promise<IsolatedCwd & { isAuthorizedDir: boolean }> {
+  const trimmed = authorizedDir?.trim();
+  if (trimmed) {
+    const realPath = realpathSync(trimmed);
+    if (!statSync(realPath).isDirectory()) {
+      throw new Error("authorized_dir_not_directory");
+    }
+    return {
+      cwd: realPath,
+      isAuthorizedDir: true,
+      async cleanup() {
+        /* Never modify or delete user's authorized directory */
+      },
+    };
+  }
+  const isolated = await createIsolatedCwd(fallbackPrefix);
+  return { ...isolated, isAuthorizedDir: false };
 }
 
 export function spawnSandboxedProcess(opts: {

@@ -8,6 +8,7 @@ import {
   streamCodexAppServer,
   type CodexAppServerRunOptions,
 } from "../codexAppServer.ts";
+import { resolveAuthorizedLocalDir } from "../runtimeConfig.ts";
 import {
   normalizeEffortOverride,
   normalizeModelOverride,
@@ -74,10 +75,17 @@ export function createCodexProvider(
       const reqEffort =
         opts.effort ??
         ("effort" in data ? normalizeEffortOverride(data.effort) : undefined);
+      const reqLocalDir =
+        opts.authorizedDir ??
+        resolveAuthorizedLocalDir(
+          "localDir" in data ? data.localDir : undefined,
+          env,
+        );
       const runOpts: CodexAppServerRunOptions = {
         ...opts,
         ...(reqModel ? { model: reqModel } : {}),
         ...(reqEffort ? { effort: reqEffort } : {}),
+        ...(reqLocalDir ? { authorizedDir: reqLocalDir } : {}),
       };
       if (preferExec) {
         return execute(data, signal, reportUsage);
@@ -102,10 +110,13 @@ export function createCodexProvider(
     ) {
       const reqModel = opts.model ?? normalizeModelOverride(data.modelId);
       const reqEffort = opts.effort ?? normalizeEffortOverride(data.effort);
+      const reqLocalDir =
+        opts.authorizedDir ?? resolveAuthorizedLocalDir(data.localDir, env);
       const runOpts: CodexAppServerRunOptions = {
         ...opts,
         ...(reqModel ? { model: reqModel } : {}),
         ...(reqEffort ? { effort: reqEffort } : {}),
+        ...(reqLocalDir ? { authorizedDir: reqLocalDir } : {}),
       };
       if (!preferExec) {
         const hasAppServer = await checkCodexAppServerSupport(

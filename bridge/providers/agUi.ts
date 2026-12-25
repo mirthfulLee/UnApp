@@ -19,6 +19,7 @@ import { readRuntimeConfigForEnv } from "../runtimeConfig.ts";
 import {
   STREAM_SYSTEM_PROMPT,
   StreamOpCollector,
+  buildOptimizedStreamPrompt,
   parseIntentOrOpsText,
   stripCodeFences,
 } from "./streamOps.ts";
@@ -159,7 +160,7 @@ function mapAgUiError(
   return new BridgeError("failed");
 }
 
-function buildAgUiMessages(systemPrompt: string, payload: unknown): Message[] {
+function buildAgUiMessages(systemPrompt: string, userContent: string): Message[] {
   return [
     {
       id: `sys-${randomUUID()}`,
@@ -169,7 +170,7 @@ function buildAgUiMessages(systemPrompt: string, payload: unknown): Message[] {
     {
       id: `usr-${randomUUID()}`,
       role: "user",
-      content: JSON.stringify(payload),
+      content: userContent,
     },
   ];
 }
@@ -231,9 +232,10 @@ export async function runAgUiStream(
   let structuredCandidate: unknown;
   let totalTextBytes = 0;
 
+  const optimized = buildOptimizedStreamPrompt(data);
   const agent = createScopedAgUiAgent(
     cfg,
-    buildAgUiMessages(STREAM_SYSTEM_PROMPT, data),
+    buildAgUiMessages(optimized.staticPrefix, optimized.dynamicSuffix),
     (status) => {
       httpStatus = status;
     },
@@ -377,10 +379,12 @@ export async function runAgUiInfer(
   const splitIdx = promptText.lastIndexOf("\n");
   const systemText =
     splitIdx > 0 ? promptText.slice(0, splitIdx) : STREAM_SYSTEM_PROMPT;
+  const userText =
+    splitIdx > 0 ? promptText.slice(splitIdx + 1) : JSON.stringify(data);
 
   const agent = createScopedAgUiAgent(
     cfg,
-    buildAgUiMessages(systemText, data),
+    buildAgUiMessages(systemText, userText),
     (status) => {
       httpStatus = status;
     },

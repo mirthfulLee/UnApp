@@ -19,14 +19,15 @@ import {
   buildSandboxedEnv,
   classifyCliFailure,
   createIsolatedCwd,
+  resolveReadOnlyWorkspaceCwd,
   runSandboxedProbe,
   spawnSandboxedProcess,
   type SandboxedEnvironment,
 } from "./sandboxRunner.ts";
 import { getAcpDialect, parseSemverVersion } from "./acpDialect.ts";
 import {
-  STREAM_SYSTEM_PROMPT,
   StreamOpCollector,
+  buildOptimizedStreamPrompt,
   normalizeUsage,
   parseIntentOrOpsText,
   stripCodeFences,
@@ -39,6 +40,7 @@ export type AntigravityEffort = (typeof ANTIGRAVITY_EFFORTS)[number];
 export type AntigravityCliOptions = {
   model?: string;
   effort?: ReasoningEffort;
+  authorizedDir?: string;
 };
 
 export type AgyClientInfo = {
@@ -395,7 +397,7 @@ export function parseAgyStreamJsonLine(
 }
 
 function buildStreamPrompt(data: Command): string {
-  return `${STREAM_SYSTEM_PROMPT}\n${JSON.stringify(data)}`;
+  return buildOptimizedStreamPrompt(data).fullPrompt;
 }
 
 export async function executeAgy(
@@ -412,9 +414,13 @@ export async function executeAgy(
   const batch = "evidence" in data ? data : undefined;
   const delegating = "brief" in data;
 
-  const isolated = await createIsolatedCwd("unapp-agy-run-");
+  const isolatedSchema = await createIsolatedCwd("unapp-agy-schema-");
+  const workspace = await resolveReadOnlyWorkspaceCwd(
+    opts.authorizedDir,
+    "unapp-agy-run-",
+  );
   try {
-    const schemaPath = join(isolated.cwd, "intent.json");
+    const schemaPath = join(isolatedSchema.cwd, "intent.json");
     await writeFile(schemaPath, buildIntentSchemaJson(data), { mode: 0o600 });
     const argv = buildAgyArgs({
       prompt: buildPromptForData(data),
@@ -425,7 +431,7 @@ export async function executeAgy(
     const handle = spawnSandboxedProcess({
       executable: clientInfo.executable,
       args: argv,
-      cwd: isolated.cwd,
+      cwd: workspace.cwd,
       env: clientInfo.environment,
       signal,
       stdinMode: "close",
@@ -521,7 +527,8 @@ export async function executeAgy(
       throw new BridgeError("invalid");
     }
   } finally {
-    await isolated.cleanup();
+    await workspace.cleanup();
+    await isolatedSchema.cleanup();
   }
 }
 
@@ -537,9 +544,13 @@ export async function streamAgy(
   const clientInfo = resolveAgyClient({ env });
   if (!clientInfo.found) throw new BridgeError("unavailable");
 
-  const isolated = await createIsolatedCwd("unapp-agy-stream-");
+  const isolatedSchema = await createIsolatedCwd("unapp-agy-stream-schema-");
+  const workspace = await resolveReadOnlyWorkspaceCwd(
+    opts.authorizedDir,
+    "unapp-agy-stream-",
+  );
   try {
-    const schemaPath = join(isolated.cwd, "intent.json");
+    const schemaPath = join(isolatedSchema.cwd, "intent.json");
     await writeFile(schemaPath, buildIntentSchemaJson(data), { mode: 0o600 });
     const argv = buildAgyArgs({
       prompt: buildStreamPrompt(data),
@@ -550,7 +561,7 @@ export async function streamAgy(
     const handle = spawnSandboxedProcess({
       executable: clientInfo.executable,
       args: argv,
-      cwd: isolated.cwd,
+      cwd: workspace.cwd,
       env: clientInfo.environment,
       signal,
       stdinMode: "close",
@@ -635,6 +646,7 @@ export async function streamAgy(
       signal,
     });
   } finally {
-    await isolated.cleanup();
+    await workspace.cleanup();
+    await isolatedSchema.cleanup();
   }
 }

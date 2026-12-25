@@ -23,13 +23,13 @@ import {
 } from "./codex.ts";
 import {
   classifyCliFailure,
-  createIsolatedCwd,
+  resolveReadOnlyWorkspaceCwd,
   spawnSandboxedProcess,
   type SandboxedEnvironment,
 } from "./sandboxRunner.ts";
 import {
-  STREAM_SYSTEM_PROMPT,
   StreamOpCollector,
+  buildOptimizedStreamPrompt,
   normalizeUsage,
   parseIntentOrOpsText,
   stripCodeFences,
@@ -59,8 +59,57 @@ export type CodexAppServerRunOptions = {
   skipMcpAccessCheck?: boolean;
   model?: string;
   effort?: ReasoningEffort;
+  authorizedDir?: string;
   onApprovalDenied?: (ev: CodexAppServerApprovalEvent) => void;
 };
+
+export function buildCodexThreadStartParams(opts: {
+  cwd: string;
+  model?: string;
+}): Record<string, unknown> {
+  const safeModel = normalizeModelOverride(opts.model);
+  const params: Record<string, unknown> = {
+    cwd: opts.cwd,
+    approvalPolicy: "never",
+    sandbox: "read-only",
+    ephemeral: true,
+    developerInstructions: "",
+  };
+  if (safeModel) params.model = safeModel;
+  return params;
+}
+
+export function buildCodexTurnStartParams(opts: {
+  threadId: string;
+  cwd: string;
+  promptText: string;
+  model?: string;
+  effort?: ReasoningEffort;
+  outputSchema?: unknown;
+}): Record<string, unknown> {
+  const safeModel = normalizeModelOverride(opts.model);
+  const safeEffort = normalizeEffortOverride(opts.effort);
+  const params: Record<string, unknown> = {
+    threadId: opts.threadId,
+    cwd: opts.cwd,
+    approvalPolicy: "never",
+    sandboxPolicy: {
+      type: "readOnly",
+      networkAccess: false,
+    },
+    input: [
+      {
+        type: "text",
+        text: opts.promptText,
+        text_elements: [],
+      },
+    ],
+  };
+  if (safeModel) params.model = safeModel;
+  if (safeEffort) params.effort = safeEffort;
+  if (opts.outputSchema !== undefined) params.outputSchema = opts.outputSchema;
+  return params;
+}
 
 export function buildAppServerArgs(
   disabledMcpServers: readonly string[] = [],
@@ -185,7 +234,7 @@ function validateStructuredOutput(
 }
 
 function buildStreamPrompt(data: Command): string {
-  return `${STREAM_SYSTEM_PROMPT}\n${JSON.stringify(data)}`;
+  return buildOptimizedStreamPrompt(data).fullPrompt;
 }
 
 type PendingRequest = {
@@ -535,19 +584,10 @@ export async function runCodexAppServerTurn(params: {
     if (params.signal.aborted) throw new BridgeError("timeout");
     sendNotification("initialized");
 
-    const safeModel = normalizeModelOverride(params.model);
-    const safeEffort = normalizeEffortOverride(params.effort);
-
-    const threadStartParams: Record<string, unknown> = {
+    const threadStartParams = buildCodexThreadStartParams({
       cwd: params.cwd,
-      approvalPolicy: "never",
-      sandbox: "read-only",
-      ephemeral: true,
-      developerInstructions: "",
-    };
-    if (safeModel) {
-      threadStartParams.model = safeModel;
-    }
+      model: params.model,
+    });
 
     const threadRes = (await sendRequest<{ thread?: { id?: string } }>(
       "thread/start",
@@ -562,31 +602,14 @@ export async function runCodexAppServerTurn(params: {
 
     if (params.signal.aborted) throw new BridgeError("timeout");
 
-    const turnParams: Record<string, unknown> = {
+    const turnParams = buildCodexTurnStartParams({
       threadId,
       cwd: params.cwd,
-      approvalPolicy: "never",
-      sandboxPolicy: {
-        type: "readOnly",
-        networkAccess: false,
-      },
-      input: [
-        {
-          type: "text",
-          text: params.promptText,
-          text_elements: [],
-        },
-      ],
-    };
-    if (safeModel) {
-      turnParams.model = safeModel;
-    }
-    if (safeEffort) {
-      turnParams.effort = safeEffort;
-    }
-    if (params.outputSchema !== undefined) {
-      turnParams.outputSchema = params.outputSchema;
-    }
+      promptText: params.promptText,
+      model: params.model,
+      effort: params.effort,
+      outputSchema: params.outputSchema,
+    });
 
     const turnRes = (await sendRequest<{ turn?: { id?: string } }>(
       "turn/start",
@@ -642,10 +665,13 @@ export async function executeCodexAppServer(
   reportUsage?: (header: string) => void,
   opts: CodexAppServerRunOptions = {},
 ): Promise<unknown> {
-  const isolated = await createIsolatedCwd("unapp-codex-appserver-");
+  const workspace = await resolveReadOnlyWorkspaceCwd(
+    opts.authorizedDir,
+    "unapp-codex-appserver-",
+  );
   try {
     const disabledMcpServers = await resolveDisabledMcpServers(
-      isolated.cwd,
+      workspace.cwd,
       signal,
       opts,
     );
@@ -664,7 +690,7 @@ export async function executeCodexAppServer(
       opts.effort ?? ("effort" in data ? normalizeEffortOverride(data.effort) : undefined);
 
     const res = await runCodexAppServerTurn({
-      cwd: isolated.cwd,
+      cwd: workspace.cwd,
       promptText: buildPromptForData(data),
       outputSchema,
       disabledMcpServers,
@@ -699,7 +725,7 @@ export async function executeCodexAppServer(
       throw new BridgeError("invalid");
     }
   } finally {
-    await isolated.cleanup();
+    await workspace.cleanup();
   }
 }
 
@@ -711,10 +737,13 @@ export async function streamCodexAppServer(
   reportUsage?: (header: string) => void,
   opts: CodexAppServerRunOptions = {},
 ): Promise<void> {
-  const isolated = await createIsolatedCwd("unapp-codex-stream-");
+  const workspace = await resolveReadOnlyWorkspaceCwd(
+    opts.authorizedDir,
+    "unapp-codex-stream-",
+  );
   try {
     const disabledMcpServers = await resolveDisabledMcpServers(
-      isolated.cwd,
+      workspace.cwd,
       signal,
       opts,
     );
@@ -727,7 +756,7 @@ export async function streamCodexAppServer(
     let finalText = "";
     try {
       const res = await runCodexAppServerTurn({
-        cwd: isolated.cwd,
+        cwd: workspace.cwd,
         promptText: buildStreamPrompt(data),
         disabledMcpServers,
         executable: opts.executable,
@@ -755,6 +784,6 @@ export async function streamCodexAppServer(
       signal,
     });
   } finally {
-    await isolated.cleanup();
+    await workspace.cleanup();
   }
 }

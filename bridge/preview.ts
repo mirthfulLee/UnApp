@@ -29,11 +29,13 @@ import {
   allowed,
   allowedAgentModels,
   allowedAuth,
+  allowedPlugins,
   allowedRuntimeSettings,
   allowedWorkspace,
   beginSse,
   isAgentModelsUrl,
   isAuthUrl,
+  isPluginsUrl,
   isRuntimeSettingsUrl,
   isStreamIntentUrl,
   isWorkspaceUrl,
@@ -48,11 +50,19 @@ import { getWorkspaceDb } from "./workspaceDb.ts";
 import { closeHosts, handleMcp, resetServiceLinks } from "./host.ts";
 import {
   RuntimeConfigError,
+  effectiveAllowedLocalDirs,
   effectiveLocalFilesRoot,
   readRuntimeConfig,
+  resolveAuthorizedLocalDir,
   summarizeMcpConnectors,
   updateRuntimeSettings,
 } from "./runtimeConfig.ts";
+import {
+  invokeServicePlugin,
+  listServicePlugins,
+  updateServicePlugins,
+} from "./servicePlugins.ts";
+import { PluginDriverError } from "./pluginDrivers/httpSafe.ts";
 import { resolveWorkspaceRoot } from "./localFiles.ts";
 import { resolve } from "node:path";
 import { callback, google, resetGoogleSessions } from "./google.ts";
@@ -418,6 +428,7 @@ async function buildRuntimeSettingsResponse(signal: AbortSignal) {
     },
     localFiles: {
       configuredRoot: cfg.localFilesRoot ?? null,
+      allowedDirs: effectiveAllowedLocalDirs(env),
       effectiveLabel,
       mode,
       source: effRoot.source,
@@ -471,6 +482,55 @@ async function handleAgentModelsRoute(
     return send(res, catalog);
   } catch {
     return send(res, { error: "failed" }, 500);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function handlePluginsRoute(
+  req: IncomingMessage,
+  res: ServerResponse,
+) {
+  if (!remoteAllowed(req) || !allowedPlugins(req)) {
+    return send(res, { error: "input" }, 403);
+  }
+  if (isAccessAuthRequired() && !accessAuth.isAuthenticated(req)) {
+    return send(res, { error: "unauthorized", authRequired: true }, 401);
+  }
+  res.setHeader("X-Unapp-Usage", "none");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  res.once("close", () => controller.abort());
+  try {
+    if (req.url === "/api/plugins" && req.method === "GET") {
+      return send(res, listServicePlugins());
+    }
+    const raw = await readBody(req, maxBytes);
+    const body = JSON.parse(raw);
+    if (req.url === "/api/plugins/update" && req.method === "POST") {
+      return send(res, await updateServicePlugins(body));
+    }
+    if (req.url === "/api/plugins/invoke" && req.method === "POST") {
+      const result = await invokeServicePlugin(body, controller.signal);
+      return send(res, { ok: true, data: result });
+    }
+    return send(res, { error: "input" }, 404);
+  } catch (err) {
+    if ((err as { status?: number })?.status === 413) {
+      return send(res, { error: "payload_too_large" }, 413);
+    }
+    if (err instanceof PluginDriverError) {
+      return send(res, { ok: false, error: err.code, detail: err.message }, err.status);
+    }
+    return send(
+      res,
+      {
+        ok: false,
+        error: "invalid_input",
+        detail: err instanceof SyntaxError ? "Invalid JSON body." : "Invalid plugin request.",
+      },
+      400,
+    );
   } finally {
     clearTimeout(timeout);
   }
@@ -593,6 +653,8 @@ export const privateBridge: Plugin = {
           return handleWorkspaceRoute(req, res, unifiedScope);
         if (isAgentModelsUrl(req.url))
           return handleAgentModelsRoute(req, res);
+        if (isPluginsUrl(req.url))
+          return handlePluginsRoute(req, res);
         if (isRuntimeSettingsUrl(req.url))
           return handleRuntimeSettingsRoute(req, res);
         if (!remoteAllowed(req) || !allowed(req)) {
@@ -666,6 +728,13 @@ export const privateBridge: Plugin = {
             const parsed = streamCommand.safeParse(JSON.parse(raw));
             if (!parsed.success || !validateIntentPayloadGuards(parsed.data))
               return send(res, { error: "input" });
+            if (parsed.data.localDir) {
+              try {
+                resolveAuthorizedLocalDir(parsed.data.localDir);
+              } catch {
+                return send(res, { error: "input" }, 403);
+              }
+            }
             const query = parseStreamQuery(req.url);
             const rawWindowAgent = query.agentId ?? parsed.data.agentId;
             const requestedProvider = query.provider ?? parsed.data.provider;
@@ -764,6 +833,16 @@ export const privateBridge: Plugin = {
               !validateIntentPayloadGuards(data.data as { attachments?: unknown; surfaceContext?: unknown }))
           )
             return send(res, { error: "input" });
+          if (req.url === "/api/intent" && data?.success) {
+            const reqLocalDir = (data.data as { localDir?: string }).localDir;
+            if (reqLocalDir) {
+              try {
+                resolveAuthorizedLocalDir(reqLocalDir);
+              } catch {
+                return send(res, { error: "input" }, 403);
+              }
+            }
+          }
           const requestedWindowAgent =
             req.url === "/api/intent" && data?.success
               ? (data.data as { agentId?: string }).agentId
