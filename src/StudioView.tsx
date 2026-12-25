@@ -59,6 +59,7 @@ import {
   createNavigationState,
   currentNavEntry,
   defaultNavigationForArchetype,
+  ensureDefaultDetailView,
   navigateToBreadcrumb,
   type NavigationState,
   type NavParams,
@@ -189,7 +190,11 @@ export function Studio({
   const statusField = s.fields.find((f) => f.id === "status" && f.type === "choice");
   const categoryField = s.fields.find((f) => f.id === "category" && f.type === "choice");
   const navConfig = useMemo(
-    () => t.navigation ?? defaultNavigationForArchetype(archetypeId, s, lang),
+    () =>
+      ensureDefaultDetailView(
+        t.navigation ?? defaultNavigationForArchetype(archetypeId, s, lang),
+        lang,
+      ),
     [t.navigation, archetypeId, s.title, s.layout],
   );
   const activeNav = currentNavEntry(navState);
@@ -587,12 +592,25 @@ export function Studio({
                 local("Task detail", "任务详情"),
               );
             }
-          : undefined;
+          : () => {
+              inspectRow(r.id);
+              onSelectedChange?.(r.id);
+              openRowDetail(
+                r,
+                "detail",
+                archetypeId === "explore"
+                  ? local("Product detail", "商品详情")
+                  : local("Item detail", "条目详情"),
+              );
+            };
     return (
       <article
         key={r.id}
-        className={"stRow" + (inspected?.id === r.id ? " active" : "")}
+        className={
+          "stRow stRowClickable" + (inspected?.id === r.id ? " active" : "")
+        }
         data-row-id={r.id}
+        data-row-drilldown="true"
         onClick={onRowClick}
       >
         {visible.map((f) => (
@@ -1599,11 +1617,26 @@ export function Studio({
         <Suspense fallback={null}>
           <StudioSubView
             surfaceId={t.id}
+            archetypeId={archetypeId}
             spec={s}
             navState={navState}
             navConfig={navConfig}
             allRows={allRows}
             statusField={statusField}
+            compareIds={compareIds}
+            onToggleCompare={archetypeId === "explore" ? toggleCompareRow : undefined}
+            onOpenCompare={
+              archetypeId === "explore"
+                ? () =>
+                    executeUiAction({
+                      type: "navigate",
+                      viewId: "compare",
+                      label: local("Compare items", "方案对比"),
+                      params: { compareIds: activeCompareIds().join(",") },
+                      dynamicPrompt: compareViewDef?.dynamicPrompt,
+                    })
+                : undefined
+            }
             agentId={(t as Mini & { agentId?: string }).agentId ?? windowAgentId}
             modelId={(t as Mini & { modelId?: string }).modelId}
             effort={(t as Mini & { effort?: ReasoningEffort }).effort}

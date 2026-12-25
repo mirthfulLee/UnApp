@@ -331,7 +331,7 @@ export async function invokeImapMail(
 ): Promise<unknown> {
   if (isOfflinePluginsMode(ctx.env)) {
     if (method === "test_connection") {
-      return { ok: true, mailbox: "INBOX", readOnly: true, exists: 2, source: "imap-offline" };
+      return { ok: true, mailbox: "INBOX", readOnly: true, exists: 3, source: "imap-offline" };
     }
     if (method === "list_messages") {
       return {
@@ -341,21 +341,70 @@ export async function invokeImapMail(
           {
             id: "101",
             uid: 101,
-            subject: "Offline IMAP Subject",
-            from: "team@example.org",
-            date: "Fri, 26 Dec 2026 00:00:00 +0800",
+            subject: "周四产品评审议程与准备材料",
+            from: "Lin <lin@example.org>",
+            date: "2026-12-26 09:15",
+            snippet: "请提前查看最新界面交互原型与上线检查清单，会议室 A302 见。",
+            source: "imap-offline",
+          },
+          {
+            id: "102",
+            uid: 102,
+            subject: "您的酒店预订已确认 · 上海外滩悦享酒店",
+            from: "Booking Notice <stay@example.org>",
+            date: "2026-12-25 18:40",
+            snippet: "入住日期：12月28日，含双早及免费延迟退房至 14:00。",
+            source: "imap-offline",
+          },
+          {
+            id: "103",
+            uid: 103,
+            subject: "12 月账单与消费汇总已生成",
+            from: "Billing <billing@example.org>",
+            date: "2026-12-24 11:05",
+            snippet: "本月账单已完成结算，可在附件或正文查看分类明细。",
             source: "imap-offline",
           },
         ],
       };
     }
-    if (method === "read_message") {
+    if (method === "read_message" || method === "detail") {
+      const id = String(args.uid ?? args.id ?? "101");
+      const bodies: Record<string, { subject: string; from: string; to: string; date: string; bodyText: string }> = {
+        "101": {
+          subject: "周四产品评审议程与准备材料",
+          from: "Lin <lin@example.org>",
+          to: "me@example.org",
+          date: "2026-12-26 09:15",
+          bodyText:
+            "大家好：\n\n周四下午 14:00 在 A302 会议室进行产品体验评审，主要议程如下：\n1. 商品导购多级详情与比价体验走查；\n2. 地图店铺详情、目的地天气与同图路线切换演示；\n3. 移动端 390px 屏幕适配与性能指标复核。\n\n请大家会前过一遍演示清单，有问题随时回复。",
+        },
+        "102": {
+          subject: "您的酒店预订已确认 · 上海外滩悦享酒店",
+          from: "Booking Notice <stay@example.org>",
+          to: "me@example.org",
+          date: "2026-12-25 18:40",
+          bodyText:
+            "尊敬的旅客：\n\n您的预订已确认：\n- 酒店：上海外滩悦享酒店（黄浦区中山东一路 18 号）\n- 入住：2026-12-28 14:00 后\n- 退房：2026-12-30 14:00 前（已享延迟退房）\n- 礼遇：含双人自助早餐与欢迎饮品\n\n祝您旅途愉快！",
+        },
+        "103": {
+          subject: "12 月账单与消费汇总已生成",
+          from: "Billing <billing@example.org>",
+          to: "me@example.org",
+          date: "2026-12-24 11:05",
+          bodyText:
+            "您好：\n\n您的 12 月消费汇总已生成：\n- 餐饮与日常：¥1,420\n- 交通与出行：¥680\n- 数码与办公：¥1,299\n\n如需核对单笔明细，请登录账单中心查看。",
+        },
+      };
+      const hit = bodies[id] ?? bodies["101"];
       return {
-        id: String(args.uid ?? args.id ?? "101"),
-        subject: "Offline IMAP Subject",
-        from: "team@example.org",
-        date: "Fri, 26 Dec 2026 00:00:00 +0800",
-        bodyText: "Offline IMAP plain text body.",
+        id,
+        uid: Number(id) || 101,
+        subject: hit.subject,
+        from: hit.from,
+        to: hit.to,
+        date: hit.date,
+        bodyText: hit.bodyText,
         truncated: false,
         source: "imap-offline",
       };

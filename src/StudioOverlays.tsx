@@ -2,18 +2,28 @@ import { Modal } from "./ui";
 import { useEffect, useState } from "react";
 import {
   ArrowLeft,
+  CheckCircle2,
   ChevronRight,
   Columns2,
+  ExternalLink,
+  LoaderCircle,
   Maximize2,
   Pencil,
+  ThumbsDown,
+  ThumbsUp,
   Trash2,
 } from "lucide-react";
 import { local, tr } from "./i18n.ts";
 import { SubSurfaceStream } from "./SubSurfaceStream.tsx";
 import type { ReasoningEffort } from "./protocol.ts";
+import type { ProductDetailResult } from "./servicePluginTypes.ts";
+import {
+  fetchProductDetailZeroToken,
+  isSafeExternalHref,
+} from "./pluginClient.ts";
 import type { Field, Row, Spec } from "./studio.ts";
 import { RowDetailList, StudioFieldInput, TriageButtons } from "./studioFields.tsx";
-import type { HostConfirmAction } from "./ui/protocol.ts";
+import type { ArchetypeId, HostConfirmAction } from "./ui/protocol.ts";
 import { resolveAdaptivePresentation, type ViewportClass } from "./ui/responsive.ts";
 import type {
   NavigationConfig,
@@ -155,21 +165,61 @@ function CompareGrid({
   );
 }
 
+function findRowUrl(spec: Spec, row?: Row): string | undefined {
+  if (!row) return undefined;
+  for (const f of spec.fields) {
+    const val = (row.values[f.id] ?? "").trim();
+    if (/^https?:\/\//i.test(val) && isSafeExternalHref(val)) return val;
+  }
+  return undefined;
+}
+
 function DetailCard({
   spec,
   row,
+  archetypeId,
   statusField,
+  compareIds,
+  onToggleCompare,
+  onOpenCompare,
   onTriageRow,
   onAction,
   inOverlay,
 }: {
   spec: Spec;
   row?: Row;
+  archetypeId?: ArchetypeId;
   statusField?: Field;
+  compareIds?: string[];
+  onToggleCompare?: (rowId: string) => void;
+  onOpenCompare?: () => void;
   onTriageRow: (row: Row, statusValue: string) => void;
   onAction: (action: UiAction) => void;
   inOverlay?: boolean;
 }) {
+  const rowUrl = findRowUrl(spec, row);
+  const [enriched, setEnriched] = useState<ProductDetailResult | null>(null);
+  const [enrichLoading, setEnrichLoading] = useState(false);
+
+  useEffect(() => {
+    setEnriched(null);
+    setEnrichLoading(false);
+    if (!row || !rowUrl || archetypeId !== "explore" || inOverlay) return;
+    const ctrl = new AbortController();
+    setEnrichLoading(true);
+    void fetchProductDetailZeroToken(
+      "shopping-compare",
+      rowUrl,
+      rowTitle(spec, row),
+      ctrl.signal,
+    ).then((res) => {
+      if (ctrl.signal.aborted) return;
+      setEnrichLoading(false);
+      if (res.ok) setEnriched(res.data);
+    });
+    return () => ctrl.abort();
+  }, [row?.id, rowUrl, archetypeId, inOverlay]);
+
   if (!row) {
     return (
       <p className="stEmpty">
@@ -178,6 +228,7 @@ function DetailCard({
     );
   }
   const title = rowTitle(spec, row);
+  const isCompared = Boolean(compareIds?.includes(row.id));
   return (
     <div className="stSubDetailCard" data-detail-row={row.id}>
       <div className="stDetailHead">
@@ -187,6 +238,76 @@ function DetailCard({
         )}
       </div>
       <RowDetailList spec={spec} row={row} />
+      {rowUrl && (
+        <div className="stOverlayRowTools">
+          <a
+            href={rowUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="secondary"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "6px 12px",
+              borderRadius: 7,
+              textDecoration: "none",
+            }}
+          >
+            {local("Open original link", "打开原链接")}
+            <ExternalLink size={14} />
+          </a>
+        </div>
+      )}
+      {enrichLoading && (
+        <p style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--sub)" }}>
+          <LoaderCircle size={14} className="spin" />
+          {local("Loading live product specs…", "正在拉取商品规格与优缺点…")}
+        </p>
+      )}
+      {enriched && (
+        <div className="stEnrichedDetail" data-studio-product-detail="">
+          {enriched.description && <p>{enriched.description}</p>}
+          {Object.keys(enriched.specs).length > 0 && (
+            <dl className="stDetailList" data-product-specs="">
+              {Object.entries(enriched.specs).map(([k, v]) => (
+                <div key={k}>
+                  <dt>{k}</dt>
+                  <dd>{v}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {(enriched.pros.length > 0 || enriched.cons.length > 0) && (
+            <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(min(200px, 100%), 1fr))" }}>
+              {enriched.pros.length > 0 && (
+                <div style={{ padding: 10, borderRadius: 8, background: "#eff9f4" }}>
+                  <strong style={{ display: "inline-flex", alignItems: "center", gap: 5, color: "#13684c" }}>
+                    <ThumbsUp size={13} /> {local("Pros", "优势")}
+                  </strong>
+                  <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+                    {enriched.pros.map((x, i) => (
+                      <li key={i}>{x}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {enriched.cons.length > 0 && (
+                <div style={{ padding: 10, borderRadius: 8, background: "#fff6ed" }}>
+                  <strong style={{ display: "inline-flex", alignItems: "center", gap: 5, color: "#a35212" }}>
+                    <ThumbsDown size={13} /> {local("Cons", "注意")}
+                  </strong>
+                  <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+                    {enriched.cons.map((x, i) => (
+                      <li key={i}>{x}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
       {statusField && (
         <TriageButtons
           row={row}
@@ -196,6 +317,25 @@ function DetailCard({
         />
       )}
       <div className="stOverlayRowTools">
+        {!inOverlay && onToggleCompare && (
+          <button
+            type="button"
+            className={isCompared ? "primary" : "secondary"}
+            onClick={() => onToggleCompare(row.id)}
+          >
+            <CheckCircle2 size={14} />
+            {isCompared
+              ? local("Added to compare", "已选对比")
+              : local("Add to compare", "加入比价")}
+          </button>
+        )}
+        {!inOverlay && onOpenCompare && (
+          <button type="button" className="secondary" onClick={onOpenCompare}>
+            <Columns2 size={14} />
+            {local("Compare items", "进入比价")}
+            {compareIds && compareIds.length > 0 ? ` (${compareIds.length})` : ""}
+          </button>
+        )}
         {inOverlay && (
           <button
             type="button"
@@ -252,6 +392,7 @@ function DynamicStreamSlot({
   modelId,
   effort,
   isCompare,
+  archetypeId,
 }: {
   surfaceId: string;
   slotId: string;
@@ -262,6 +403,7 @@ function DynamicStreamSlot({
   modelId?: string;
   effort?: ReasoningEffort;
   isCompare?: boolean;
+  archetypeId?: ArchetypeId;
 }) {
   if (!prompt) return null;
   return (
@@ -277,7 +419,9 @@ function DynamicStreamSlot({
       buttonLabel={
         isCompare
           ? local("Expand dynamic comparison analysis", "展开动态对比分析")
-          : local("Expand dynamic analysis", "展开动态分析")
+          : archetypeId === "explore"
+            ? local("AI Buying Advice", "AI 深度选购建议")
+            : local("Expand more details", "展开更多详情")
       }
     />
   );
@@ -285,11 +429,15 @@ function DynamicStreamSlot({
 
 export function StudioSubView({
   surfaceId,
+  archetypeId,
   spec,
   navState,
   navConfig,
   allRows,
   statusField,
+  compareIds,
+  onToggleCompare,
+  onOpenCompare,
   agentId,
   modelId,
   effort,
@@ -298,11 +446,15 @@ export function StudioSubView({
   onTriageRow,
 }: {
   surfaceId: string;
+  archetypeId?: ArchetypeId;
   spec: Spec;
   navState: NavigationState;
   navConfig: NavigationConfig;
   allRows: Row[];
   statusField?: Field;
+  compareIds?: string[];
+  onToggleCompare?: (rowId: string) => void;
+  onOpenCompare?: () => void;
   agentId?: string;
   modelId?: string;
   effort?: ReasoningEffort;
@@ -387,7 +539,11 @@ export function StudioSubView({
         <DetailCard
           spec={spec}
           row={targetRow}
+          archetypeId={archetypeId}
           statusField={statusField}
+          compareIds={compareIds}
+          onToggleCompare={onToggleCompare}
+          onOpenCompare={onOpenCompare}
           onTriageRow={onTriageRow}
           onAction={onAction}
           inOverlay={false}
@@ -396,13 +552,23 @@ export function StudioSubView({
       <DynamicStreamSlot
         surfaceId={surfaceId}
         slotId={`view-${top.viewId}`}
-        prompt={top.dynamicPrompt ?? viewDef?.dynamicPrompt}
+        prompt={
+          top.dynamicPrompt ??
+          viewDef?.dynamicPrompt ??
+          (!isCompare
+            ? local(
+                "Expand more details: provide deeper analysis, context, and actionable next steps for this record",
+                "展开更多详情：基于该条目全部字段补充深度解读与实用建议",
+              )
+            : undefined)
+        }
         rows={isCompare ? compareRows : targetRow ? [targetRow] : allRows}
         fields={spec.fields}
         agentId={agentId}
         modelId={modelId}
         effort={effort}
         isCompare={isCompare}
+        archetypeId={archetypeId}
       />
     </section>
   );

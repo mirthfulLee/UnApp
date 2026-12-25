@@ -9,12 +9,13 @@ export const views = {
   web: "网页搜索",
   nav: "地点导航",
   shop: "商品购物",
+  mail: "邮件收件箱",
 };
 export type View = keyof typeof views;
 
 export const discoveryIntent = z.strictObject({
   action: z.literal("discover"),
-  view: z.enum(["web", "nav", "shop", "repos"]),
+  view: z.enum(["web", "nav", "shop", "repos", "mail"]),
   query: z.string().max(160),
   destination: z.string().max(160),
   usd: z.number().min(0).max(1000000).nullable(),
@@ -286,6 +287,13 @@ export function localDiscovery(raw: string): Goal | undefined {
     )
   )
     return;
+  if (
+    /^(?:查看邮件|打开邮箱|邮件收件箱|查收件箱|读邮件|我的邮件|check\s+(?:my\s+)?(?:mail|email|inbox)|open\s+(?:my\s+)?(?:mail|inbox)|read\s+emails?)$/i.test(
+      text,
+    )
+  ) {
+    return make("mail");
+  }
   let m = text.match(/^(?:directions |drive |navigate |route )?from (.+?) to (.+)$/i);
   if (m) return make("nav", m[1], m[2]);
   m = text.match(/^(?:find place|navigate to|directions to)\s+(.+)$/i);

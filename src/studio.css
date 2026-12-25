@@ -249,6 +249,14 @@
   border-radius: 8px;
   padding: 16px;
 }
+.stRow.stRowClickable {
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+.stRow.stRowClickable:hover {
+  border-color: var(--accent);
+  background: #f8fcfb;
+}
 .stCell small {
   display: block;
   font-size: 12px;

@@ -11,7 +11,7 @@ import { migrateWorkspaceDatasets } from "./data/store.ts";
 const template = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("discover"),
-    view: z.enum(["web", "nav", "shop", "repos"]),
+    view: z.enum(["web", "nav", "shop", "repos", "mail"]),
   }),
   z.strictObject({ kind: z.literal("mini"), spec: definition }),
   z.strictObject({ kind: z.literal("flow"), goal: composeIntent }),

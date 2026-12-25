@@ -687,6 +687,7 @@ export const english: Record<string, string> = {
   网页搜索: "Web search",
   地点导航: "Directions",
   商品购物: "Shopping",
+  邮件收件箱: "Mail inbox",
   "服务 ·": "Service ·",
   "未指定美元预算，未自动换算。可填写美元单价上限。":
     "No USD budget specified. No automatic conversion. Enter a maximum unit price in USD.",

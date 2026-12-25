@@ -23,6 +23,7 @@ import {
   History,
   Library,
   ListChecks,
+  Mail,
   MapPinned,
   PanelLeft,
   PanelsTopLeft,
@@ -234,7 +235,13 @@ const pinIntervalOf = (t: Task): PinRefreshInterval => {
 };
 const loadPinnedRefresh = () => import("./pinnedRefresh");
 
-const shortcuts = { repos: GitFork, web: Search, nav: MapPinned, shop: ShoppingBag };
+const shortcuts = {
+  repos: GitFork,
+  web: Search,
+  nav: MapPinned,
+  shop: ShoppingBag,
+  mail: Mail,
+};
 
 function recordPinTrace(cur: Mini, kind: "app" | "task" | "view") {
   const h = extensions.getHarness();

@@ -131,7 +131,7 @@ export type FlowViewState = {
 };
 export type DiscoverViewState = {
   kind: "discover";
-  view: "repos" | "web" | "nav" | "shop";
+  view: "repos" | "web" | "nav" | "shop" | "mail";
   mode: "live" | "mock";
   query: string;
   count: number;

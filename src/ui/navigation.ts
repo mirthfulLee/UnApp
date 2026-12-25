@@ -769,10 +769,19 @@ export function defaultNavigationForArchetype(
           ["compareGrid", "dynamicSlot"],
           { dynamicPrompt: comparePrompt },
         ),
-        mkView("detail", "detail", t("Item detail", "候选项详情"), "single", [
-          "detailCard",
-          "triageBar",
-        ]),
+        mkView(
+          "detail",
+          "detail",
+          t("Item detail", "商品 / 候选项详情"),
+          "single",
+          ["detailCard", "triageBar", "dynamicSlot"],
+          {
+            dynamicPrompt: t(
+              "AI buying advice: evaluate tradeoffs, key strengths, and ideal users for this item",
+              "AI 深度选购建议：围绕该单品核心亮点、优缺点与性价比给出选购建议",
+            ),
+          },
+        ),
       ],
       [
         {
@@ -937,7 +946,12 @@ export function defaultNavigationForArchetype(
   return finish(
     [
       mainView(),
-      mkView("detail", "detail", dTitle, "single", ["detailCard", "dynamicSlot"]),
+      mkView("detail", "detail", dTitle, "single", ["detailCard", "dynamicSlot"], {
+        dynamicPrompt: t(
+          "Expand more details: provide deeper analysis, context, and actionable next steps for this record",
+          "展开更多详情：基于该条目全部字段补充深度解读与实用建议",
+        ),
+      }),
     ],
     [
       { id: "detailDrawer", kind: "drawer", title: dTitle, viewId: "detail" },
@@ -947,4 +961,33 @@ export function defaultNavigationForArchetype(
       ),
     ],
   );
+}
+
+/**
+ * Universal default drill-down contract:
+ * Ensures any Studio surface (even custom Agent-generated lists/cards/tables
+ * without explicit routes) always has a valid "detail" view with on-demand AI expand.
+ */
+export function ensureDefaultDetailView(
+  config: NavigationConfig,
+  lang: "en" | "zh" = "en",
+): NavigationConfig {
+  const hasDetail = config.views.some((v) => v.id === "detail");
+  if (hasDetail) return config;
+  const t = (en: string, cn: string) => (lang === "zh" ? cn : en);
+  const detailView = parseViewDefinition({
+    id: "detail",
+    kind: "detail",
+    title: t("Item detail", "条目详情"),
+    layout: "single",
+    components: ["detailCard", "dynamicSlot"],
+    dynamicPrompt: t(
+      "Expand more details: provide deeper analysis, context, and actionable next steps for this record",
+      "展开更多详情：基于该条目全部字段补充深度解读与实用建议",
+    ),
+  });
+  return parseNavigationConfig({
+    ...config,
+    views: [...config.views, detailView],
+  });
 }

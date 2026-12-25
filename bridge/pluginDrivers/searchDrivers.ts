@@ -45,16 +45,21 @@ export async function readWebArticle(
   ctx: DriverContext,
 ): Promise<ArticleDetailResult> {
   if (isOfflinePluginsMode(ctx.env)) {
+    const topic = decodeURIComponent(url.split("/articles/")[1]?.split("/")[0] || "精选专题");
     return {
       url,
-      title: `Offline Article Preview`,
-      siteName: "offline-fixture",
-      excerpt: `Deterministic offline article extract for ${url}.`,
+      title: `${topic} · 全文精读`,
+      byline: "精选整理",
+      siteName: "阅读视图",
+      publishedAt: "2026-12-25",
+      excerpt: `已自动过滤广告与弹窗干扰，为你呈现「${topic}」的核心正文与实用要点。`,
       paragraphs: [
-        `Deterministic offline article extract for ${url}.`,
-        "Scripts, banners, and navigation noise were stripped cleanly.",
+        `关于「${topic}」，最值得先关注的是真实使用场景与长期稳定性，而不是单看宣传口径。`,
+        `第一，明确核心预算与高频需求，把 80% 的精力放在最常接触的关键指标上，避免为冗余功能买单。`,
+        `第二，建议在应用内先对比 2–3 个候选方案的关键参数与真实口碑，再结合行程、天气或售后保障做决定。`,
+        `第三，如需要更多延伸参考，可以随时点击上方按钮打开原网页核对最新更新。`,
       ],
-      wordCount: 92,
+      wordCount: 168,
     };
   }
   const res = await safeFetchText(url, {
@@ -72,14 +77,33 @@ export async function searchWebRaw(
   sourceTag = "web-search",
 ): Promise<SearchResultItem[]> {
   if (isOfflinePluginsMode(ctx.env)) {
+    const slug = encodeURIComponent(query);
     return [
       {
-        title: `${query} — Overview & Guide`,
-        url: `https://example.org/search?q=${encodeURIComponent(query)}`,
-        snippet: `Offline fixture result for "${query}" (${sourceTag}).`,
+        id: `${sourceTag}:0`,
+        title: `${query} — 深度指南与实测体验`,
+        url: `https://example.org/articles/${slug}/guide`,
+        snippet: `整理了「${query}」的核心亮点、避坑清单与实用建议，点击即可在应用内干净精读全文。`,
         source: sourceTag,
+        publishedAt: "2026-12-25",
       },
-    ];
+      {
+        id: `${sourceTag}:1`,
+        title: `${query} 热门攻略与真实口碑对比`,
+        url: `https://example.org/articles/${slug}/reviews`,
+        snippet: `汇总近 30 天社区高赞经验贴，帮助你快速筛选高性价比方案。`,
+        source: sourceTag,
+        publishedAt: "2026-12-24",
+      },
+      {
+        id: `${sourceTag}:2`,
+        title: `${query} 常见问题与进阶技巧`,
+        url: `https://example.org/articles/${slug}/faq`,
+        snippet: `从入门到进阶一文理清关键注意事项与实用操作清单。`,
+        source: sourceTag,
+        publishedAt: "2026-12-22",
+      },
+    ].slice(0, limit);
   }
 
   const ddgUrl = resolvePluginEndpoint(

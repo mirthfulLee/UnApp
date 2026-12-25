@@ -1,16 +1,14 @@
 import "./explore.css";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { ExternalLink, LoaderCircle, RotateCcw, Search } from "lucide-react";
+import { LoaderCircle, RotateCcw } from "lucide-react";
 import type { z } from "zod/v4";
 import { Repositories } from "./Repositories";
-import { Shopping } from "./Shopping";
 import { readKey, recipe } from "./workspace";
-import { local, locale, tr } from "./i18n.ts";
+import { local, tr } from "./i18n.ts";
 import { lookup } from "./agent";
 import {
   empty,
   inputs,
-  term,
   views,
   type Data,
   type Discover,
@@ -34,12 +32,22 @@ import {
 const Navigation = lazy(() =>
   import("./Navigation").then((m) => ({ default: m.Navigation })),
 );
+const ShoppingDrilldownView = lazy(() =>
+  import("./AppDrilldownViews").then((m) => ({ default: m.ShoppingDrilldownView })),
+);
+const ArticleReaderDrilldownView = lazy(() =>
+  import("./AppDrilldownViews").then((m) => ({ default: m.ArticleReaderDrilldownView })),
+);
+const MailInboxDrilldownView = lazy(() =>
+  import("./AppDrilldownViews").then((m) => ({ default: m.MailInboxDrilldownView })),
+);
 
 const VIEW_SLOT: Record<Discover["view"], DiscoverDatasetSlot> = {
   repos: "repos",
   web: "web",
   shop: "results",
   nav: "trip",
+  mail: "web",
 };
 
 const TOOL_SLOT: Partial<Record<Tool, DiscoverDatasetSlot>> = {
@@ -50,9 +58,10 @@ const TOOL_SLOT: Partial<Record<Tool, DiscoverDatasetSlot>> = {
 };
 
 const VIEW_HINT: Partial<Record<Discover["view"], string>> = {
-  shop: "品牌店美元起价 · 仅选定店铺，未含税费运费，非实时结算价。不下单或付款。",
-  nav: "Photon 地点 · OSRM 驾车规划 · OpenStreetMap 底图。只发送主动查询的地点或所选坐标，不获取定位，不含实时路况。",
-  web: "必应 RSS · 个人非商业阅读。仅提交搜索词，最多展示本次订阅源返回的条目。",
+  shop: "支持全网搜品、点击秒进商品详情查看规格参数与优缺点，以及多款横向比价。",
+  nav: "点击地图标记或地点卡片即可查看店铺详情与目的地天气，并直接在同图规划驾车/骑行/步行路线。",
+  web: "支持全网资讯、社区攻略、百科与论文检索，点击结果可在应用内清爽精读正文。",
+  mail: "只读浏览邮箱收件箱，点击任一邮件可进入正文详情。",
 };
 
 function syncDiscoverTitle(t: Discover & Task, panel: Panel) {
@@ -104,6 +113,8 @@ export function Explorer({ task, update }: { task: Discover & Task; update: Upda
   const { mode, view } = task;
   const p = task[mode];
   const mock = mode === "mock";
+  const isPluginDrilldownView =
+    view === "shop" || view === "nav" || view === "web" || view === "mail";
   const activeBinding = readDiscoverBinding(task, mode, VIEW_SLOT[view]);
   const controller = useRef<AbortController | null>(null);
   const [busy, wait] = useState(false);
@@ -174,11 +185,7 @@ export function Explorer({ task, update }: { task: Discover & Task; update: Upda
       if (!c.signal.aborted) {
         const msg = mock
           ? tr("模拟查询失败。")
-          : tool === "planRoute"
-            ? tr("未取得可用驾车路线，请检查起终点、道路可达性后重试。")
-            : tool === "products"
-              ? tr("未取得可核实的美元报价，请检查店铺或稍后重试。")
-              : tr("查询失败或请求过快，请稍后重试。");
+          : tr("查询失败或请求过快，请稍后重试。");
         update((s) => {
           const t = active(s);
           if (t.kind !== "discover" || t.id !== task.id || t.mode !== mode) return;
@@ -214,7 +221,7 @@ export function Explorer({ task, update }: { task: Discover & Task; update: Upda
       expectedReadKey: task.pin.read,
     }).allowed;
   useEffect(() => {
-    if (p.initialRead || linked) refresh();
+    if (!isPluginDrilldownView && (p.initialRead || linked)) refresh();
   }, []);
 
   const controls = { p, mock, busy, edit, run };
@@ -234,64 +241,68 @@ export function Explorer({ task, update }: { task: Discover & Task; update: Upda
   return (
     <div
       className="explore"
+      data-discover-view={view}
       data-dataset-id={activeBinding.binding.datasetId}
       data-dataset-status={activeBinding.status}
       data-dataset-rev={activeBinding.revision}
     >
       <div className="exHeading">
         <h1>{task.alias || tr(views[view])}</h1>
-        <div className="habitBar">
-          <button aria-pressed={!mock} onClick={() => mock && toggle()}>
-            {tr("真实查询")}{" "}
-          </button>
-          <button aria-pressed={mock} onClick={() => !mock && toggle()}>
-            {tr("离线模拟")}{" "}
-          </button>
-          {mock && (
-            <button
-              className="secondary"
-              onClick={() =>
-                update((s) => {
-                  stop();
-                  const t = active(s);
-                  if (t.kind !== "discover" || t.id !== task.id || t.mode !== mode)
-                    return;
-                  const x = t[mode];
-                  for (const k of Object.keys(x)) Reflect.deleteProperty(x, k);
-                  Object.assign(x, empty(view, true));
-                  resetViewDatasets(t, mode, false);
-                })
-              }
-            >
-              <RotateCcw />
-              {tr("重置样例")}{" "}
+        {!isPluginDrilldownView && (
+          <div className="habitBar">
+            <button aria-pressed={!mock} onClick={() => mock && toggle()}>
+              {tr("真实查询")}{" "}
             </button>
-          )}
-        </div>
+            <button aria-pressed={mock} onClick={() => !mock && toggle()}>
+              {tr("离线模拟")}{" "}
+            </button>
+            {mock && (
+              <button
+                className="secondary"
+                onClick={() =>
+                  update((s) => {
+                    stop();
+                    const t = active(s);
+                    if (t.kind !== "discover" || t.id !== task.id || t.mode !== mode)
+                      return;
+                    const x = t[mode];
+                    for (const k of Object.keys(x)) Reflect.deleteProperty(x, k);
+                    Object.assign(x, empty(view, true));
+                    resetViewDatasets(t, mode, false);
+                  })
+                }
+              >
+                <RotateCcw />
+                {tr("重置样例")}{" "}
+              </button>
+            )}
+          </div>
+        )}
       </div>
-      {mock ? (
+
+      {!isPluginDrilldownView && mock ? (
         <div className="exInfo">
           {tr("离线模拟 · 固定样例，不访问外部服务。与真实结果及清单隔离。")}
         </div>
       ) : VIEW_HINT[view] ? (
-        <p>
-          {tr(VIEW_HINT[view]!)} {tr("请勿输入私人信息。")}{" "}
-        </p>
+        <p>{local(
+          view === "shop"
+            ? "Search products, open full specs & pros/cons instantly, and compare favorites side by side."
+            : view === "nav"
+              ? "Click any map pin or place card to inspect details, live weather, and plan driving, cycling, or walking routes on the same map."
+              : view === "web"
+                ? "Search articles, guides, encyclopedias, or papers, and read clean ad-free text in-app."
+                : "Browse your inbox read-only and open any message for clean full-text reading.",
+          VIEW_HINT[view]!,
+        )}</p>
       ) : null}
+
       {busy && (
         <div role="status" className="habitBar">
           <LoaderCircle />
           {tr("正在查询…")}
           <button onClick={stop}>{tr("取消")}</button>
         </div>
-      )}
-      {task.pin?.kind === "view" && !linked && (
-        <p>
-          {local(
-            "Refresh paused: pin again to use these parameters.",
-            "查询条件已变更，重新固定后可自动刷新。",
-          )}
-        </p>
       )}
       {!error && p.stale && (
         <p role="alert">
@@ -307,99 +318,48 @@ export function Explorer({ task, update }: { task: Discover & Task; update: Upda
         </p>
       )}
       {task.note && <p role="alert">{task.note}</p>}
+
       {view === "repos" ? (
         <Repositories {...controls} refresh={refresh} />
       ) : view === "nav" ? (
         <Suspense fallback={null}>
-          <Navigation key={mode} {...controls} />
+          <Navigation key={task.id} {...controls} />
+        </Suspense>
+      ) : view === "shop" ? (
+        <Suspense fallback={null}>
+          <ShoppingDrilldownView
+            key={task.id}
+            surfaceId={task.id}
+            initialQuery={p.query}
+            initialBudget={p.budget}
+            onQueryChange={(q) =>
+              edit((x) => {
+                x.query = q;
+              })
+            }
+            onBudgetChange={(b) =>
+              edit((x) => {
+                x.budget = b;
+              })
+            }
+          />
+        </Suspense>
+      ) : view === "web" ? (
+        <Suspense fallback={null}>
+          <ArticleReaderDrilldownView
+            key={task.id}
+            initialQuery={p.query}
+            onQueryChange={(q) =>
+              edit((x) => {
+                x.query = q;
+              })
+            }
+          />
         </Suspense>
       ) : (
-        <>
-          <form
-            className="exForm"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (busy || !p.query.trim()) return;
-              if (view === "web")
-                void run("webSearch", { q: p.query }, (x, r) => {
-                  x.web = r;
-                  x.count = 5;
-                });
-              else
-                void run(
-                  "products",
-                  { q: term(p.query).q, store: p.store },
-                  (x, r) => (x.results = r),
-                );
-            }}
-          >
-            <input
-              className="field"
-              aria-label={view === "web" ? tr("网页关键词") : tr("商品关键词")}
-              placeholder={
-                view === "web" ? tr("上海博物馆") : tr("键盘、耳机、充电器、背包")
-              }
-              maxLength={140}
-              value={p.query}
-              onChange={(e) =>
-                edit((x) => {
-                  x.query = e.target.value;
-                  delete x.web;
-                  delete x.results;
-                  x.store = term(x.query).store;
-                }, true)
-              }
-            />
-            <button className="primary" disabled={busy || !p.query.trim()}>
-              <Search />
-              {mock ? tr("模拟查询") : tr("查询")}
-            </button>
-          </form>
-          {view === "shop" ? (
-            <Shopping {...controls} />
-          ) : p.web ? (
-            <div>
-              <small>
-                {mock ? tr("模拟") : "Bing RSS"} ·{" "}
-                {new Date(p.web.at).toLocaleString(locale)} · {p.web.items.length}{" "}
-                {tr("条")}{" "}
-              </small>
-              {!p.web.items.length && <p>{tr("没有匹配的网页，请换个关键词。")}</p>}
-              {p.web.items.slice(0, p.count).map((item) => (
-                <article key={item.url}>
-                  <small>{new URL(item.url).hostname}</small>
-                  <h3>
-                    {mock ? (
-                      item.title
-                    ) : (
-                      <a target="_blank" rel="noopener noreferrer" href={item.url}>
-                        {item.title} <ExternalLink />
-                      </a>
-                    )}
-                  </h3>
-                  <p>{item.summary || tr("来源未提供摘要")}</p>
-                </article>
-              ))}
-              {p.count < p.web.items.length && (
-                <button className="secondary" onClick={() => edit((x) => (x.count += 5))}>
-                  {tr("加载更多")}{" "}
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="habitBar">
-              {[tr("上海博物馆"), "TypeScript", tr("城市骑行")].map((q) => (
-                <button
-                  className="secondary"
-                  key={q}
-                  onClick={() => edit((x) => (x.query = q), true)}
-                >
-                  {q}
-                </button>
-              ))}
-            </div>
-          )}
-        </>
+        <Suspense fallback={null}>
+          <MailInboxDrilldownView key={task.id} />
+        </Suspense>
       )}
     </div>
   );

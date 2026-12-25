@@ -1,0 +1,651 @@
+/* Multi-level native app drilldown views (Shopping, Map/Places, Reader, Mail) */
+
+.ddRoot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.ddTopBar,
+.ddNavBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ddNavBar {
+  padding: 8px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: #f7faf9;
+}
+
+.ddBackBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 5px 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ddBreadcrumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--sub);
+  min-width: 0;
+  flex: 1 1 160px;
+}
+
+.ddCrumbBtn {
+  background: transparent;
+  border: none;
+  padding: 2px 4px;
+  color: var(--accent);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.ddCrumbBtn:hover {
+  text-decoration: underline;
+}
+
+.ddSourceTabs,
+.ddQuickPills,
+.ddFilterBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.ddFilterBar {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fcfdfd;
+}
+
+.ddFilterBar .field {
+  min-width: 0;
+  flex: 1 1 140px;
+}
+
+.ddFilterBar select.field {
+  flex: 0 1 auto;
+  width: auto;
+}
+
+.ddPillBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--edge);
+  background: #fff;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.ddPillBtn:hover {
+  background: #f2f8f6;
+}
+
+.ddPillBtn.active {
+  background: #d7ede4;
+  border-color: #84c5ae;
+  color: #124b3c;
+  font-weight: 600;
+}
+
+.ddCompareFloatBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #eef7f4;
+  border: 1px solid #b8dcd0;
+}
+
+.ddCompareFloatBar strong {
+  color: #124b3c;
+  font-size: 14px;
+}
+
+/* Shopping product grid */
+.ddProductGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
+  gap: 14px;
+}
+
+.ddProductCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: #fff;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+  min-width: 0;
+}
+
+.ddProductCard:hover {
+  border-color: var(--accent);
+  box-shadow: 0 6px 18px rgba(17, 129, 106, 0.08);
+  transform: translateY(-1px);
+}
+
+.ddProductCard.selected {
+  border-color: #11816a;
+  background: #f7fcfa;
+}
+
+.ddProductHero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #f2f8f6 0%, #eaf3fb 100%);
+}
+
+.ddPriceTag {
+  font-size: 20px;
+  font-weight: 700;
+  color: #c84220;
+  font-variant-numeric: tabular-nums;
+}
+
+.ddRatingBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fff7e0;
+  color: #8c5a00;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ddProductTitle {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.ddProductMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.ddChipRow {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ddChip {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--tint);
+  color: var(--dark);
+  font-size: 12px;
+}
+
+.ddCardFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.ddCheckLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  cursor: pointer;
+  color: var(--text);
+}
+
+/* Detail page */
+.ddDetailPage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.ddDetailHeaderCard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: #fff;
+}
+
+.ddDetailPriceRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ddDetailPriceBig {
+  font-size: 28px;
+  font-weight: 700;
+  color: #c84220;
+  font-variant-numeric: tabular-nums;
+}
+
+.ddDetailActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ddExternalLinkBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--edge);
+  background: #fff;
+  color: #115f72;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.ddExternalLinkBtn:hover {
+  background: #f2f8f9;
+  text-decoration: none;
+}
+
+.ddSectionCard {
+  padding: 16px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: #fff;
+  min-width: 0;
+}
+
+.ddSectionCard h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ddSpecsTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.ddSpecsTable th,
+.ddSpecsTable td {
+  text-align: left;
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.ddSpecsTable th {
+  width: 34%;
+  color: var(--sub);
+  font-weight: 500;
+  background: #f9fbfb;
+}
+
+.ddProsConsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 12px;
+}
+
+.ddProsBox,
+.ddConsBox {
+  padding: 14px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.ddProsBox {
+  background: #eff9f4;
+  border: 1px solid #c3e6d6;
+}
+
+.ddConsBox {
+  background: #fff6ed;
+  border: 1px solid #f2d3b1;
+}
+
+.ddProsBox h4,
+.ddConsBox h4 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ddProsBox h4 {
+  color: #13684c;
+}
+
+.ddConsBox h4 {
+  color: #a35212;
+}
+
+.ddProsBox ul,
+.ddConsBox ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 5px;
+}
+
+.ddSkeleton {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0;
+}
+
+.ddSkeletonBar {
+  height: 14px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #edf2f1 25%, #e2ece9 50%, #edf2f1 75%);
+  background-size: 200% 100%;
+  animation: ddShimmer 1.2s infinite;
+}
+
+@keyframes ddShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/* Horizontal comparison matrix */
+.ddCompareScroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.ddCompareTable {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 520px;
+  font-size: 13px;
+}
+
+.ddCompareTable th,
+.ddCompareTable td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  vertical-align: top;
+  text-align: left;
+}
+
+.ddCompareTable th:last-child,
+.ddCompareTable td:last-child {
+  border-right: none;
+}
+
+.ddCompareTable thead th {
+  background: #f5faf8;
+  font-weight: 600;
+}
+
+.ddCompareRowDiff td {
+  background: #fffdf5;
+}
+
+.ddCompareLabelCell {
+  width: 120px;
+  color: var(--sub);
+  font-weight: 600;
+  background: #f9fbfb;
+}
+
+/* Map & Places multi-level layout */
+.ddMapLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+.ddMapCanvasWrap {
+  position: relative;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  overflow: hidden;
+  background:
+    linear-gradient(90deg, rgba(17, 129, 106, 0.05) 1px, transparent 1px) 0 0 / 28px 28px,
+    linear-gradient(rgba(17, 129, 106, 0.05) 1px, transparent 1px) 0 0 / 28px 28px,
+    #eef4f5;
+}
+
+.ddMapCanvas {
+  width: 100%;
+  height: 320px;
+  isolation: isolate;
+}
+
+.ddMapOverlayBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  background: #f7faf9;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.ddPlaceList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  gap: 10px;
+}
+
+.ddPlaceCard {
+  display: grid;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.ddPlaceCard:hover,
+.ddPlaceCard.active {
+  border-color: var(--accent);
+  background: #f4faf8;
+  box-shadow: 0 4px 14px rgba(17, 129, 106, 0.08);
+}
+
+.ddPlaceCardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ddWeatherCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #eef6ff 0%, #f1faf7 100%);
+  border: 1px solid #cce0f5;
+}
+
+.ddWeatherTemp {
+  font-size: 24px;
+  font-weight: 700;
+  color: #164b7a;
+}
+
+.ddRouteModeTabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ddRouteSummary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px;
+  border-radius: 10px;
+  background: #eef7f4;
+  border: 1px solid #b8dcd0;
+}
+
+.ddRouteMetric {
+  font-size: 20px;
+  font-weight: 700;
+  color: #124b3c;
+}
+
+.ddRouteSteps {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+}
+
+.ddRouteSteps li {
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+
+/* Article reader & Mail inbox */
+.ddArticleList,
+.ddMailList {
+  display: grid;
+  gap: 10px;
+}
+
+.ddArticleCard,
+.ddMailRow {
+  display: grid;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: #fff;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.ddArticleCard:hover,
+.ddMailRow:hover {
+  border-color: var(--accent);
+  background: #f7fcfa;
+}
+
+.ddReaderBody {
+  display: grid;
+  gap: 12px;
+  font-size: 15px;
+  line-height: 1.75;
+  color: var(--text);
+}
+
+.ddReaderBody p {
+  margin: 0;
+  color: var(--text);
+}
+
+.ddMailBody {
+  white-space: pre-wrap;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--text);
+  padding: 14px;
+  border-radius: 10px;
+  background: #fafcfb;
+  border: 1px solid var(--line);
+}
+
+.ddEmptyState {
+  padding: 28px 16px;
+  text-align: center;
+  border: 1px dashed var(--edge);
+  border-radius: 12px;
+  color: var(--sub);
+}
+
+@media (max-width: 570px) {
+  .ddMapCanvas {
+    height: 250px;
+  }
+  .ddDetailHeaderCard,
+  .ddSectionCard {
+    padding: 14px;
+  }
+  .ddDetailPriceBig {
+    font-size: 24px;
+  }
+  .ddCompareTable {
+    min-width: 440px;
+  }
+}

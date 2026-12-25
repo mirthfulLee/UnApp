@@ -14,7 +14,7 @@ export const preparation = z.strictObject({
   id: z.uuid(),
   text: z.string().min(1).max(280),
   mode: z.enum(["codex", "demo"]),
-  kind: z.enum(["mini", "web", "shop", "nav", "repos"]),
+  kind: z.enum(["mini", "web", "shop", "nav", "repos", "mail"]),
   fields: z.array(slot).max(14),
   layout: z.enum(["cards", "table"]).optional(),
   order: z.enum(["最新录入", "最早录入", "首列升序"]).optional(),

@@ -63,17 +63,42 @@ export async function invokeMapsRouting(
       const items: PlaceSearchItem[] = [
         {
           id: "osm:N1001",
-          name: `${query} (Offline Place)`,
-          category: "cafe",
-          address: "Offline Test St 1",
-          lat: 39.9042,
-          lng: 116.4074,
+          name: `${query} · 中心旗舰店`,
+          category: "咖啡甜品",
+          address: "静安区南京西路 1601 号",
+          lat: 31.2244,
+          lng: 121.4465,
           osmId: "1001",
           osmType: "N",
-          source: "maps-routing",
+          rating: 4.8,
+          source: "maps-routing-offline",
+        },
+        {
+          id: "osm:N1002",
+          name: `${query} · 滨江观景馆`,
+          category: "特色门店",
+          address: "黄浦区中山东一路 18 号",
+          lat: 31.2397,
+          lng: 121.4903,
+          osmId: "1002",
+          osmType: "N",
+          rating: 4.7,
+          source: "maps-routing-offline",
+        },
+        {
+          id: "osm:N1003",
+          name: `${query} · 淮海路精选店`,
+          category: "生活休闲",
+          address: "徐汇区淮海中路 999 号",
+          lat: 31.2165,
+          lng: 121.4589,
+          osmId: "1003",
+          osmType: "N",
+          rating: 4.6,
+          source: "maps-routing-offline",
         },
       ];
-      return { query, items, source: "maps-routing" };
+      return { query, items: items.slice(0, limit), source: "maps-routing-offline" };
     }
     const photonUrl = resolvePluginEndpoint(
       `https://photon.komoot.io/api/?limit=${limit}&q=${encodeURIComponent(query)}`,
@@ -171,18 +196,53 @@ export async function invokeMapsRouting(
     const nameHint = typeof args.name === "string" ? args.name.trim() : "Location";
 
     if (isOfflinePluginsMode(ctx.env)) {
-      const fLat = lat ?? 39.9042;
-      const fLng = lng ?? 116.4074;
+      const fLat = lat ?? 31.2244;
+      const fLng = lng ?? 121.4465;
+      const catalog: Record<
+        string,
+        { category: string; address: string; hours: string; phone: string; website: string }
+      > = {
+        "1001": {
+          category: "咖啡甜品",
+          address: "静安区南京西路 1601 号（地铁静安寺站 2 号口步行 3 分钟）",
+          hours: "周一至周日 08:00 - 21:30",
+          phone: "021-6248-1001",
+          website: "https://example.org/places/1001",
+        },
+        "1002": {
+          category: "特色门店",
+          address: "黄浦区中山东一路 18 号（临江观景露台）",
+          hours: "周一至周日 09:30 - 22:00",
+          phone: "021-6321-1002",
+          website: "https://example.org/places/1002",
+        },
+        "1003": {
+          category: "生活休闲",
+          address: "徐汇区淮海中路 999 号（环贸广场 L2）",
+          hours: "周一至周日 10:00 - 22:00",
+          phone: "021-5466-1003",
+          website: "https://example.org/places/1003",
+        },
+      };
+      const meta = (osmId && catalog[osmId]) || {
+        category: "热门地点",
+        address: `城市中心区 · 坐标 (${fLat.toFixed(4)}, ${fLng.toFixed(4)})`,
+        hours: "09:00 - 21:00",
+        phone: "021-6000-0100",
+        website: "https://example.org/places/default",
+      };
       const detail: PlaceDetailResult = {
         id: osmId ? `osm:${osmType}${osmId}` : `coord:${fLat},${fLng}`,
         name: nameHint,
-        category: "place",
-        address: "Offline Address",
+        category: meta.category,
+        address: meta.address,
         lat: fLat,
         lng: fLng,
-        openingHours: "09:00-21:00",
+        openingHours: meta.hours,
+        phone: meta.phone,
+        website: meta.website,
         navigationLinks: buildNavLinks(nameHint, fLat, fLng),
-        source: "maps-routing",
+        source: "maps-routing-offline",
       };
       return detail;
     }
@@ -271,22 +331,58 @@ export async function invokeMapsRouting(
       mode === "walking" ? "foot" : mode === "cycling" ? "bike" : "driving";
 
     if (isOfflinePluginsMode(ctx.env)) {
+      const dLat = to.lat - from.lat;
+      const dLng = to.lng - from.lng;
+      const approxMeters = Math.max(
+        850,
+        Math.round(Math.hypot(dLat * 111_000, dLng * 95_000) * 1.25),
+      );
+      const modeFactor =
+        mode === "walking"
+          ? { dist: 0.94, speedMps: 1.35, curve: 0.0018 }
+          : mode === "cycling"
+            ? { dist: 0.98, speedMps: 4.2, curve: -0.0022 }
+            : { dist: 1.08, speedMps: 8.6, curve: 0.0032 };
+      const distanceMeters = Math.round(approxMeters * modeFactor.dist);
+      const durationSeconds = Math.max(120, Math.round(distanceMeters / modeFactor.speedMps));
+      const p1: [number, number] = [
+        from.lat + dLat * 0.25 + modeFactor.curve,
+        from.lng + dLng * 0.22 - modeFactor.curve * 0.6,
+      ];
+      const p2: [number, number] = [
+        from.lat + dLat * 0.55 + modeFactor.curve * 0.7,
+        from.lng + dLng * 0.52 + modeFactor.curve * 0.4,
+      ];
+      const p3: [number, number] = [
+        from.lat + dLat * 0.82 - modeFactor.curve * 0.4,
+        from.lng + dLng * 0.84 + modeFactor.curve * 0.5,
+      ];
       const result: RoutePlanResult = {
         mode,
-        distanceMeters: 4200,
-        durationSeconds: mode === "walking" ? 3000 : mode === "cycling" ? 960 : 540,
+        distanceMeters,
+        durationSeconds,
         from,
         to,
-        geometry: [
-          [from.lat, from.lng],
-          [(from.lat + to.lat) / 2, (from.lng + to.lng) / 2],
-          [to.lat, to.lng],
-        ],
-        steps: [
-          { instruction: "Depart towards destination", distanceMeters: 2100 },
-          { instruction: "Arrive at destination", distanceMeters: 2100 },
-        ],
-        source: "osrm-offline",
+        geometry: [[from.lat, from.lng], p1, p2, p3, [to.lat, to.lng]],
+        steps:
+          mode === "walking"
+            ? [
+                { instruction: "沿主干道人行道出发直行", distanceMeters: Math.round(distanceMeters * 0.35), roadName: "南京西路" },
+                { instruction: "经路口人行横道右转进入支路", distanceMeters: Math.round(distanceMeters * 0.4), roadName: "延安中路" },
+                { instruction: "直行抵达目的地入口", distanceMeters: Math.round(distanceMeters * 0.25), roadName: "目的路段" },
+              ]
+            : mode === "cycling"
+              ? [
+                  { instruction: "沿非机动车道向前骑行", distanceMeters: Math.round(distanceMeters * 0.4), roadName: "南京西路绿道" },
+                  { instruction: "左转进入滨江骑行道", distanceMeters: Math.round(distanceMeters * 0.42), roadName: "中山东一路" },
+                  { instruction: "靠右停靠到达目的地", distanceMeters: Math.round(distanceMeters * 0.18), roadName: "目的路段" },
+                ]
+              : [
+                  { instruction: "出发驶入城市主干道", distanceMeters: Math.round(distanceMeters * 0.32), roadName: "延安高架辅道" },
+                  { instruction: "向右前方并道行驶", distanceMeters: Math.round(distanceMeters * 0.48), roadName: "南京东路" },
+                  { instruction: "靠右减速抵达目的地", distanceMeters: Math.round(distanceMeters * 0.2), roadName: "目的路段" },
+                ],
+        source: "maps-routing-offline",
       };
       return result;
     }

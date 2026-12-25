@@ -529,6 +529,7 @@ const DISCOVER_VIEW_SLOTS: Record<View, readonly DiscoverDatasetSlot[]> = {
   web: ["web"],
   shop: ["results"],
   nav: ["fromMatches", "toMatches", "trip"],
+  mail: ["web"],
 };
 
 export function discoverSlotReadKey(
