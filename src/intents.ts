@@ -59,6 +59,7 @@ export function context(
   extras?: {
     attachments?: readonly WireAttachment[];
     liveSurface?: LiveSurfaceState;
+    agentId?: string;
   },
 ) {
   const { lists, ids } = references(s);
@@ -109,6 +110,7 @@ export function context(
     ...(harness ? { harness } : {}),
     ...(app ? { app } : {}),
     provider,
+    ...(extras?.agentId ? { agentId: extras.agentId } : {}),
     text,
     today: iso(),
     activePlan: fresh ? null : ids.indexOf(s.active) + 1 || null,
@@ -158,7 +160,7 @@ export function preview(
   intent: Intent,
   fresh: boolean,
   source = "Codex",
-  opts?: { surfaceId?: string; registry?: ExtensionRegistry },
+  opts?: { surfaceId?: string; registry?: ExtensionRegistry; agentId?: string },
 ) {
   const reg = opts?.registry ?? extensions;
   const s = structuredClone(state);
@@ -375,8 +377,11 @@ export function preview(
       openTask(s, list.id);
     }
   }
-  if (fresh) s.goal = "";
-  else current.input = "";
+  if (fresh) {
+    s.goal = "";
+    delete s.draftAgentId;
+    if (opts?.agentId && active(s)) active(s).agentId = opts.agentId;
+  } else current.input = "";
   s.question = "";
   active(s).note =
     intent.action === "patch" && current.kind === "mini" ? patchSummary(current) : "";

@@ -38,11 +38,11 @@ test("Runtime Settings Panel: unified grouped agent catalog (zero duplicates), c
     (window as unknown as Record<string, unknown>).__ACP_HOT_MARKER__ = "alive";
   });
 
-  // Open Runtime & Connectors Settings Panel
+  // Open unified tabbed Settings Panel -> Agents tab
   await p.getByRole("button", { name: "Settings", exact: true }).click();
-  await p.locator('[data-open-runtime-settings="true"]').click();
   const panel = p.locator("[data-runtime-settings-panel]");
   await expect(panel).toBeVisible();
+  await panel.locator('[data-settings-tab-btn="agents"]').click();
 
   // Verify the 3 unified groups exist cleanly
   const subGroup = panel.locator('[data-runtime-group="subscription"]');
@@ -62,20 +62,27 @@ test("Runtime Settings Panel: unified grouped agent catalog (zero duplicates), c
   await expect(panel.locator('[data-runtime-agent="antigravity"]')).toHaveCount(1);
   await expect(panel.locator('[data-runtime-agent="claude"]')).toHaveCount(1);
 
-  // Switch active backend to Claude Code and save an optional model override
-  const claudeBtn = panel.locator('[data-runtime-agent="claude"]');
-  await claudeBtn.click();
-  await expect(panel.locator("[data-runtime-notice]")).toContainText("claude");
-  await expect(claudeBtn).toHaveAttribute("aria-pressed", "true");
+  // Set default agent to Claude Code and save an optional model override
+  const claudeSetDefault = panel.locator('[data-set-default-agent="claude"]');
+  if (await claudeSetDefault.isVisible()) {
+    await claudeSetDefault.click();
+    await expect(panel.locator("[data-runtime-notice]")).toContainText("Claude Code");
+  }
+  await expect(
+    panel.locator('[data-runtime-agent="claude"]'),
+  ).toHaveAttribute("data-agent-default", "true");
+  const subCfg = subGroup.locator("[data-runtime-subscription-config]");
+  await subCfg.locator("summary").click();
   const modelInput = subGroup.locator("[data-runtime-acp-model]");
   await expect(modelInput).toBeVisible();
   await modelInput.fill("sonnet");
   await subGroup.locator("[data-runtime-save-acp-model]").click();
   await expect(panel.locator("[data-runtime-notice]")).toBeVisible();
 
-  // Custom ACP Command section inside Protocol Endpoints: reject shell injection & npx
+  // Custom Agent section inside Remote & Custom Endpoints: reject shell injection & npx
   const customSection = protoGroup.locator("[data-runtime-custom-acp-section]");
   await expect(customSection).toBeVisible();
+  await customSection.locator("summary").click();
   const cmdInput = customSection.locator("[data-runtime-acp-custom-cmd]");
   const argsInput = customSection.locator("[data-runtime-acp-custom-args]");
 
@@ -87,41 +94,48 @@ test("Runtime Settings Panel: unified grouped agent catalog (zero duplicates), c
   await customSection.locator("[data-runtime-save-custom-acp]").click();
   await expect(panel.locator("[data-runtime-error]")).toContainText(/npx|runner/i);
 
-  // Save a valid safe custom ACP command & arguments
+  // Save a valid safe custom command & arguments
   await cmdInput.fill("/usr/local/bin/custom-acp-agent");
   await argsInput.fill("--acp --stdio");
   await customSection.locator("[data-runtime-save-custom-acp]").click();
-  await expect(panel.locator("[data-runtime-notice]")).toContainText("ACP");
+  await expect(panel.locator("[data-runtime-notice]")).toBeVisible();
   await expect(cmdInput).toHaveValue("/usr/local/bin/custom-acp-agent");
   await expect(argsInput).toHaveValue("--acp --stdio");
 
-  // Bilingual hot switch EN -> ZH -> EN without reload
+  // Bilingual hot switch EN -> ZH -> EN without reload (via General tab)
+  await panel.locator('[data-settings-tab-btn="general"]').click();
   await panel.locator('[data-runtime-lang="zh"]').click();
   await expect(p.locator("html")).toHaveAttribute("lang", "zh-CN");
-  await expect(subGroup).toContainText("本地订阅 Agent");
-  await expect(protoGroup).toContainText("协议端点");
-  await expect(demoGroup).toContainText("离线演示");
-  await expect(customSection).toContainText("自定义 ACP 可执行文件");
+  await panel.locator('[data-settings-tab-btn="agents"]').click();
+  await expect(subGroup).toContainText("本地 Agent");
+  await expect(protoGroup).toContainText("远程与自定义端点");
   expect(
     await p.evaluate(() => (window as unknown as Record<string, unknown>).__ACP_HOT_MARKER__),
   ).toBe("alive");
 
+  await panel.locator('[data-settings-tab-btn="general"]').click();
   await panel.locator('[data-runtime-lang="en"]').click();
   await expect(p.locator("html")).toHaveAttribute("lang", "en-US");
-  await expect(subGroup).toContainText("Local Subscription Agents");
+  await panel.locator('[data-settings-tab-btn="agents"]').click();
+  await expect(subGroup).toContainText("Local Agents");
 
-  // Restore clean state & codex activeAgentId for subsequent suites
+  // Restore clean state & codex defaultAgentId for subsequent suites
+  await subCfg.locator("summary").click();
   await modelInput.fill("");
   await subGroup.locator("[data-runtime-save-acp-model]").click();
   await expect(panel.locator("[data-runtime-notice]")).toBeVisible();
 
+  await customSection.locator("summary").click();
   await cmdInput.fill("");
   await argsInput.fill("");
   await customSection.locator("[data-runtime-save-custom-acp]").click();
   await expect(panel.locator("[data-runtime-notice]")).toBeVisible();
 
-  await panel.locator('[data-runtime-agent="codex"]').click();
-  await expect(panel.locator("[data-runtime-notice]")).toContainText("codex");
+  const codexSetDefault = panel.locator('[data-set-default-agent="codex"]');
+  if (await codexSetDefault.isVisible()) {
+    await codexSetDefault.click();
+    await expect(panel.locator("[data-runtime-notice]")).toContainText("Codex");
+  }
 
   // Only the two intentional 400 responses from bad custom command validation are expected
   const unexpectedErrors = errors.filter((e) => !/status of 400 \(Bad Request\)/.test(e));

@@ -63,7 +63,7 @@ type AgentCapabilities = {
 };
 ```
 
-`/api/status` returns the normalized `agents[]` list alongside `activeAgentId` (while preserving backwards-compatible `provider` / `providers` fields).
+`/api/status` returns the normalized `agents[]` list alongside `enabledAgentIds` (the user's enabled candidate pool, auto-populated from ready local backends on first run) and `defaultAgentId` (synced with legacy `activeAgentId` and `provider` / `providers` fields). Individual windows persist their own `agentId` and pass it explicitly on `/api/intent`, `/api/intent/stream`, and on-demand `SubSurfaceStream` calls, falling back smoothly to `defaultAgentId` if a candidate is later disabled or unavailable.
 
 ### Group A — Local Subscription Agents (`category: "subscription"`)
 

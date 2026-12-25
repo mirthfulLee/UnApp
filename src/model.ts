@@ -4,7 +4,7 @@ import { blank } from "./personal.ts";
 
 export type Slot = { date: string; start: string; end: string };
 export type Appointment = Slot & { id: string; title: string };
-type Base = { id: string; title: string; input: string; note: string };
+type Base = { id: string; title: string; input: string; note: string; agentId?: string };
 export type Plan = Base & {
   kind: "plan";
   date: string;
@@ -38,6 +38,7 @@ export type Task = (
   position?: number;
   archived?: number;
   alias?: string;
+  agentId?: string;
   pin?: { kind: "app" | "task" | "view"; read?: string; refresh?: PinRefreshMeta };
   turns?: import("./transcript.ts").Turn[];
   intentKey?: string;
@@ -52,6 +53,7 @@ export type Workspace = {
   events: Appointment[];
   goal: string;
   question: string;
+  draftAgentId?: string;
 };
 
 export const uid = () => crypto.randomUUID();

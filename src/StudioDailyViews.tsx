@@ -704,8 +704,8 @@ export function DocSurface({
           <div className="stMcpSubHead">
             <strong>
               {exportTool === "create_draft"
-                ? local("Export as new draft (local-files · two-phase confirm)", "导出为新草稿（local-files · 两阶段确认）")
-                : local("Append summary to note (local-files · two-phase confirm)", "追加到已有笔记（local-files · 两阶段确认）")}
+                ? local("Export as new draft (confirm before saving)", "导出为新草稿（保存前确认）")
+                : local("Append summary to note (confirm before saving)", "追加到已有笔记（保存前确认）")}
             </strong>
           </div>
           <label className="stMcpField">

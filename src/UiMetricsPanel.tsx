@@ -128,16 +128,16 @@ function Breakdown({ row }: { row: Totals }) {
       </p>
       {hasStreamMetrics && (
         <p data-stream-metrics="1">
-          {local("Streaming", "流式分段")}:{" "}
+          {local("Progressive build", "渐进生成")}:{" "}
           {[
             (firstOpCount ?? 0) > 0 &&
-              `${local("First Op", "首帧 Op")} ${fmt.format((firstOpMs ?? 0) / firstOpCount!)} ms`,
+              `${local("First frame", "首帧")} ${fmt.format((firstOpMs ?? 0) / firstOpCount!)} ms`,
             (firstBindCount ?? 0) > 0 &&
-              `${local("First Bind", "首数据绑定")} ${fmt.format((firstBindMs ?? 0) / firstBindCount!)} ms`,
+              `${local("First data", "首数据")} ${fmt.format((firstBindMs ?? 0) / firstBindCount!)} ms`,
             (commitCount ?? 0) > 0 &&
-              `${local("Commit", "定型 Commit")} ${fmt.format((commitMs ?? 0) / commitCount!)} ms`,
+              `${local("Finish", "完成")} ${fmt.format((commitMs ?? 0) / commitCount!)} ms`,
             (opCount ?? 0) > 0 &&
-              `${local("Ops", "流式帧")} ${fmt.format(opCount!)}`,
+              `${local("Updates", "更新次数")} ${fmt.format(opCount!)}`,
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -164,8 +164,8 @@ export function UiMetricsPanel() {
       <h3>{local("UI speed & tokens", "界面速度与 Token")}</h3>
       <p>
         {local(
-          "Only totals for this PA in this browser are saved. Token counts come from Codex, without estimates. Local actions without a model request use zero tokens.",
-          "仅在此浏览器保存当前 PA 的汇总。Token 取自 Codex 实测，不估算。未请求模型计为零。",
+          "Only totals for this workspace in this browser are saved. Local actions without a model request use zero tokens.",
+          "仅在当前浏览器保存本工作区汇总；无需模型参与的本地操作消耗零 Token。",
         )}
       </p>
       {!summary ? (

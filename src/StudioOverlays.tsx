@@ -247,6 +247,7 @@ function DynamicStreamSlot({
   prompt,
   rows,
   fields,
+  agentId,
   isCompare,
 }: {
   surfaceId: string;
@@ -254,6 +255,7 @@ function DynamicStreamSlot({
   prompt?: string;
   rows: Row[];
   fields: Field[];
+  agentId?: string;
   isCompare?: boolean;
 }) {
   if (!prompt) return null;
@@ -264,6 +266,7 @@ function DynamicStreamSlot({
       prompt={prompt}
       rows={rows}
       fields={fields}
+      agentId={agentId}
       buttonLabel={
         isCompare
           ? local("Expand dynamic comparison analysis", "展开动态对比分析")
@@ -280,6 +283,7 @@ export function StudioSubView({
   navConfig,
   allRows,
   statusField,
+  agentId,
   onAction,
   onBreadcrumb,
   onTriageRow,
@@ -290,6 +294,7 @@ export function StudioSubView({
   navConfig: NavigationConfig;
   allRows: Row[];
   statusField?: Field;
+  agentId?: string;
   onAction: (action: UiAction) => void;
   onBreadcrumb: (index: number) => void;
   onTriageRow: (row: Row, statusValue: string) => void;
@@ -383,6 +388,7 @@ export function StudioSubView({
         prompt={top.dynamicPrompt ?? viewDef?.dynamicPrompt}
         rows={isCompare ? compareRows : targetRow ? [targetRow] : allRows}
         fields={spec.fields}
+        agentId={agentId}
         isCompare={isCompare}
       />
     </section>
@@ -457,6 +463,7 @@ export function StudioOverlayHost({
   overlay,
   allRows,
   statusField,
+  agentId,
   viewport = "desktop",
   onClose,
   onAction,
@@ -469,6 +476,7 @@ export function StudioOverlayHost({
   overlay: OverlayState | null;
   allRows: Row[];
   statusField?: Field;
+  agentId?: string;
   viewport?: ViewportClass;
   onClose: () => void;
   onAction: (action: UiAction) => void;
@@ -559,6 +567,7 @@ export function StudioOverlayHost({
               prompt={overlay.dynamicPrompt}
               rows={compareRows}
               fields={spec.fields}
+              agentId={agentId}
               isCompare
             />
           </>
@@ -581,6 +590,7 @@ export function StudioOverlayHost({
               prompt={overlay.dynamicPrompt}
               rows={overlay.kind === "drawer" && targetRow ? [targetRow] : allRows}
               fields={spec.fields}
+              agentId={agentId}
             />
           </>
         )}

@@ -124,8 +124,8 @@ export function HarnessPanel({ close }: { close: () => void }) {
     safeClearTemplates();
     setNotice(
       local(
-        "Restored factory baseline Harness (L1/L2 cleared).",
-        "已恢复出厂基线 Harness（L1/L2 演化规则已清空）。",
+        "Restored factory baseline preferences (all learned rules cleared).",
+        "已恢复出厂默认配置（所有自动学习的界面规则已清空）。",
       ),
     );
   };
@@ -142,11 +142,11 @@ export function HarnessPanel({ close }: { close: () => void }) {
       { "data-harness-active-count": String(activeCount) },
     ],
     [
-      local("L1 rules / guidance", "L1 规则 / 引导"),
+      local("Layout rules / guidance", "布局规则 / 提示"),
       `${summary.archetypeCueRules} / ${summary.toolGuidance}`,
     ],
     [
-      local("L2 recipes / nav", "L2 配方 / 流转"),
+      local("View presets / navigation", "视图预设 / 打开方式"),
       `${summary.userRecipes} / ${summary.navigationDefaults}`,
     ],
     [
@@ -221,18 +221,18 @@ export function HarnessPanel({ close }: { close: () => void }) {
         <div className="harnessKernelNote">
           <ShieldCheck size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
           {local(
-            "Declarative L1 + L2 surface only (omitted-is-inherited). Immutable Security Kernel locks MCP two-phase write confirmation, local-files whitelist, ViewSpec/Navigation validators, SQLite token filters, user dirty state, and blocks all L3 code execution.",
-            "仅开放声明式 L1 + L2 受控表面（未提及即继承）。不可变安全内核硬锁定 MCP 两阶段写确认、local-files 白名单、视图/导航校验器、SQLite 令牌过滤与用户 dirty 状态，禁止任何 L3 可执行代码。",
+            "Only declarative layout and navigation preferences can evolve. Safety rules—confirm before changes, allowed folders, and preserving your unsaved edits—always stay locked.",
+            "仅调整布局与导航偏好；操作前确认、允许访问的文件夹以及保护未保存编辑等安全规则始终锁定，不可被更改。",
           )}
         </div>
 
         <section className="harnessSection" data-harness-surface="true">
-          <h3>{local("Active L1 / L2 Surface", "当前生效的 L1 / L2 表面规则")}</h3>
+          <h3>{local("Active Learned Rules", "当前生效的学习规则")}</h3>
           {isBaseline ? (
             <small>
               {local(
-                "Factory baseline active. Repeat a layout, field, or navigation adjustment across tasks, then run Shadow Replay.",
-                "当前为出厂基线。在连续任务中重复调整布局、字段或详情打开方式后，可运行 Shadow Replay 自动提炼规则。",
+                "Factory defaults active. Repeat a layout, field, or navigation adjustment across tasks, then run Shadow Replay.",
+                "当前为默认设置。在连续任务中重复调整布局、字段或详情打开方式后，可运行自动提炼。",
               )}
             </small>
           ) : (
@@ -244,7 +244,7 @@ export function HarnessPanel({ close }: { close: () => void }) {
                   data-harness-rule={rule.id}
                 >
                   <strong>
-                    L1 · {rule.cue} ({rule.targetArchetype})
+                    {rule.cue} ({rule.targetArchetype})
                   </strong>
                   <div className="harnessMeta">
                     {rule.defaultLayout && (
@@ -254,7 +254,7 @@ export function HarnessPanel({ close }: { close: () => void }) {
                     )}
                     {rule.defaultDelta?.length ? (
                       <span>
-                        {local("Delta ops:", "默认增量：")} {rule.defaultDelta.length}
+                        {local("Adjustments:", "默认调整：")} {rule.defaultDelta.length}
                       </span>
                     ) : null}
                     <span>
@@ -272,7 +272,7 @@ export function HarnessPanel({ close }: { close: () => void }) {
                       data-harness-nav-default={archId}
                     >
                       <strong>
-                        L2 Navigation · {archId} → {navRule.openItemMode}
+                        {local("Navigation", "打开方式")} · {archId} → {navRule.openItemMode}
                       </strong>
                     </div>
                   ),
@@ -280,13 +280,13 @@ export function HarnessPanel({ close }: { close: () => void }) {
               {state.effectiveSpec.l2.userRecipes.map((rec) => (
                 <div key={rec.id} className="harnessRuleItem">
                   <strong>
-                    L2 Recipe · {rec.cue} ({rec.selection.id})
+                    {local("Preset", "常用视图")} · {rec.cue} ({rec.selection.id})
                   </strong>
                 </div>
               ))}
               {state.effectiveSpec.l1.toolGuidance.map((g) => (
                 <div key={g.id} className="harnessRuleItem">
-                  <strong>L1 Guidance ({g.scope})</strong>
+                  <strong>{local("Guidance", "引导")} ({g.scope})</strong>
                   <span>{g.hint}</span>
                 </div>
               ))}

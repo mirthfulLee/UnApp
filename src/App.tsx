@@ -11,7 +11,6 @@ import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import {
   Archive,
   ArrowLeft,
-  Brain,
   CalendarClock,
   CalendarDays,
   CheckCheck,
@@ -22,7 +21,6 @@ import {
   ClipboardList,
   Command,
   Ellipsis,
-  FolderOpen,
   GitFork,
   History,
   Keyboard,
@@ -30,27 +28,22 @@ import {
   ListChecks,
   MapPinned,
   Menu,
-  Monitor,
   PanelLeft,
   PanelsTopLeft,
   Pin,
   PinOff,
-  Plug,
   Plus,
   RefreshCw,
-  RotateCcw,
   Route,
   Search,
   Settings,
   ShoppingBag,
   Sparkles,
   SquarePen,
-  Trash2,
   TriangleAlert,
 } from "lucide-react";
 import { beginUi, markUi, finishUi } from "./uiMetrics";
 import { PreparePanel } from "./Preparation";
-import { ChoiceSettings } from "./UiChoices.tsx";
 import { useTeam } from "./useTeam";
 import type { Proposal } from "./team";
 import { extensions } from "./extensions/index";
@@ -77,12 +70,18 @@ import {
 import { useReflection } from "./useReflection";
 import { useViewport } from "./useViewport";
 import { useAgent } from "./runtime/agentContext";
-import { active, openTask, seed, type PinRefreshInterval, type Task, type Workspace } from "./model";
+import {
+  active,
+  openTask,
+  seed,
+  type PinRefreshInterval,
+  type Task,
+  type Workspace,
+} from "./model";
 import { adoptWorkspaceBaseline, saveWorkspace, readOnly } from "./agent";
 import { migrate } from "./scenes";
 import { hydrateChoices, onChoicesSaved } from "./uiChoices";
 import { storageController, type StorageControllerState } from "./storage/index";
-import { PersonalCenter } from "./PersonalCenter";
 import {
   fetchAuthStatus,
   onAuthRequired,
@@ -105,6 +104,10 @@ import {
   type Mode,
   type StreamMode,
 } from "./protocol";
+import {
+  resolveWindowAgentState,
+  type AgentPoolSnapshot,
+} from "./agentCatalogUi";
 import { ModePicker, modeKey, savedMode } from "./ModePicker";
 import { IconButton, Modal, type Update } from "./ui";
 import { Studio } from "./StudioView";
@@ -121,9 +124,13 @@ import { pickHiddenBlocks, recordMiniHarnessTrace } from "./harness/trace";
 import { getPrompts } from "./demoDesign";
 import { compose, meeting, stepNames, type Step } from "./services";
 import type { Mini } from "./studio";
+import type {
+  RuntimeSettingsSnapshot,
+  SettingsTab,
+} from "./RuntimeSettingsPanel";
 
-const UiMetricsPanel = lazy(() =>
-  import("./UiMetricsPanel").then((m) => ({ default: m.UiMetricsPanel })),
+const PersonalCenter = lazy(() =>
+  import("./PersonalCenter").then((m) => ({ default: m.PersonalCenter })),
 );
 const DecisionBoard = lazy(() =>
   import("./DecisionBoard").then((m) => ({ default: m.DecisionBoard })),
@@ -166,7 +173,6 @@ type Overlay =
   | "transcript"
   | "sidebar"
   | "settings"
-  | "runtime"
   | "commands"
   | "help"
   | "pin"
@@ -181,6 +187,16 @@ type Overlay =
   | "showcase"
   | "harness"
   | null;
+
+const defaultPinRefreshKey = "personal-agent.pin-refresh-default.1";
+function readDefaultPinRefresh(): PinRefreshInterval {
+  try {
+    const v = localStorage.getItem(defaultPinRefreshKey);
+    return v === "1m" || v === "5m" || v === "15m" ? v : "off";
+  } catch {
+    return "off";
+  }
+}
 
 const isRefreshablePin = (t: Task): t is MiniTask =>
   Boolean(
@@ -245,6 +261,11 @@ export function App() {
   const [overlay, show] = useState<Overlay>(
     ["#google", "#google-mock"].includes(location.hash) ? "services" : null,
   );
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
+  const openSettings = (nextTab: SettingsTab = "general") => {
+    setSettingsTab(nextTab);
+    show("settings");
+  };
   const hasSoul = extensions.has("soul");
   const hasMultiPa = extensions.has("multi-pa");
   const hasHarness = extensions.hasSlot("harnessPanel");
@@ -267,18 +288,19 @@ export function App() {
   const [authLocked, setAuthLocked] = useState(false);
   const [pinUnread, setPinUnread] = useState<Record<string, PinUnreadEntry>>({});
   const [refreshingPins, setRefreshingPins] = useState(false);
-  const [pinIntervalDraft, setPinIntervalDraft] = useState<PinRefreshInterval>("off");
+  const [defaultPinRefresh, setDefaultPinRefresh] = useState<PinRefreshInterval>(
+    readDefaultPinRefresh,
+  );
+  const [pinIntervalDraft, setPinIntervalDraft] =
+    useState<PinRefreshInterval>(readDefaultPinRefresh);
   const pinCoordinatorRef = useRef<PinnedRefreshCoordinator | null>(null);
   const testDemoUi = isTestDemoUiEnabled();
   const [mode, setMode] = useState<Mode>(savedMode);
   const [streamMode, setStreamMode] = useState<StreamMode>(savedStreamMode);
-  const [activeBackend, setActiveBackend] = useState<{
-    id: string;
-    name: string;
-    available: boolean;
-  } | null>(null);
+  const [agentPool, setAgentPool] = useState<AgentPoolSnapshot | null>(null);
+  const agentPoolRef = useRef<AgentPoolSnapshot | null>(null);
+  agentPoolRef.current = agentPool;
   const [epoch, reopen] = useState(0);
-  const [cleared, reportClear] = useState("");
   const [rename, setRename] = useState("");
   const [steps, chooseSteps] = useState<Step[]>([]);
   const scroller = useRef<HTMLDivElement>(null);
@@ -316,7 +338,22 @@ export function App() {
     }
   };
 
-  const queue = useRequests(agent, !!(isReady && s.tasks), mode, persist, streamMode);
+  const resolveWindowAgentIdForSource = (sourceTaskId: string) => {
+    const curState = sRef.current;
+    const target = sourceTaskId
+      ? curState.tasks?.find((t) => t.id === sourceTaskId)
+      : undefined;
+    const stored = target ? target.agentId : curState.draftAgentId;
+    return resolveWindowAgentState(stored, agentPoolRef.current).effectiveAgentId;
+  };
+  const queue = useRequests(
+    agent,
+    !!(isReady && s.tasks),
+    mode,
+    persist,
+    streamMode,
+    resolveWindowAgentIdForSource,
+  );
   const busy = queue.jobs.length > 0;
   const review = queue.review;
   const reflection = useReflection(
@@ -528,13 +565,13 @@ export function App() {
   const prevOverlayRef = useRef<Overlay>(overlay);
   const [statusTick, setStatusTick] = useState(0);
   useEffect(() => {
-    if (prevOverlayRef.current === "runtime" && overlay !== "runtime") {
+    if (prevOverlayRef.current === "settings" && overlay !== "settings") {
       setStatusTick((n) => n + 1);
     }
     prevOverlayRef.current = overlay;
   }, [overlay]);
   useEffect(() => {
-    if (testDemoUi || authLocked) return;
+    if (authLocked) return;
     const controller = new AbortController();
     const signal = AbortSignal.any([
       controller.signal,
@@ -544,19 +581,25 @@ export function App() {
       .then((raw) => {
         if (controller.signal.aborted) return;
         const parsed = statuses.parse(raw);
-        const effId = parsed.activeAgentId ?? parsed.provider?.id ?? "codex";
-        const matched = parsed.agents?.find((a) => a.id === effId);
-        setActiveBackend({
-          id: effId,
-          name: matched?.name ?? effId,
-          available: matched?.available ?? parsed.codex.available,
+        if (!parsed.agents?.length) return;
+        const effDefault =
+          parsed.defaultAgentId ?? parsed.activeAgentId ?? parsed.provider?.id ?? "codex";
+        const enabled =
+          parsed.enabledAgentIds ??
+          parsed.agents
+            .filter((a) => a.category !== "demo" && a.available)
+            .map((a) => a.id);
+        setAgentPool({
+          agents: parsed.agents,
+          enabledAgentIds: enabled,
+          defaultAgentId: effDefault,
         });
       })
       .catch(() => {
         /* ignore offline/unauthenticated background probe */
       });
     return () => controller.abort();
-  }, [testDemoUi, authLocked, statusTick]);
+  }, [authLocked, statusTick]);
   useEffect(() => {
     if (isReady && s.tasks) persist(s);
   }, [isReady, s]);
@@ -676,6 +719,18 @@ export function App() {
     .filter((x) => !x.archived && x.id !== displayTask?.id)
     .map((x) => ({ id: x.id, title: displayName(x), pinned: Boolean(x.pin) }));
 
+  const currentStoredWindowAgentId = task ? task.agentId : s.draftAgentId;
+  const windowAgentState = resolveWindowAgentState(
+    currentStoredWindowAgentId,
+    agentPool,
+  );
+  const selectWindowAgent = (nextAgentId: string) => {
+    update((n) => {
+      const cur = active(n);
+      if (cur) cur.agentId = nextAgentId;
+      else n.draftAgentId = nextAgentId;
+    });
+  };
   const composer = () => (
     <Composer
       s={s}
@@ -695,6 +750,18 @@ export function App() {
         },
       }}
       mode={mode}
+      agentPicker={
+        agentPool && agentPool.agents.length > 0
+          ? {
+              candidates: windowAgentState.candidates,
+              selectedAgentId: windowAgentState.effectiveAgentId,
+              selectedAgent: windowAgentState.effectiveAgent,
+              disabled: busy,
+              onSelectAgent: selectWindowAgent,
+              onManageAgents: () => openSettings("agents"),
+            }
+          : undefined
+      }
     />
   );
 
@@ -836,15 +903,23 @@ export function App() {
       ? [{ id: "team", label: local("Switch PA", "切换 PA"), run: openTeam }]
       : []),
     openAction("history", history),
-    openAction("settings", settings),
+    { id: "settings", label: settings, run: () => openSettings("general") },
+    {
+      id: "agents",
+      label: local("Manage agents", "管理候选 Agent"),
+      run: () => openSettings("agents"),
+    },
     ...(hasSoul
       ? [openAction("personal", tr("个人智能")), openAction("library", tr("场景库"))]
       : []),
     ...(hasHarness
       ? [openAction("harness", local("Harness evolution", "Harness 自演化"))]
       : []),
-    openAction("services", tr("MCP 服务")),
-    openAction("runtime", local("Runtime & connectors", "运行时与连接器设置")),
+    {
+      id: "services",
+      label: tr("MCP 服务"),
+      run: () => openSettings("connections"),
+    },
     ...(testDemoUi ? [openAction("about", tr("模型设置"), { disabled: busy })] : []),
     openAction("showcase", local("1-min Showcase", "1 分钟范式演示")),
     openAction("goal", local("Examples & services", "示例与服务")),
@@ -1073,19 +1148,13 @@ export function App() {
               <ChevronDown />
             </button>
           ) : (
-            <button
-              className="currentMode"
-              disabled={busy}
-              data-runtime-header-btn=""
-              aria-label={
-                local("Runtime & connectors", "运行时与连接器设置") +
-                (activeBackend ? " · " + activeBackend.name : "")
-              }
-              onClick={command("runtime").run}
+            <IconButton
+              label={local("Open settings", "打开设置")}
+              data-header-settings-btn=""
+              onClick={() => openSettings("general")}
             >
-              {activeBackend?.name ?? local("Runtime", "后端")}
-              <ChevronDown />
-            </button>
+              <Settings />
+            </IconButton>
           )}
           <IconButton className="mobile" label={tr("新任务")} {...bind("new")}>
             <Plus />
@@ -1302,6 +1371,7 @@ export function App() {
                       setScrollTop={(top) => {
                         if (scroller.current) scroller.current.scrollTop = top;
                       }}
+                      windowAgentId={windowAgentState.effectiveAgentId}
                     />
                   ) : displayTask.kind === "flow" ? (
                     <Lazy>
@@ -1397,8 +1467,11 @@ export function App() {
               update(openHome);
               setTimeout(() => queue.submit(prompt, "", "queue", true), 30);
             }}
-            onOpenServices={() => show("services")}
-            onOpenPin={() => task && show("pin")}
+            onOpenServices={() => openSettings("connections")}
+            onOpenPin={() => {
+              setPinIntervalDraft(defaultPinRefresh);
+              if (task) show("pin");
+            }}
             update={update}
           />
         </Lazy>
@@ -1437,134 +1510,76 @@ export function App() {
         </Modal>
       )}
       {overlay === "settings" && (
-        <Modal title={settings} close={close}>
-          <div className="settingsList">
-            <div className="row between">
-              {local("Language", "语言")}
-              {language}
-            </div>
-            <label className="row between">
-              {local("While processing", "处理时发送")}
-              <select
-                value={queue.policy}
-                onChange={(e) =>
-                  queue.select(e.target.value === "interrupt" ? "interrupt" : "queue")
-                }
-              >
-                <option value="queue">{local("Queue", "排队")}</option>
-                <option value="interrupt">
-                  {local("Interrupt and send", "打断并发送")}
-                </option>
-              </select>
-            </label>
-            {(
-              [
-                ...(testDemoUi
-                  ? ([["about", Monitor, tr("模型设置")]] as const)
-                  : []),
-                ["runtime", Settings, local("Runtime & connectors", "运行时与连接器设置"), false, true],
-                ...(hasSoul
-                  ? ([
-                      ["personal", Brain, tr("个人智能")],
-                      ["library", Library, tr("场景库")],
-                    ] as const)
-                  : []),
-                ...(hasHarness
-                  ? ([["harness", Sparkles, command("harness").label, true]] as const)
-                  : []),
-                ["services", Plug, tr("MCP 服务")],
-                ["showcase", Sparkles, command("showcase").label],
-                ["goal", FolderOpen, command("goal").label],
-                ["help", Keyboard, help],
-              ] as readonly [string, typeof Monitor, string, boolean?, boolean?][]
-            ).map(([id, Icon, label, isHarness, isRuntime]) => (
-              <button
-                key={id}
-                {...bind(id)}
-                {...(isHarness ? { "data-open-harness": "true" } : {})}
-                {...(isRuntime ? { "data-open-runtime-settings": "true" } : {})}
-              >
-                <Icon />
-                {label}
-              </button>
-            ))}
-            <button
-              onClick={() => {
-                try {
-                  clearTemplates();
-                  reportClear(local("Cleared", "已清除"));
-                } catch {
-                  reportClear(local("Unavailable", "不可用"));
-                }
-              }}
-            >
-              <Trash2 />
-              {local("Clear interface cache", "清除界面缓存")}
-              <small role="status">{cleared}</small>
-            </button>
-            {storageState.serverAvailable && (
-              <>
-                <button
-                  data-storage-migrate=""
-                  disabled={busy}
-                  onClick={() =>
-                    void storageController
-                      .migrateToServer()
-                      .then((rep) =>
-                        setStorageNotice(
-                          rep.ok
-                            ? local(
-                                `Migrated to SQLite (v${rep.version}) · caches reset`,
-                                `已迁移至 SQLite (v${rep.version}) · 缓存已重建`,
-                              )
-                            : local("Migration failed", "迁移失败"),
-                        ),
-                      )
-                  }
-                >
-                  <FolderOpen />
-                  {local("Migrate browser data to SQLite", "迁移浏览器数据到 SQLite")}
-                  <small role="status" data-storage-notice="">
-                    {storageNotice ||
-                      (storageState.mode === "server"
-                        ? `SQLite v${storageState.version}`
-                        : local("Browser", "浏览器"))}
-                  </small>
-                </button>
-                <button
-                  data-storage-toggle=""
-                  disabled={busy}
-                  onClick={() => {
-                    const nextEnabled = storageState.mode !== "server";
-                    void storageController.setServerMode(nextEnabled, s).then((ok) => {
-                      if (ok)
-                        setStorageNotice(
-                          nextEnabled
-                            ? local("SQLite enabled", "已启用 SQLite")
-                            : local("Browser storage", "仅浏览器存储"),
-                        );
-                    });
-                  }}
-                >
-                  <Settings />
-                  {storageState.mode === "server"
-                    ? local("Switch to browser storage", "切换为仅浏览器存储")
-                    : local("Enable SQLite persistence", "启用 SQLite 持久化")}
-                </button>
-              </>
-            )}
-            <button disabled={busy} onClick={() => show("reset")}>
-              <RotateCcw />
-              {tr("恢复示例数据")}
-            </button>
-          </div>
-          <ChoiceSettings />
-          <div className="uiStats">
-            <Lazy>
-              <UiMetricsPanel />
-            </Lazy>
-          </div>
-        </Modal>
+        <Lazy>
+          <RuntimeSettingsPanel
+            initialTab={settingsTab}
+            close={close}
+            onSignedOut={() => setAuthLocked(true)}
+            onRuntimeUpdated={(snap: RuntimeSettingsSnapshot) => {
+              setAgentPool({
+                agents: snap.agents,
+                enabledAgentIds: snap.enabledAgentIds,
+                defaultAgentId: snap.defaultAgentId ?? snap.effectiveAgentId,
+              });
+            }}
+            policy={queue.policy}
+            onSelectPolicy={queue.select}
+            defaultPinRefresh={defaultPinRefresh}
+            onSelectDefaultPinRefresh={(nextInterval) => {
+              setDefaultPinRefresh(nextInterval);
+              setPinIntervalDraft(nextInterval);
+              try {
+                localStorage.setItem(defaultPinRefreshKey, nextInterval);
+              } catch {
+                /* ignore */
+              }
+              const hasPins = s.tasks.some(isRefreshablePin);
+              if (hasPins) {
+                void loadPinnedRefresh().then((mod) => {
+                  update((n) => {
+                    for (const t of n.tasks) {
+                      if (isRefreshablePin(t) && t.pin) {
+                        mod.setPinnedRefreshInterval(t, nextInterval);
+                      }
+                    }
+                  });
+                });
+              }
+            }}
+            busy={busy}
+            saved={saved}
+            hasReview={!!review}
+            hasSoul={hasSoul}
+            hasHarness={hasHarness}
+            testDemoUi={testDemoUi}
+            storageState={storageState}
+            storageNotice={storageNotice}
+            onMigrateStorage={async () => {
+              const rep = await storageController.migrateToServer();
+              setStorageNotice(
+                rep.ok
+                  ? local(
+                      `Synced to local database (v${rep.version})`,
+                      `已同步到本地保存 (v${rep.version})`,
+                    )
+                  : local("Sync failed", "同步失败"),
+              );
+            }}
+            onToggleStorage={async () => {
+              const nextEnabled = storageState.mode !== "server";
+              const ok = await storageController.setServerMode(nextEnabled, s);
+              if (ok) {
+                setStorageNotice(
+                  nextEnabled
+                    ? local("Automatic local save enabled", "已启用本地自动保存")
+                    : local("Browser-only storage", "仅浏览器存储"),
+                );
+              }
+            }}
+            onOpenOverlay={(next) => show(next)}
+            update={update}
+          />
+        </Lazy>
       )}
       {overlay === "pin" && task && (
         <Modal title={local("Pin", "固定") + " · " + displayName(task)} close={close}>
@@ -1667,16 +1682,6 @@ export function App() {
             close={close}
             control={reflection}
             onOpenHarness={hasHarness ? () => show("harness") : undefined}
-          />
-        </Lazy>
-      )}
-      {overlay === "runtime" && (
-        <Lazy>
-          <RuntimeSettingsPanel
-            close={close}
-            onSignedOut={() => {
-              setAuthLocked(true);
-            }}
           />
         </Lazy>
       )}
@@ -1830,7 +1835,7 @@ export function App() {
             setStreamMode(nextStream);
             saveStreamMode(nextStream);
           }}
-          onOpenRuntimeSettings={() => show("runtime")}
+          onOpenRuntimeSettings={() => openSettings("agents")}
           close={close}
           choose={(value) => {
             setMode(value);

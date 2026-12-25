@@ -490,8 +490,8 @@ export function StudioMcpBar({
           <ShieldAlert size={16} />
           <span>
             {local(
-              "Authorization revoked — controlled MCP dataset cleared immediately. Re-authorize to load fresh read-only data.",
-              "授权已撤销 — 受控 MCP 数据集已立即清空。重新授权后可再次加载。",
+              "Authorization revoked — loaded data cleared immediately. Re-authorize to load fresh data.",
+              "授权已撤销 — 已加载数据已立即清空。重新授权后可再次加载。",
             )}
           </span>
         </div>
@@ -502,10 +502,10 @@ export function StudioMcpBar({
           <div className="stMcpSubHead">
             <strong>
               {writeMode === "append_note"
-                ? local("Append to note (.md / .txt · two-phase confirm)", "追加到笔记（.md / .txt · 两阶段确认）")
+                ? local("Append to note (.md / .txt · confirm before saving)", "追加到笔记（.md / .txt · 保存前确认）")
                 : writeMode === "create_draft"
-                  ? local("Create new draft (.md / .txt · no overwrite)", "新建草稿（.md / .txt · 禁止覆盖已有文件）")
-                  : local("Reply to GitHub Issue/PR (two-phase confirm)", "回复 GitHub Issue/PR 评论（两阶段确认）")}
+                  ? local("Create new draft (.md / .txt · no overwrite)", "新建草稿（.md / .txt · 不覆盖已有文件）")
+                  : local("Reply to GitHub Issue/PR (confirm before posting)", "回复 GitHub Issue/PR 评论（提交前确认）")}
             </strong>
             <button
               type="button"
@@ -540,7 +540,7 @@ export function StudioMcpBar({
             </div>
           ) : (
             <label className="stMcpField">
-              <span>{local("Relative path inside whitelist root", "白名单根目录内的相对路径")}</span>
+              <span>{local("Relative path inside allowed folder", "允许访问文件夹内的相对路径")}</span>
               <input
                 type="text"
                 className="field"
@@ -781,8 +781,8 @@ export function StudioMcpBar({
             )}
             <p className="stMcpPreviewHint">
               {local(
-                "One-time confirmation token expires in 120s. The host re-checks authorization and state conflicts before writing.",
-                "一次性确认令牌 120 秒后失效；执行前宿主会再次复核授权与文件/状态冲突。",
+                "This confirmation preview expires in 120s. Authorization and file status are re-checked before saving.",
+                "本次确认预览将在 120 秒后失效，保存前会再次核验授权与文件状态。",
               )}
             </p>
             <div className="actions">

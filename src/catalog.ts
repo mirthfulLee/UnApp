@@ -190,7 +190,7 @@ export const english: Record<string, string> = {
   确认改动: "Apply changes",
   "恢复示例数据？": "Reset sample data?",
   "此浏览器中的任务、个人智能设置、记忆、场景、小应用及其记录、日程、待办和草稿都将替换为初始示例，无法撤销。WSL 上的 MCP 示例日历和服务授权不变。":
-    "This replaces all tasks, personal settings, memories, scenes, apps, records, events, lists and drafts in this browser with sample data. This cannot be undone. The WSL sample calendar and service grants will not change.",
+    "This replaces all tasks, personal settings, memories, scenes, apps, records, events, lists and drafts in this browser with sample data. This cannot be undone. Local sample calendar and service authorizations will not change.",
   确认恢复: "Reset workspace",
   清单名称: "List name",
   保存: "Save",
@@ -320,7 +320,7 @@ export const english: Record<string, string> = {
   "服务处理中…": "Working…",
   "加入示例日历？": "Add to sample calendar?",
   "仅写入 WSL 的示例日历，不发送通知或回复邀请。":
-    "Writes only to the WSL sample calendar. No notifications or replies.",
+    "Writes only to the local sample calendar. No notifications or replies.",
   确认加入: "Add event",
   数据来源: "Source",
   "真实 Google": "Live Google",
@@ -368,7 +368,7 @@ export const english: Record<string, string> = {
   "管理 Google 授权": "Manage Google access",
   指令处理方式: "Request handling",
   重新检查客户端: "Recheck client",
-  "正在检查 WSL 客户端…": "Checking WSL client…",
+  "正在检查 WSL 客户端…": "Checking local agent…",
   本地演示: "Local demo",
   "离线中文规则，不调用模型": "Offline bilingual rules, no model calls",
   "Codex 使用部署机 WSL 中已配置的服务商、模型和认证。附带个人空间的基础人格和适用的已确认文字偏好，以及日程待办上下文；修改小应用只附带定义和个性化上下文，不含记录。可能按调用量计费。":
@@ -788,12 +788,12 @@ export const english: Record<string, string> = {
   "模型请求超时，未应用改动。": "Request timed out. No changes applied.",
   "模型没有返回有效指令，未应用改动。": "Invalid model response. No changes applied.",
   "Codex 调用失败，请检查 WSL 上的服务商配置、网络与额度。":
-    "Codex failed. Check the WSL provider, network and quota.",
+    "Agent request failed. Check your local agent settings, network and quota.",
   "当前客户端额度不足或请求受限。": "Usage limit reached or request restricted.",
   "服务商未接受当前认证，请检查 WSL 的 Codex 配置。":
-    "Provider rejected authentication. Check WSL Codex settings.",
+    "Authentication was rejected. Check your local agent sign-in.",
   "WSL 的 Codex 客户端或工具隔离检查未通过，未应用改动。":
-    "WSL client or isolation check failed. No changes applied.",
+    "Local agent is not ready. No changes applied.",
   "Codex 正在处理其他请求，请稍后再试。": "Codex is busy. Try again later.",
   "输入、时间或工作区大小超出范围，请检查后重试。":
     "Check the input, time or workspace size.",

@@ -49,6 +49,7 @@ export function SubSurfaceStream({
   prompt,
   rows,
   fields,
+  agentId,
   autoStart = false,
   buttonLabel,
 }: {
@@ -57,6 +58,7 @@ export function SubSurfaceStream({
   prompt: string;
   rows: Row[];
   fields: Field[];
+  agentId?: string;
   autoStart?: boolean;
   buttonLabel?: string;
 }) {
@@ -96,12 +98,15 @@ export function SubSurfaceStream({
       : "codex";
     const streamQuery = useTestDemo
       ? `provider=demo-stream&delayMs=${delayMs}`
-      : `delayMs=${delayMs}`;
+      : agentId
+        ? `agentId=${encodeURIComponent(agentId)}&delayMs=${delayMs}`
+        : `delayMs=${delayMs}`;
     try {
       const result = await postStream(
         {
           lang,
           provider: streamProvider,
+          ...(!useTestDemo && agentId ? { agentId } : {}),
           text: prompt.slice(0, 240),
           today: iso(),
           activePlan: null,
@@ -128,8 +133,8 @@ export function SubSurfaceStream({
         setStatus("error");
         setErrorMsg(
           local(
-            "Streaming endpoint is unavailable in this session.",
-            "当前会话未启用流式端点。",
+            "Progressive analysis is unavailable in this session.",
+            "当前会话暂不支持动态分析。",
           ),
         );
       } else if (sub.session.status === "streaming") {
@@ -178,9 +183,9 @@ export function SubSurfaceStream({
           {status !== "idle" && (
             <span className="stBadge" data-sub-stream-badge={status}>
               {status === "streaming"
-                ? local(`Streaming (${opCount} ops)…`, `流式生成中 (${opCount} ops)…`)
+                ? local("Generating…", "生成中…")
                 : status === "committed"
-                  ? local(`Ready (${opCount} ops)`, `已完成 (${opCount} ops)`)
+                  ? local("Ready", "已完成")
                   : status === "aborted"
                     ? local("Cancelled", "已取消")
                     : local("Unavailable", "暂不可用")}

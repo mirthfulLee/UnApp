@@ -192,6 +192,8 @@ export type UnifiedAgentStatusInfo = z.infer<typeof unifiedAgentStatusSchema>;
 
 export const statuses = z.strictObject({
   activeAgentId: z.string().max(48).optional(),
+  defaultAgentId: z.string().max(48).optional(),
+  enabledAgentIds: z.array(z.string().max(48)).max(64).optional(),
   agents: z.array(unifiedAgentStatusSchema).max(64).optional(),
   codex: accessSchema,
   antigravity: accessSchema.optional(),
@@ -226,6 +228,7 @@ export const command = z.strictObject({
     })
     .optional(),
   provider: z.enum(providers),
+  agentId: z.string().trim().max(48).optional(),
   routing: z.enum(["assess", "solo"]).optional(),
   app: definition.optional(),
   text: z

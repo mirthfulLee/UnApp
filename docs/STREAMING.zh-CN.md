@@ -63,7 +63,7 @@ type AgentCapabilities = {
 };
 ```
 
-`/api/status` 返回规范化的 `agents[]` 列表与 `activeAgentId`（同时保留向后兼容的 `provider` / `providers` 字段）。
+`/api/status` 返回规范化的 `agents[]` 列表以及 `enabledAgentIds`（全局启用的候选 Agent 池，首次启动自动收录本机全部已就绪后端）与 `defaultAgentId`（与旧字段 `activeAgentId`、`provider` / `providers` 保持同步兼容）。每个窗口各自持久化独立的 `agentId`，并在发起 `/api/intent`、`/api/intent/stream` 及按需局部动态子视图流（`SubSurfaceStream`）时显式携带该窗口的 `agentId`；若对应候选后续被移出候选池或不可用，前后端均平滑回退至当前有效默认候选。
 
 ### 分组一 — 本地订阅 Agent（`category: "subscription"`）
 

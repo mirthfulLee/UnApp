@@ -233,7 +233,7 @@ test("Explicit migration imports legacy localStorage into SQLite, resets volatil
   await expect(p.locator("[data-storage-migrate]")).toBeVisible();
   await p.locator("[data-storage-migrate]").click();
   await expect(p.locator("[data-storage-notice]")).toContainText(
-    "Migrated to SQLite",
+    /Synced to local database|Migrated to SQLite/,
   );
   await p.keyboard.press("Escape");
 

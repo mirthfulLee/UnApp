@@ -86,6 +86,8 @@ const storedAcpSchema = z.strictObject({
 
 const storedRuntimeConfigSchema = z.strictObject({
   activeAgentId: unifiedAgentIdSchema.optional(),
+  defaultAgentId: unifiedAgentIdSchema.optional(),
+  enabledAgentIds: z.array(unifiedAgentIdSchema).max(64).optional(),
   activeProvider: providerIdSchema.optional(),
   antigravity: storedAntigravitySchema.optional(),
   agUi: storedAgUiSchema.optional(),
@@ -105,6 +107,26 @@ export const runtimeSettingsUpdateSchema = z.strictObject({
     .refine((v) => normalizeAgentId(v) !== null, {
       message: "Unknown agent ID.",
     })
+    .optional(),
+  defaultAgentId: z
+    .string()
+    .trim()
+    .max(64)
+    .refine((v) => normalizeAgentId(v) !== null, {
+      message: "Unknown agent ID.",
+    })
+    .optional(),
+  enabledAgentIds: z
+    .array(
+      z
+        .string()
+        .trim()
+        .max(64)
+        .refine((v) => normalizeAgentId(v) !== null, {
+          message: "Unknown agent ID.",
+        }),
+    )
+    .max(64)
     .optional(),
   activeProvider: providerIdSchema.optional(),
   antigravity: z
@@ -164,6 +186,9 @@ export function migrateRuntimeConfig(
 ): StoredRuntimeConfig {
   const migrated: StoredRuntimeConfig = {
     ...raw,
+    ...(raw.enabledAgentIds
+      ? { enabledAgentIds: Array.from(new Set(raw.enabledAgentIds)) }
+      : {}),
     ...(raw.antigravity ? { antigravity: { ...raw.antigravity } } : {}),
     ...(raw.agUi ? { agUi: { ...raw.agUi } } : {}),
     ...(raw.acp
@@ -221,7 +246,9 @@ export function migrateRuntimeConfig(
     };
   }
 
-  if (!migrated.activeAgentId && migrated.activeProvider) {
+  if (!migrated.activeAgentId && migrated.defaultAgentId) {
+    migrated.activeAgentId = migrated.defaultAgentId;
+  } else if (!migrated.activeAgentId && migrated.activeProvider) {
     if (migrated.activeProvider === "antigravity") {
       migrated.activeAgentId =
         migrated.antigravity?.mode === "ag-ui" ? "ag-ui" : "antigravity";
@@ -237,6 +264,9 @@ export function migrateRuntimeConfig(
     } else {
       migrated.activeAgentId = "codex";
     }
+  }
+  if (!migrated.defaultAgentId && migrated.activeAgentId) {
+    migrated.defaultAgentId = migrated.activeAgentId;
   }
 
   return migrated;
@@ -502,6 +532,10 @@ export function updateRuntimeSettings(
   const current = readRuntimeConfig(env);
   const next: StoredRuntimeConfig = {
     ...(current.activeAgentId ? { activeAgentId: current.activeAgentId } : {}),
+    ...(current.defaultAgentId ? { defaultAgentId: current.defaultAgentId } : {}),
+    ...(current.enabledAgentIds
+      ? { enabledAgentIds: [...current.enabledAgentIds] }
+      : {}),
     ...(current.activeProvider
       ? { activeProvider: current.activeProvider }
       : {}),
@@ -776,61 +810,115 @@ export function updateRuntimeSettings(
     else delete next.openaiCompatible;
   }
 
-  if (patch.activeAgentId !== undefined) {
-    const normalized = normalizeAgentId(patch.activeAgentId);
+  const demoAllowed = isTestDemoEnabled(env);
+  const applyDefaultAgent = (agentId: UnifiedAgentId) => {
+    next.defaultAgentId = agentId;
+    next.activeAgentId = agentId;
+    next.activeProvider = unifiedAgentToLegacyProvider(agentId);
+    const acpId = unifiedAgentToAcpAgentId(agentId);
+    if (next.activeProvider === "acp" && acpId) {
+      next.acp = { ...(next.acp ?? {}), agentId: acpId };
+    } else if (agentId === "antigravity") {
+      next.antigravity = { ...(next.antigravity ?? {}), mode: "cli" };
+    }
+  };
+
+  if (patch.enabledAgentIds !== undefined) {
+    const deduped: UnifiedAgentId[] = [];
+    for (const rawId of patch.enabledAgentIds) {
+      const normalized = normalizeAgentId(rawId);
+      if (!normalized) {
+        throw new RuntimeConfigError("invalid_input", "Unknown agent ID.");
+      }
+      if (normalized === "demo-stream" && !demoAllowed) {
+        throw new RuntimeConfigError(
+          "invalid_input",
+          "Offline demo backend is only available in automated test mode.",
+        );
+      }
+      if (!deduped.includes(normalized)) deduped.push(normalized);
+    }
+    next.enabledAgentIds = deduped;
+  }
+
+  const requestedDefault = patch.defaultAgentId ?? patch.activeAgentId;
+  const explicitDefaultProvided =
+    requestedDefault !== undefined || patch.activeProvider !== undefined;
+
+  if (requestedDefault !== undefined) {
+    const normalized = normalizeAgentId(requestedDefault);
     if (!normalized) {
       throw new RuntimeConfigError("invalid_input", "Unknown agent ID.");
     }
-    if (normalized === "demo-stream" && !isTestDemoEnabled(env)) {
+    if (normalized === "demo-stream" && !demoAllowed) {
       throw new RuntimeConfigError(
         "invalid_input",
         "Offline demo backend is only available in automated test mode.",
       );
     }
-    next.activeAgentId = normalized;
-    next.activeProvider = unifiedAgentToLegacyProvider(normalized);
-    const acpId = unifiedAgentToAcpAgentId(normalized);
-    if (next.activeProvider === "acp" && acpId) {
-      next.acp = { ...(next.acp ?? {}), agentId: acpId };
-    } else if (normalized === "antigravity") {
-      next.antigravity = { ...(next.antigravity ?? {}), mode: "cli" };
-    }
+    applyDefaultAgent(normalized);
   } else if (patch.activeProvider !== undefined) {
-    if (patch.activeProvider === "demo-stream" && !isTestDemoEnabled(env)) {
+    if (patch.activeProvider === "demo-stream" && !demoAllowed) {
       throw new RuntimeConfigError(
         "invalid_input",
         "Offline demo backend is only available in automated test mode.",
       );
     }
     next.activeProvider = patch.activeProvider;
+    let mapped: UnifiedAgentId = "codex";
     if (patch.activeProvider === "antigravity") {
-      next.activeAgentId =
-        next.antigravity?.mode === "ag-ui" ? "ag-ui" : "antigravity";
+      mapped = next.antigravity?.mode === "ag-ui" ? "ag-ui" : "antigravity";
     } else if (patch.activeProvider === "acp") {
-      next.activeAgentId = normalizeAgentId(next.acp?.agentId) ?? "claude";
+      mapped = normalizeAgentId(next.acp?.agentId) ?? "claude";
     } else if (patch.activeProvider === "ag-ui") {
-      next.activeAgentId = "ag-ui";
+      mapped = "ag-ui";
     } else if (patch.activeProvider === "openai-compatible") {
-      next.activeAgentId = "openai-compatible";
+      mapped = "openai-compatible";
     } else if (patch.activeProvider === "demo-stream") {
-      next.activeAgentId = "demo-stream";
-    } else {
-      next.activeAgentId = "codex";
+      mapped = "demo-stream";
     }
+    next.activeAgentId = mapped;
+    next.defaultAgentId = mapped;
   } else if (
     patch.acp?.agentId !== undefined &&
     next.activeProvider === "acp"
   ) {
     const normalized = normalizeAgentId(patch.acp.agentId);
-    if (normalized) next.activeAgentId = normalized;
+    if (normalized) {
+      next.activeAgentId = normalized;
+      next.defaultAgentId = normalized;
+    }
   } else if (
     patch.antigravity?.mode !== undefined &&
     (next.activeProvider === "antigravity" ||
       next.activeAgentId === "antigravity" ||
       next.activeAgentId === "ag-ui")
   ) {
-    next.activeAgentId =
+    const mapped =
       patch.antigravity.mode === "ag-ui" ? "ag-ui" : "antigravity";
+    next.activeAgentId = mapped;
+    next.defaultAgentId = mapped;
+  }
+
+  if (next.enabledAgentIds !== undefined) {
+    const filteredPool = demoAllowed
+      ? next.enabledAgentIds
+      : next.enabledAgentIds.filter((id) => id !== "demo-stream");
+    next.enabledAgentIds = filteredPool;
+    const currentDefault = next.defaultAgentId ?? next.activeAgentId;
+    if (
+      explicitDefaultProvided &&
+      currentDefault &&
+      patch.enabledAgentIds === undefined &&
+      !filteredPool.includes(currentDefault)
+    ) {
+      next.enabledAgentIds = [...filteredPool, currentDefault];
+    } else if (
+      filteredPool.length > 0 &&
+      (!currentDefault || !filteredPool.includes(currentDefault))
+    ) {
+      applyDefaultAgent(filteredPool[0]);
+    }
   }
 
   let localFilesRootChanged = false;
@@ -900,7 +988,9 @@ export function summarizeMcpConnectors(): ExternalMcpSummary[] {
 
 export type PublicRuntimeSettings = {
   activeAgentId: UnifiedAgentId;
+  defaultAgentId: UnifiedAgentId;
   effectiveAgentId: UnifiedAgentId;
+  enabledAgentIds: UnifiedAgentId[];
   activeProvider: ModelProviderId;
   effectiveProvider: ModelProviderId;
   envOverrides: {

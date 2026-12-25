@@ -89,14 +89,15 @@ test("Progressive SSE stream grows frame-by-frame with stable DOM/nodeId identit
   expect(metrics.demo.opCount).toBeGreaterThanOrEqual(8);
   console.log("StreamMetricsSample", JSON.stringify({ firstOpMs: Math.round(metrics.demo.firstOpMs * 10) / 10, firstBindMs: Math.round(metrics.demo.firstBindMs * 10) / 10, commitMs: Math.round(metrics.demo.commitMs * 10) / 10, opCount: metrics.demo.opCount }));
 
-  // Open Settings panel and verify streaming metrics render
+  // Open Settings -> Personalization tab and verify progressive build metrics render
   await p.getByRole("button", { name: "Settings", exact: true }).click();
+  await p.locator('[data-settings-tab-btn="personalization"]').click();
   await expect(p.locator('[data-stream-metrics="1"]').first()).toBeVisible();
   await expect(p.locator('[data-stream-metrics="1"]').first()).toContainText(
-    "First Op",
+    /First frame|First Op/,
   );
   await expect(p.locator('[data-stream-metrics="1"]').first()).toContainText(
-    "Commit",
+    /Finish|Commit/,
   );
 });
 

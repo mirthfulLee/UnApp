@@ -48,7 +48,10 @@ import {
   createOpenAICompatibleProvider,
   readOpenAIConfig,
 } from "./openaiCompatible.ts";
-import { readRuntimeConfigForEnv } from "../runtimeConfig.ts";
+import {
+  readRuntimeConfigForEnv,
+  type StoredRuntimeConfig,
+} from "../runtimeConfig.ts";
 import type {
   ModelProvider,
   ModelProviderId,
@@ -108,7 +111,78 @@ export {
 } from "./types.ts";
 
 export const NO_READY_AGENT_MESSAGE_ZH =
-  "未检测到已就绪的后端 Agent，请在 Runtime Settings 中登录本地 CLI 或配置协议端点";
+  "未检测到已就绪的 Agent，请在设置中启用本地 Agent 或配置远程端点";
+
+export function resolveEnabledAgentIds(
+  agents: readonly UnifiedAgentStatus[],
+  saved: StoredRuntimeConfig,
+  env: NodeJS.ProcessEnv = process.env,
+): UnifiedAgentId[] {
+  const demoEnabled = isTestDemoEnabled(env);
+  const validIds = new Set(
+    agents
+      .filter((a) => demoEnabled || a.category !== "demo")
+      .map((a) => a.id),
+  );
+  if (Array.isArray(saved.enabledAgentIds)) {
+    const filtered: UnifiedAgentId[] = [];
+    for (const id of saved.enabledAgentIds) {
+      if (!validIds.has(id)) continue;
+      if (!demoEnabled && id === "demo-stream") continue;
+      if (!filtered.includes(id)) filtered.push(id);
+    }
+    if (filtered.length > 0 || saved.enabledAgentIds.length === 0) {
+      return filtered;
+    }
+  }
+  // Zero-config auto-discovery (or migration from legacy single-activeAgentId config):
+  // enable all currently available real backends + legacy selected real backend.
+  const discovered: UnifiedAgentId[] = [];
+  for (const agent of agents) {
+    if (agent.category !== "demo" && agent.available && validIds.has(agent.id)) {
+      if (!discovered.includes(agent.id)) discovered.push(agent.id);
+    }
+  }
+  const legacySaved = saved.defaultAgentId ?? saved.activeAgentId;
+  if (
+    legacySaved &&
+    validIds.has(legacySaved) &&
+    (demoEnabled || legacySaved !== "demo-stream") &&
+    !discovered.includes(legacySaved)
+  ) {
+    discovered.push(legacySaved);
+  }
+  if (demoEnabled && validIds.has("demo-stream") && !discovered.includes("demo-stream")) {
+    discovered.push("demo-stream");
+  }
+  return discovered;
+}
+
+export function resolveRequestAgentId(
+  requested: string | null | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): UnifiedAgentId | null {
+  const normalized = normalizeAgentId(requested);
+  if (!normalized) return null;
+  const demoEnabled = isTestDemoEnabled(env);
+  if (normalized === "demo-stream" && !demoEnabled) return null;
+  const saved = readRuntimeConfigForEnv(env);
+  if (
+    Array.isArray(saved.enabledAgentIds) &&
+    saved.enabledAgentIds.length > 0 &&
+    !saved.enabledAgentIds.includes(normalized) &&
+    !(demoEnabled && normalized === "demo-stream")
+  ) {
+    return activeAgentId(env);
+  }
+  if (normalized === "openai-compatible" && !readOpenAIConfig(env)) {
+    return activeAgentId(env);
+  }
+  if (normalized === "ag-ui" && !readAgUiConfig(env).endpointUrl) {
+    return activeAgentId(env);
+  }
+  return normalized;
+}
 
 export function activeAgentId(
   env: NodeJS.ProcessEnv = process.env,
@@ -146,14 +220,23 @@ export function activeAgentId(
   }
 
   const saved = readRuntimeConfigForEnv(env);
-  if (saved.activeAgentId) {
-    if (saved.activeAgentId === "demo-stream" && !demoEnabled) {
+  const savedAgent = saved.defaultAgentId ?? saved.activeAgentId;
+  if (savedAgent) {
+    if (savedAgent === "demo-stream" && !demoEnabled) {
       return "codex";
     }
-    if (saved.activeAgentId === "openai-compatible" && !readOpenAIConfig(env)) {
+    if (savedAgent === "openai-compatible" && !readOpenAIConfig(env)) {
       return "codex";
     }
-    return saved.activeAgentId;
+    return savedAgent;
+  }
+  if (Array.isArray(saved.enabledAgentIds) && saved.enabledAgentIds.length > 0) {
+    const first = saved.enabledAgentIds.find(
+      (id) =>
+        (demoEnabled || id !== "demo-stream") &&
+        (id !== "openai-compatible" || Boolean(readOpenAIConfig(env))),
+    );
+    if (first) return first;
   }
   return "codex";
 }
@@ -252,15 +335,7 @@ export function resolveProvider(
   }
   if (requested === "openai-compatible") {
     const cfg = readOpenAIConfig(env);
-    const active = activeProviderId(env);
-    const enabled =
-      Boolean(cfg) &&
-      (active === "openai-compatible" ||
-        env.UNAPP_PROVIDER?.trim() === "openai-compatible" ||
-        env.UNAPP_AGENT?.trim() === "openai-compatible" ||
-        readRuntimeConfigForEnv(env).activeProvider === "openai-compatible" ||
-        readRuntimeConfigForEnv(env).activeAgentId === "openai-compatible");
-    return createOpenAICompatibleProvider(enabled ? cfg : null, env);
+    return createOpenAICompatibleProvider(cfg, env);
   }
   if (requested === "codex") {
     return createCodexProvider(undefined, env);
@@ -336,6 +411,8 @@ export async function allProviderStatuses(
   },
 ): Promise<{
   activeAgentId: UnifiedAgentId;
+  defaultAgentId: UnifiedAgentId;
+  enabledAgentIds: UnifiedAgentId[];
   agents: UnifiedAgentStatus[];
   codex: { available: boolean; detail: string };
   antigravity: { available: boolean; detail: string };
@@ -423,9 +500,12 @@ export async function allProviderStatuses(
       : {}),
   };
 
+  const enabledAgentIds = resolveEnabledAgentIds(agents, saved, env);
+
   const demoRequestedInProd =
     !demoEnabled &&
     (saved.activeAgentId === "demo-stream" ||
+      saved.defaultAgentId === "demo-stream" ||
       saved.activeProvider === "demo-stream" ||
       env.UNAPP_AGENT?.trim() === "demo-stream" ||
       env.UNAPP_PROVIDER?.trim() === "demo-stream");
@@ -437,6 +517,23 @@ export async function allProviderStatuses(
   let effAgentId = activeAgentId(env);
   if (demoRequestedInProd) {
     effAgentId = firstRealAvailable ? firstRealAvailable.id : "codex";
+  } else if (
+    !env.UNAPP_AGENT?.trim() &&
+    !env.UNAPP_PROVIDER?.trim()
+  ) {
+    if (enabledAgentIds.length > 0 && !enabledAgentIds.includes(effAgentId)) {
+      const firstReadyInPool = enabledAgentIds.find(
+        (id) => byId.get(id)?.available,
+      );
+      effAgentId = firstReadyInPool ?? enabledAgentIds[0];
+    } else if (
+      !saved.activeAgentId &&
+      !saved.defaultAgentId &&
+      !byId.get(effAgentId)?.available &&
+      firstRealAvailable
+    ) {
+      effAgentId = firstRealAvailable.id;
+    }
   }
 
   const effAgent = byId.get(effAgentId);
@@ -463,6 +560,8 @@ export async function allProviderStatuses(
 
   return {
     activeAgentId: effAgentId,
+    defaultAgentId: effAgentId,
+    enabledAgentIds,
     agents,
     codex: activeSummary,
     antigravity: {

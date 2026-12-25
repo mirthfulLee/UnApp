@@ -123,7 +123,7 @@ export function ShowcasePanel({
       install(
         s,
         compiled.spec,
-        local("Showcase · W5 Explore", "范式演示 · W5 多视图对比"),
+        local("Showcase · Multi-view Compare", "范式演示 · 多视图对比"),
         undefined,
         selection.title ?? "Runtime Compare",
         "demo",
@@ -142,8 +142,8 @@ export function ShowcasePanel({
           "0",
           "96",
           local(
-            "1.3 MB bundle, classic archetypes, Dataset separation, streaming Op Patch, SQLite.",
-            "1.3 MB 轻量产物，经典骨架 + 数据视图分离 + 流式 Op Patch + SQLite。",
+            "Lightweight local workspace, classic app layouts, live data binding, progressive generation, and local storage.",
+            "轻量本地工作区，经典应用布局 + 实时数据联动 + 渐进式生成 + 本地自动保存。",
           ),
         ],
         [
@@ -230,8 +230,8 @@ export function ShowcasePanel({
             category: cats[0] ?? "Meeting",
             attendees: "Lin, Alex, Maya",
             notes: local(
-              "Review W11 daily archetypes and active surface context caps.",
-              "评审 W11 日常高频骨架与多轮上下文裁剪边界。",
+              "Review daily app layouts and multi-turn conversation context.",
+              "评审日常高频应用布局与多轮对话上下文。",
             ),
           },
           {
@@ -269,19 +269,19 @@ export function ShowcasePanel({
             status: statuses[2] ?? "Pinned",
             tag: tags[0] ?? "Overview",
             content: local(
-              "UnApp compiles **8 classic archetypes** via compact `Archetype + Delta` payloads.\n\n> Reuse familiar app ergonomics, break rigid app silos.\n\n- Zero `dangerouslySetInnerHTML`\n- ==Memory-only attachment handling==",
-              "UnApp 通过紧凑的 `Archetype + Delta` 协议编译 **8 大经典骨架**。\n\n> 复用成熟 App 交互骨架，打破僵化 App 孤岛。\n\n- 零 `dangerouslySetInnerHTML`\n- ==附件仅驻留内存，零持久化污染==",
+              "UnApp builds **8 classic app layouts** tailored to your request in seconds.\n\n> Reuse familiar app ergonomics, break rigid app silos.\n\n- Safe local rendering\n- ==Attachments stay in memory only==",
+              "UnApp 按需构建 **8 大经典应用布局**。\n\n> 复用成熟 App 交互体验，打破僵化 App 孤岛。\n\n- 安全本地渲染\n- ==附件仅驻留内存，不写入持久存储==",
             ),
             annotation: local("Key talking point for release notes.", "发布说明核心亮点。"),
           },
           {
-            heading: local("2. Controlled Export Flow", "2. 两阶段受控导出"),
+            heading: local("2. Confirm Before Saving", "2. 写入前确认流程"),
             level: levels[1] ?? "H2",
             status: statuses[1] ?? "Review",
             tag: tags[2] ?? "Code",
             content: local(
-              "All writes flow through `local-files` host confirmation:\n\n```ts\nconst preview = await previewMcpWrite('create_draft', { path, content });\nawait confirmMcpWrite('create_draft', preview.token);\n```",
-              "所有本地文件写入严格经过 `local-files` 宿主两阶段确认：\n\n```ts\nconst preview = await previewMcpWrite('create_draft', { path, content });\nawait confirmMcpWrite('create_draft', preview.token);\n```",
+              "All local file exports preview changes first and wait for your confirmation before saving.",
+              "所有本地文件导出都会先展示预览，经你确认后才会保存。",
             ),
             annotation: "",
           },
@@ -324,7 +324,7 @@ export function ShowcasePanel({
             value: "640",
             target: "600",
             status: statuses[0] ?? "On Track",
-            notes: local("L1 Archetype + Delta cut latency.", "L1 骨架压缩显著降低延迟。"),
+            notes: local("Compact layout templates cut response latency.", "精简布局模板显著降低响应延迟。"),
           },
         ];
         for (const r of rows) saveRow(created, r);
@@ -414,11 +414,11 @@ export function ShowcasePanel({
           <ShowcaseCard
             step="archetypes"
             icon={<Layers size={16} />}
-            title={local("1. Classic Archetypes + Delta", "1. L1 经典骨架 + 局部 Delta")}
-            tag="-81.5% payload"
+            title={local("1. Classic App Layouts", "1. 经典应用布局")}
+            tag={local("8 layouts", "8 种布局")}
             desc={local(
-              "Generate all 8 familiar v1 archetypes (Inbox, Board, Explore, Schedule, Doc, Chart, Progress, Budget) from compact versioned deltas instead of bloated full-page JSON.",
-              "通过极简版本化 Delta 生成全部 8 个经典 v1 骨架（收件箱、看板、对比、日程时间线、长文档阅读、纯 SVG 图表、进度与预算），大幅压缩载荷与延迟。",
+              "Generate 8 familiar everyday layouts (Inbox, Board, Compare, Schedule, Document, Chart, Progress, Budget) tailored directly to your request.",
+              "按需生成 8 种熟悉的日常应用布局（收件箱、看板、对比、日程时间线、长文档阅读、图表、进度与预算），开箱即用。",
             )}
           >
             {archetypes.map(([action, label, prompt]) => (
@@ -450,19 +450,12 @@ export function ShowcasePanel({
           <ShowcaseCard
             step="streaming"
             icon={<Zap size={16} />}
-            title={local("2. Streaming Op Patch Growth", "2. W3 流式 Op Patch 渐进生长")}
-            tag={isTestDemoUiEnabled() ? "demo-stream" : "Op Stream"}
-            desc={
-              isTestDemoUiEnabled()
-                ? local(
-                    "Watch sections stream in op-by-op via offline demo-stream. Edit filters or open a draft mid-stream to verify dirty-state protection.",
-                    "使用离线 demo-stream 观察界面按 Op 渐进长出，边长边改筛选/草稿可验证 dirty 保护不被回滚。",
-                  )
-                : local(
-                    "Watch sections stream in op-by-op via /api/intent/stream using your active backend. Edit filters or open a draft mid-stream to verify dirty-state protection.",
-                    "通过当前后端的 /api/intent/stream 观察界面按 Op 渐进长出，边长边改筛选/草稿可验证 dirty 保护不被回滚。",
-                  )
-            }
+            title={local("2. Progressive Generation", "2. 渐进式界面生成")}
+            tag={local("Live build", "渐进呈现")}
+            desc={local(
+              "Watch sections appear progressively as your app builds. Filters and drafts you edit along the way are automatically preserved.",
+              "观察界面按模块逐步呈现，生成过程中修改筛选或填写草稿也会自动保留，不会被覆盖。",
+            )}
           >
             <button
               type="button"
@@ -473,14 +466,14 @@ export function ShowcasePanel({
                 close();
                 onRunDemoStream(
                   local(
-                    "Build a Q4 Release Stream Tracker app",
-                    "创建一个 Q4 发布流式追踪应用",
+                    "Build a Q4 Release Tracker app",
+                    "创建一个 Q4 发布追踪应用",
                   ),
                 );
               }}
             >
               <Wand2 size={14} />
-              {local("Run live Op Patch stream", "启动流式渐进生长")}
+              {local("Try progressive generation", "体验渐进式生成")}
             </button>
           </ShowcaseCard>
 
@@ -489,12 +482,12 @@ export function ShowcasePanel({
             icon={<Split size={16} />}
             title={local(
               "3. Multi-View, Overlays & Dynamic Analysis",
-              "3. W5 多视图导航、受控覆盖层与按需动态分析",
+              "3. 多视图切换与按需动态分析",
             )}
-            tag="Zero remount"
+            tag={local("Seamless", "无刷新切换")}
             desc={local(
-              "Launch a pre-populated Explore app, open Compare view or Compare modal, and expand on-demand dynamic analysis.",
-              "一键打开预置对比视图，体验并排对比子视图/弹窗与按需局部流式动态分析（关闭即中止）。",
+              "Launch a pre-populated Compare app, open side-by-side comparisons, and expand on-demand analysis right where you need it.",
+              "一键打开预置对比视图，体验并排对比与按需展开的动态分析（关闭即自动停止）。",
             )}
           >
             <button
@@ -504,7 +497,7 @@ export function ShowcasePanel({
               data-showcase-action="multiview-explore"
               onClick={launchPrepopulatedExplore}
             >
-              {local("Launch Explore + Compare demo", "打开多视图对比演示")}
+              {local("Launch Compare view", "打开多视图对比演示")}
             </button>
           </ShowcaseCard>
 
@@ -512,13 +505,13 @@ export function ShowcasePanel({
             step="mcp"
             icon={<Plug size={16} />}
             title={local(
-              "4. Controlled MCP Connectors & Revoke-to-Clear",
-              "4. W6 受控只读 MCP 连接器与撤销即清",
+              "4. Connected Services & Instant Revoke",
+              "4. 服务连接与随时撤销授权",
             )}
-            tag="Read-only"
+            tag={local("Controlled", "受控访问")}
             desc={local(
-              "Hydrate classic archetypes from real local-files (with symlink/secret guards) or GitHub Issues/PRs via W2 Datasets. Revoking access clears data immediately.",
-              "通过 W2 Dataset 将真实 local-files（防路径穿越/符号链接/敏感文件）与 GitHub Issue/PR 注水到经典骨架，撤销授权即刻清空。",
+              "Load local workspace files or GitHub Issues/PRs directly into familiar views. Revoking access immediately clears loaded data.",
+              "将本地工作区文件或 GitHub Issue/PR 直接加载到熟悉的应用视图中，随时撤销授权并立即清空数据。",
             )}
           >
             {connectors.map((c) => (
@@ -543,7 +536,7 @@ export function ShowcasePanel({
                 onOpenServices();
               }}
             >
-              {local("MCP Services", "MCP 服务管理")}
+              {local("Manage connections", "管理服务连接")}
             </button>
           </ShowcaseCard>
 
@@ -551,17 +544,17 @@ export function ShowcasePanel({
             step="core"
             icon={<Database size={16} />}
             title={local(
-              "5. Pin Micro-App, SQLite & Pure Core",
-              "5. W4 Pin 微应用、SQLite 持久化与纯净 Core",
+              "5. Pin Apps & Local Auto-Save",
+              "5. 固定常用应用与本地自动保存",
             )}
             tag={
               storageState.mode === "server"
-                ? `SQLite v${storageState.version}`
+                ? local("Saved locally", "本地自动保存")
                 : local("Browser", "浏览器")
             }
             desc={local(
-              `Pin any view into a durable micro-app backed by loopback SQLite. Active extensions: ${extText}.`,
-              `将任意视图固定为个人微应用并由本地 SQLite 持久化。当前已加载扩展：${extText}。`,
+              `Pin any view as a reusable app saved locally on your device. Active extensions: ${extText}.`,
+              `将任意视图固定为个人常用应用并自动保存在本机。当前已加载扩展：${extText}。`,
             )}
             note={sqliteMsg || undefined}
           >

@@ -732,7 +732,10 @@ export function PersonalCenter({
       <small>
         {testDemoUi && lane === "demo"
           ? tr("示例与演示应用 · 不发送给模型")
-          : tr("Codex · 仅发送有效人格与相关的已确认文字偏好")}
+          : local(
+              "Only active preferences and persona are shared with your chosen agent.",
+              "仅将有效人格与相关的已确认偏好发送给当前窗口所选 Agent。",
+            )}
       </small>
       <div className="habitBar tabs">
         {tabs.map((k) => (

@@ -44,6 +44,7 @@ export function useRequests(
   mode: Mode,
   persist: (n: Workspace) => boolean,
   streamMode?: StreamMode,
+  resolveWindowAgentId?: (sourceTaskId: string) => string | undefined,
 ) {
   const early = usePreparations();
   const [progressiveId, stage] = useState("");
@@ -155,6 +156,7 @@ export function useRequests(
     example = false,
     recovery?: Preparation,
     attachments?: DraftAttachment[],
+    explicitAgentId?: string,
   ) {
     if (review || !valid(text, mode)) return;
     const items = latest.current;
@@ -171,7 +173,15 @@ export function useRequests(
       warn(local("Queue full. Remove a request first.", "队列已满，请先移除一项。"));
       return;
     }
-    const job = { id: uid(), text, source, mode };
+    const windowAgentId =
+      explicitAgentId ?? resolveWindowAgentId?.(source);
+    const job: Job = {
+      id: uid(),
+      text,
+      source,
+      mode,
+      ...(windowAgentId ? { agentId: windowAgentId } : {}),
+    };
     if (attachments?.length) {
       jobAttachmentsRef.current.set(job.id, attachments);
     }
@@ -434,6 +444,7 @@ export function useRequests(
             newGoal: !job.source || active(base)?.kind === "decision",
             mode: job.mode,
             streamMode,
+            ...(job.agentId ? { agentId: job.agentId } : {}),
           },
         });
         if (current.current !== client) return;

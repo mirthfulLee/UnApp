@@ -8,9 +8,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { TEST_ORIGIN } from "./testOrigin.ts";
 
-const DEFAULT_ORIGIN = "http://127.0.0.1:4217";
-const PROTECTED_PORT = 4219;
+const DEFAULT_ORIGIN = TEST_ORIGIN;
+const PROTECTED_PORT = 4319;
 const PROTECTED_ORIGIN = `http://127.0.0.1:${PROTECTED_PORT}`;
 
 test.use({
@@ -141,11 +142,11 @@ test("W12 Protected multi-device auth, encrypted vault restart persistence, and 
     expect(leakCheck.local).not.toContain(accessToken);
     expect(leakCheck.session).not.toContain(accessToken);
 
-    // 5. Inspect RuntimeSettingsPanel -> multi-device token mode, unified owner scope, vault enabled
+    // 5. Inspect Settings -> Connections tab -> multi-device token mode, unified owner scope, vault enabled
     await p.getByRole("button", { name: "Settings", exact: true }).click();
-    await p.locator('[data-open-runtime-settings="true"]').click();
     const rtPanel = p.locator("[data-runtime-settings-panel]");
     await expect(rtPanel).toBeVisible();
+    await rtPanel.locator('[data-settings-tab-btn="connections"]').click();
     await expect(rtPanel.locator('[data-runtime-access-mode="token"]')).toBeVisible();
     await expect(rtPanel.locator("[data-runtime-workspace-scope]")).toContainText("owner");
     await expect(rtPanel.locator('[data-runtime-vault-enabled="true"]')).toBeVisible();
@@ -166,7 +167,7 @@ test("W12 Protected multi-device auth, encrypted vault restart persistence, and 
 
     // Verify encrypted vault persisted 1 MCP grant
     await p.getByRole("button", { name: "Settings", exact: true }).click();
-    await p.locator('[data-open-runtime-settings="true"]').click();
+    await p.locator('[data-settings-tab-btn="connections"]').click();
     await expect(
       p.locator('[data-runtime-vault-mcp="1"]'),
     ).toBeVisible();
@@ -222,9 +223,9 @@ test("W12 Protected multi-device auth, encrypted vault restart persistence, and 
     expect(lfStatus?.connected).toBe(true);
     expect(lfStatus?.grant).toBe("read");
 
-    // 9. Sign out from RuntimeSettingsPanel -> lock modal returns and API returns 401
+    // 9. Sign out from Settings -> Connections tab -> lock modal returns and API returns 401
     await p.getByRole("button", { name: "Settings", exact: true }).click();
-    await p.locator('[data-open-runtime-settings="true"]').click();
+    await p.locator('[data-settings-tab-btn="connections"]').click();
     await p.locator("[data-runtime-logout]").click();
     await expect(p.locator("[data-auth-unlock-modal]")).toBeVisible();
 
@@ -248,9 +249,9 @@ test("W12 Default loopback preview: zero login prompt, RuntimeSettingsPanel show
   await expect(p.locator("[data-auth-unlock-modal]")).toHaveCount(0);
 
   await p.getByRole("button", { name: "Settings", exact: true }).click();
-  await p.locator('[data-open-runtime-settings="true"]').click();
   const rtPanel = p.locator("[data-runtime-settings-panel]");
   await expect(rtPanel).toBeVisible();
+  await rtPanel.locator('[data-settings-tab-btn="connections"]').click();
   await expect(rtPanel.locator('[data-runtime-access-mode="loopback"]')).toBeVisible();
   await expect(rtPanel.locator("[data-runtime-logout]")).toHaveCount(0);
 

@@ -15,8 +15,10 @@ import {
   readAcpConfig,
   readAgUiConfig,
   readAntigravityConfig,
+  resolveAgentProvider,
   resolveFallbackRealProvider,
   resolveProvider,
+  resolveRequestAgentId,
   type ModelProviderId,
   type StreamFaultMode,
   type UnifiedAgentId,
@@ -80,6 +82,7 @@ const FAULTS = new Set<StreamFaultMode>([
 ]);
 
 function parseStreamQuery(url: string): {
+  agentId?: UnifiedAgentId;
   provider?: ModelProviderId | UnifiedAgentId;
   delayMs?: number;
   fault?: StreamFaultMode;
@@ -88,15 +91,21 @@ function parseStreamQuery(url: string): {
   if (idx === -1) return {};
   const params = new URLSearchParams(url.slice(idx + 1));
   const out: {
+    agentId?: UnifiedAgentId;
     provider?: ModelProviderId | UnifiedAgentId;
     delayMs?: number;
     fault?: StreamFaultMode;
   } = {};
-  const agentParam = normalizeAgentId(params.get("agent"));
+  const agentParam = normalizeAgentId(
+    params.get("agentId") ?? params.get("agent"),
+  );
   const p = params.get("provider");
-  if (agentParam) out.provider = agentParam;
-  else if (p && PROVIDERS.has(p as ModelProviderId))
+  if (agentParam) {
+    out.agentId = agentParam;
+    out.provider = agentParam;
+  } else if (p && PROVIDERS.has(p as ModelProviderId)) {
     out.provider = p as ModelProviderId;
+  }
   const d = params.get("delayMs");
   if (d !== null && /^\d+$/.test(d)) {
     const n = Number(d);
@@ -334,16 +343,19 @@ async function buildRuntimeSettingsResponse(signal: AbortSignal) {
   const effectiveScope = resolveEffectiveWorkspaceScope(process.env, true);
   const demoEnabled = isTestDemoEnabled(env);
   const visibleActiveAgentId =
-    !demoEnabled && cfg.activeAgentId === "demo-stream"
-      ? statusInfo.activeAgentId
-      : (cfg.activeAgentId ?? statusInfo.activeAgentId);
+    !demoEnabled &&
+    (cfg.defaultAgentId === "demo-stream" || cfg.activeAgentId === "demo-stream")
+      ? statusInfo.defaultAgentId
+      : (cfg.defaultAgentId ?? cfg.activeAgentId ?? statusInfo.defaultAgentId);
   const visibleActiveProvider =
     !demoEnabled && cfg.activeProvider === "demo-stream"
       ? statusInfo.provider.id
       : (cfg.activeProvider ?? statusInfo.provider.id);
   return {
     activeAgentId: visibleActiveAgentId,
+    defaultAgentId: statusInfo.defaultAgentId,
     effectiveAgentId: statusInfo.activeAgentId,
+    enabledAgentIds: statusInfo.enabledAgentIds,
     activeProvider: visibleActiveProvider,
     effectiveProvider: statusInfo.provider.id,
     envOverrides: {
@@ -611,11 +623,28 @@ export const privateBridge: Plugin = {
             if (!parsed.success || !validateIntentPayloadGuards(parsed.data))
               return send(res, { error: "input" });
             const query = parseStreamQuery(req.url);
+            const rawWindowAgent = query.agentId ?? parsed.data.agentId;
             const requestedProvider = query.provider ?? parsed.data.provider;
-            const provider =
-              requestedProvider === "demo-stream" && !isTestDemoEnabled()
-                ? await resolveFallbackRealProvider(controller.signal)
-                : resolveProvider(requestedProvider);
+            const demoAllowedNow = isTestDemoEnabled();
+            const isExplicitDemoStream =
+              rawWindowAgent === "demo-stream" ||
+              requestedProvider === "demo-stream";
+            const provider = isExplicitDemoStream
+              ? demoAllowedNow
+                ? resolveProvider("demo-stream")
+                : await resolveFallbackRealProvider(controller.signal)
+              : rawWindowAgent
+                ? (() => {
+                    const resolved = resolveRequestAgentId(rawWindowAgent);
+                    return resolved
+                      ? resolveAgentProvider(resolved)
+                      : resolveProvider();
+                  })()
+                : query.provider
+                  ? resolveProvider(query.provider)
+                  : parsed.data.provider !== "codex"
+                    ? resolveProvider(parsed.data.provider)
+                    : resolveProvider();
             const streamMeta = parsed.data.stream;
             const runId = streamMeta?.runId ?? randomUUID();
             const surfaceId = streamMeta?.surfaceId ?? randomUUID();
@@ -691,7 +720,21 @@ export const privateBridge: Plugin = {
               !validateIntentPayloadGuards(data.data as { attachments?: unknown; surfaceContext?: unknown }))
           )
             return send(res, { error: "input" });
-          const answer = await resolveProvider().infer(
+          const requestedWindowAgent =
+            req.url === "/api/intent" && data?.success
+              ? (data.data as { agentId?: string }).agentId
+              : undefined;
+          const intentProvider = requestedWindowAgent
+            ? requestedWindowAgent === "demo-stream" && !isTestDemoEnabled()
+              ? await resolveFallbackRealProvider(controller.signal)
+              : (() => {
+                  const resolved = resolveRequestAgentId(requestedWindowAgent);
+                  return resolved
+                    ? resolveAgentProvider(resolved)
+                    : resolveProvider();
+                })()
+            : resolveProvider();
+          const answer = await intentProvider.infer(
             data!.data,
             controller.signal,
             (h) => res.setHeader("X-Unapp-Usage", h),

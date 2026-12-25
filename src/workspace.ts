@@ -52,6 +52,7 @@ export function defaultPin(t: Task): NonNullable<Task["pin"]> {
 export function openHome(s: Workspace) {
   s.active = "";
   s.question = "";
+  delete s.draftAgentId;
 }
 
 export function namedApp(s: Workspace, text: string) {

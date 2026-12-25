@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
+import { TEST_ORIGIN } from "./testOrigin.ts";
 
-const origin = "http://127.0.0.1:4217";
+const origin = TEST_ORIGIN;
 test.use({ baseURL: origin, viewport: { width: 1420, height: 960 } });
 test.describe.configure({ mode: "serial" });
 
@@ -51,8 +52,9 @@ test("Harness Self-Evolution E2E: repeated corrections -> Shadow Replay -> runti
   await send(p, "Switch to table layout and add a Reviewer field");
   await expect(p.getByLabel("Record layout")).toHaveValue("table");
 
-  // Open lazy-loaded HarnessPanel from Settings
+  // Open lazy-loaded HarnessPanel from Settings -> Personalization tab
   await p.getByRole("button", { name: "Settings", exact: true }).click();
+  await p.locator('[data-settings-tab-btn="personalization"]').click();
   await p.locator('[data-open-harness="true"]').click();
   await expect(p.locator('[data-harness-panel="true"]')).toBeVisible();
   await expect(p.locator("[data-harness-trace-count]")).toContainText("2 / 40");
@@ -123,6 +125,7 @@ test("SQLite persistence (?storage=sqlite) restores Harness ledger and effective
 
   // Run Shadow Replay -> persisted to SQLite
   await p.getByRole("button", { name: "Settings", exact: true }).click();
+  await p.locator('[data-settings-tab-btn="personalization"]').click();
   await p.locator('[data-open-harness="true"]').click();
   await p.locator('[data-harness-run="true"]').click();
   await expect(p.locator('[data-harness-status="active"]')).toHaveCount(1);
@@ -148,6 +151,7 @@ test("SQLite persistence (?storage=sqlite) restores Harness ledger and effective
 
   // Verify ledger & active count restored from SQLite
   await p.getByRole("button", { name: "Settings", exact: true }).click();
+  await p.locator('[data-settings-tab-btn="personalization"]').click();
   await p.locator('[data-open-harness="true"]').click();
   await expect(p.locator('[data-harness-status="active"]')).toHaveCount(1);
   await expect(p.locator("[data-harness-active-count]")).toHaveText("1");
@@ -169,8 +173,9 @@ test("Pure Core mode (?extensions=none) does not mount Harness extension and log
   await expect(p.locator("[data-pa]")).toBeVisible();
   await expect(p.locator(".shell")).toHaveAttribute("data-extensions", "none");
 
-  // Settings has no Harness evolution button
+  // Settings -> Personalization tab has no Harness evolution button
   await p.getByRole("button", { name: "Settings", exact: true }).click();
+  await p.locator('[data-settings-tab-btn="personalization"]').click();
   await expect(p.locator('[data-open-harness="true"]')).toHaveCount(0);
   await p.keyboard.press("Escape");
 

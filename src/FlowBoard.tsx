@@ -73,7 +73,7 @@ const hosts: Record<Service, string> = {
     return tr("本地示例");
   },
   get calendar() {
-    return tr("WSL 示例库");
+    return local("Local sample", "本地示例");
   },
   get map() {
     return tr("上海示例");
@@ -86,14 +86,14 @@ const hosts: Record<Service, string> = {
   },
   get "local-files"() {
     return local(
-      "Controlled · Whitelist root + two-phase write confirm",
-      "受控连接器 · 白名单目录 + 两阶段写确认",
+      "Allowed folder · confirm before saving",
+      "受控访问 · 允许文件夹 + 保存前确认",
     );
   },
   get github() {
     return local(
-      "Controlled · Offline Mock / REST + two-phase comment confirm",
-      "受控连接器 · 离线模拟或 REST + 两阶段评论确认",
+      "Local sample or live account · confirm before posting",
+      "受控访问 · 离线模拟或真实账号 + 提交前确认",
     );
   },
 };
@@ -247,12 +247,12 @@ function Manager({
           {update && (
             <div className="connectorGuides" data-connector-guides="">
               <h3>
-                {local("Quick read-only connector views", "一键启动受控只读连接器视图")}
+                {local("Quick connected views", "一键打开已连接视图")}
               </h3>
               <p>
                 {local(
-                  "local-files uses UNAPP_LOCAL_FILES_ROOT (falls back to built-in sample-workspace) with symlink & secret guards. github runs zero-config Offline Mock or live REST with optional env GITHUB_TOKEN (never stored in browser/SQLite). External HTTPS MCP overrides still live in ~/.config/unapp/services.json.",
-                  "local-files 默认指向内置样例目录（可用 UNAPP_LOCAL_FILES_ROOT 指定本地白名单目录，内置符号链接与敏感文件拦截）；github 支持零配置离线模拟与环境变量 GITHUB_TOKEN 实连（绝不写入浏览器或 SQLite）；外部 HTTPS MCP 仍可通过 ~/.config/unapp/services.json 替换。",
+                  "Local files only read from your allowed folder (system and credential folders are blocked). GitHub supports offline sample data or your live account token.",
+                  "本地文件仅访问你指定的允许目录（系统与凭据目录自动隔离）；GitHub 支持离线样例数据或真实账号连接。",
                 )}
               </p>
               <div className="flowActions">
@@ -282,13 +282,23 @@ function Manager({
   );
 }
 
-export function Connections({ close, update }: { close: () => void; update?: Update }) {
+export function ConnectionsContent({
+  update,
+  onLaunched,
+}: {
+  update?: Update;
+  onLaunched?: () => void;
+}) {
   const links = useLinks((id) =>
     update?.((s) => revokeCapabilityInWorkspace(s, id, REVOKE_MSG())),
   );
+  return <Manager links={links} update={update} onLaunched={onLaunched} />;
+}
+
+export function Connections({ close, update }: { close: () => void; update?: Update }) {
   return (
     <Modal title={tr("MCP 服务")} close={close}>
-      <Manager links={links} update={update} onLaunched={close} />
+      <ConnectionsContent update={update} onLaunched={close} />
     </Modal>
   );
 }

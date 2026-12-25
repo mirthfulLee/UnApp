@@ -19,6 +19,7 @@ const button = (p: Page, name: string) =>
   p.getByRole("button", { name, exact: true });
 const center = async (p: Page) => {
   await p.getByRole("button", { name: "设置", exact: true }).click();
+  await p.locator('[data-settings-tab-btn="personalization"]').click();
   await p.getByRole("button", { name: /^个人智能/ }).click();
 };
 async function soul(p: Page, lane = "个人") {

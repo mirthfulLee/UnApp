@@ -122,6 +122,7 @@ export function Studio({
   onOpenWorkspaceTask,
   getScrollTop,
   setScrollTop,
+  windowAgentId,
 }: {
   task: Mini;
   update: Update;
@@ -142,6 +143,7 @@ export function Studio({
   ) => void;
   getScrollTop?: () => number;
   setScrollTop?: (top: number) => void;
+  windowAgentId?: string;
 }) {
   const reports = useDeferredValue(true, !progressive);
   const [dialog, set] = useState<"limit" | "remove" | "row" | "undo">();
@@ -1601,6 +1603,7 @@ export function Studio({
             navConfig={navConfig}
             allRows={allRows}
             statusField={statusField}
+            agentId={(t as Mini & { agentId?: string }).agentId ?? windowAgentId}
             onAction={executeUiAction}
             onBreadcrumb={handleBreadcrumb}
             onTriageRow={quickSetStatus}
@@ -1615,6 +1618,7 @@ export function Studio({
             overlay={navState.overlay}
             allRows={allRows}
             statusField={statusField}
+            agentId={(t as Mini & { agentId?: string }).agentId ?? windowAgentId}
             viewport={viewport}
             onClose={() => executeUiAction({ type: "closeOverlay" })}
             onAction={executeUiAction}

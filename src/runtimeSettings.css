@@ -1,21 +1,101 @@
+.settingsModal {
+  width: min(860px, calc(100% - 32px));
+  max-height: 88dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 20px 22px;
+}
+
+.settingsModal .modalHead {
+  margin-bottom: 14px;
+  flex: none;
+}
+
+.settingsShell {
+  display: grid;
+  grid-template-columns: 192px minmax(0, 1fr);
+  gap: 18px;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.settingsNav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-right: 12px;
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+}
+
+.settingsTabBtn {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.settingsTabBtn:hover:not(:disabled) {
+  background: #edf3f0;
+  color: var(--ink);
+}
+
+.settingsTabBtn[aria-selected="true"] {
+  background: var(--tint);
+  border-color: color-mix(in srgb, var(--accent) 28%, transparent);
+  color: var(--dark);
+  font-weight: 600;
+}
+
+.settingsTabBtn svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.settingsBody {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 4px;
+  display: grid;
+  align-content: start;
+  gap: 14px;
+}
+
 .rtPanel {
   display: grid;
-  gap: 16px;
+  gap: 14px;
 }
 
 .rtSection {
   display: grid;
   gap: 10px;
-  padding: 12px 14px;
+  padding: 13px 14px;
   border: 1px solid var(--edge);
   border-radius: 10px;
   background: var(--paper);
+  min-width: 0;
 }
 
 .rtSectionHead {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -32,37 +112,137 @@
   gap: 8px;
 }
 
-.rtProviderBtn {
+.rtAgentRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  width: 100%;
   padding: 10px 12px;
   border: 1px solid var(--edge);
   border-radius: 8px;
   background: var(--bg);
-  text-align: left;
-}
-
-.rtProviderBtn[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--tint);
-}
-
-.rtProviderInfo {
-  display: grid;
-  gap: 3px;
   min-width: 0;
 }
 
-.rtProviderInfo strong {
+.rtAgentRow.enabled {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--edge));
+  background: color-mix(in srgb, var(--tint) 55%, white);
+}
+
+.rtAgentRow.muted {
+  opacity: 0.78;
+}
+
+.rtAgentMain {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.rtAgentInfo {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rtAgentTitle {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
   font-size: 13px;
 }
 
-.rtProviderInfo small {
+.rtAgentInfo small {
   font-size: 12px;
   color: var(--sub);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rtAgentActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.rtSwitch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  flex: none;
+}
+
+.rtSwitch input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+  z-index: 1;
+}
+
+.rtSwitchTrack {
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  background: #cbd5d1;
+  transition: background 150ms ease;
+  position: relative;
+  display: inline-block;
+}
+
+.rtSwitchTrack::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 2px #00000024;
+  transition: transform 150ms ease;
+}
+
+.rtSwitch input:checked + .rtSwitchTrack {
+  background: var(--accent);
+}
+
+.rtSwitch input:checked + .rtSwitchTrack::after {
+  transform: translateX(14px);
+}
+
+.rtSwitch input:focus-visible + .rtSwitchTrack {
+  outline: 3px solid #91cfc4;
+  outline-offset: 2px;
+}
+
+.rtSwitch input:disabled + .rtSwitchTrack {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.rtDefaultBtn {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 11px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: white;
+  color: var(--sub);
+  white-space: nowrap;
+}
+
+.rtDefaultBtn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--dark);
 }
 
 .rtGroup {
@@ -76,31 +256,6 @@
   padding-top: 12px;
 }
 
-.rtCapRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 2px;
-}
-
-.rtCapTag {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  border-radius: 4px;
-  font-size: 10px;
-  font-weight: 600;
-  border: 1px solid var(--edge);
-  background: var(--paper);
-  color: var(--sub);
-}
-
-.rtCapTag.transport {
-  border-color: var(--accent);
-  color: var(--dark);
-  background: var(--tint);
-}
-
 .rtMoreBlock {
   display: grid;
   gap: 8px;
@@ -109,6 +264,8 @@
 .rtToggleMore {
   justify-self: start;
   font-size: 12px;
+  height: 32px;
+  padding: 0 12px;
 }
 
 .rtBadge {
@@ -150,9 +307,31 @@
   background: var(--bg);
 }
 
-.rtAcpGroup {
-  display: grid;
-  gap: 6px;
+.rtDetails {
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--bg);
+  padding: 8px 12px;
+}
+
+.rtDetails summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rtDetails summary::-webkit-details-marker {
+  display: none;
+}
+
+.rtDetails[open] summary {
+  margin-bottom: 10px;
 }
 
 .rtAcpGroupLabel {
@@ -161,35 +340,6 @@
   color: var(--sub);
   text-transform: uppercase;
   letter-spacing: 0.03em;
-}
-
-.rtChipRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.rtChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
-  border: 1px solid var(--edge);
-  border-radius: 999px;
-  background: var(--paper);
-  font-size: 12px;
-  color: var(--ink);
-}
-
-.rtChip small {
-  font-size: 10px;
-  color: var(--sub);
-}
-
-.rtChip.active {
-  border-color: var(--accent);
-  background: var(--tint);
-  color: var(--dark);
 }
 
 .rtFormGrid label {
@@ -221,15 +371,12 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
   padding: 7px 10px;
   border-radius: 7px;
   background: var(--bg);
   font-size: 12px;
-}
-
-.rtConnectorRow code {
-  font-weight: 600;
 }
 
 .rtHint {
@@ -256,4 +403,97 @@
   border-radius: 7px;
   background: #fef2f2;
   border: 1px solid #fecaca;
+}
+
+.settingsPrefRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.settingsPrefRow select {
+  min-width: 140px;
+  max-width: 56%;
+  border: 1px solid var(--edge);
+  background: white;
+  padding: 6px 8px;
+  color: var(--ink);
+  border-radius: 6px;
+}
+
+.settingsQuickList {
+  display: grid;
+  gap: 6px;
+}
+
+.settingsQuickList button {
+  justify-content: flex-start;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: white;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.settingsQuickList button:hover:not(:disabled) {
+  background: #f2f7f5;
+  border-color: #b7ccc4;
+}
+
+.settingsQuickList button small {
+  margin-left: auto;
+  color: var(--sub);
+  font-size: 12px;
+}
+
+@media (max-width: 720px) {
+  .settingsModal {
+    width: 100%;
+    max-width: 100%;
+    padding: 12px 14px max(16px, env(safe-area-inset-bottom));
+  }
+  .settingsShell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 12px;
+  }
+  .settingsNav {
+    flex-direction: row;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding-right: 0;
+    padding-bottom: 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    gap: 6px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .settingsTabBtn {
+    width: auto;
+    flex: none;
+    padding: 7px 11px;
+    font-size: 12.5px;
+  }
+  .settingsBody {
+    padding-right: 0;
+  }
+  .rtAgentRow {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .rtAgentActions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .settingsPrefRow {
+    flex-wrap: wrap;
+  }
+  .settingsPrefRow select {
+    max-width: 100%;
+  }
 }

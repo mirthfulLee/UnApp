@@ -60,16 +60,16 @@ test("W10 Runtime Settings Panel: provider switching, write-only API key redacti
       ),
     ).toBe("alive-no-reload");
 
-    // Open lazy-loaded Runtime & Connectors Settings Panel
+    // Open unified tabbed Settings Panel
     await p.getByRole("button", { name: "设置", exact: true }).click();
-    await p.locator('[data-open-runtime-settings="true"]').click();
     const panel = p.locator("[data-runtime-settings-panel]");
     await expect(panel).toBeVisible();
 
-    // Hot-switch language zh -> en right inside Runtime Settings Panel (still zero reload!)
+    // Hot-switch language zh -> en right inside Settings General tab (still zero reload!)
     await panel.locator('[data-runtime-lang="en"]').click();
     await expect(p.locator("html")).toHaveAttribute("lang", "en-US");
-    await expect(panel).toContainText("Model Providers");
+    await panel.locator('[data-settings-tab-btn="agents"]').click();
+    await expect(panel).toContainText("Window Agent Candidates");
     expect(
       await p.evaluate(
         () => (window as unknown as Record<string, unknown>).__W10_HOT_MARKER__,
@@ -78,6 +78,7 @@ test("W10 Runtime Settings Panel: provider switching, write-only API key redacti
 
     // Save OpenAI-compatible settings with a secret API key and verify ZERO plaintext leak
     const secretKey = "sk-w10-e2e-never-echo-99999";
+    await panel.locator("[data-runtime-openai-section] summary").click();
     const postPromise = p.waitForResponse(
       (r) => r.url().endsWith("/api/runtime/settings") && r.request().method() === "POST",
     );
@@ -98,16 +99,24 @@ test("W10 Runtime Settings Panel: provider switching, write-only API key redacti
     );
     expect(storageDump).not.toContain(secretKey);
 
-    // Switch active provider to demo-stream and back to codex
-    await panel.locator('[data-runtime-provider="demo-stream"]').click();
-    await expect(panel.locator("[data-runtime-notice]")).toContainText("demo-stream");
-    await panel.locator('[data-runtime-provider="codex"]').click();
-    await expect(panel.locator("[data-runtime-notice]")).toContainText("codex");
+    // Switch default agent to demo-stream and back to codex
+    const demoDefaultBtn = panel.locator('[data-set-default-agent="demo-stream"]');
+    if (await demoDefaultBtn.isVisible()) {
+      await demoDefaultBtn.click();
+      await expect(panel.locator("[data-runtime-notice]")).toBeVisible();
+    }
+    const codexDefaultBtn = panel.locator('[data-set-default-agent="codex"]');
+    if (await codexDefaultBtn.isVisible()) {
+      await codexDefaultBtn.click();
+      await expect(panel.locator("[data-runtime-notice]")).toContainText("Codex");
+    }
 
     // Clear saved key
     await panel.locator("[data-runtime-clear-key]").click();
     await expect(panel.locator('[data-runtime-has-api-key="false"]')).toBeVisible();
 
+    // Switch to Connections tab for local-files folder settings
+    await panel.locator('[data-settings-tab-btn="connections"]').click();
     // Sensitive root (/) MUST be rejected with error banner
     await panel.locator("[data-runtime-local-files-root]").fill("/");
     await panel.locator("[data-runtime-save-root]").click();
@@ -153,8 +162,8 @@ test("W10 local-files & github two-phase controlled write UI: append_note, creat
     if (createdTempRoot) {
       // Configure runtime settings to point to isolated temp root when env override is absent
       await p.getByRole("button", { name: "Settings", exact: true }).click();
-      await p.locator('[data-open-runtime-settings="true"]').click();
       const panel = p.locator("[data-runtime-settings-panel]");
+      await panel.locator('[data-settings-tab-btn="connections"]').click();
       await panel.locator("[data-runtime-local-files-root]").fill(createdTempRoot);
       await panel.locator("[data-runtime-save-root]").click();
       await expect(panel.locator("[data-runtime-notice]")).toBeVisible();

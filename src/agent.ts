@@ -173,6 +173,11 @@ export class LocalAgent extends AbstractAgent {
     const text = message.content;
     const fresh = !!input.forwardedProps?.newGoal;
     const mode = input.forwardedProps?.mode ?? "demo";
+    const windowAgentId =
+      typeof input.forwardedProps?.agentId === "string" &&
+      input.forwardedProps.agentId.trim()
+        ? input.forwardedProps.agentId.trim()
+        : undefined;
     const effectiveStreamMode: StreamMode =
       this.streamMode ??
       (input.forwardedProps?.streamMode as StreamMode | undefined) ??
@@ -241,7 +246,7 @@ export class LocalAgent extends AbstractAgent {
                 { action: "archetype", archetype: selection },
                 true,
                 local("Local attachment", "本地附件"),
-                { registry: this.extensions },
+                { registry: this.extensions, agentId: windowAgentId },
               );
               const created = active(draft.next);
               if (created.kind === "mini") {
@@ -313,6 +318,7 @@ export class LocalAgent extends AbstractAgent {
           const draft = preview(state, intent, fresh, source, {
             surfaceId: opts?.surfaceId,
             registry: this.extensions,
+            agentId: windowAgentId,
           });
           const created = active(draft.next);
           if (
@@ -356,6 +362,7 @@ export class LocalAgent extends AbstractAgent {
             {
               attachments: wireAttachments,
               liveSurface: this.liveSurface,
+              agentId: windowAgentId,
             },
           );
           data.routing =
@@ -417,11 +424,16 @@ export class LocalAgent extends AbstractAgent {
             provider: providerId,
             stream: { runId, surfaceId, baseRevision, ...savedStreamParams() },
           };
+          if (providerId === "demo-stream") delete streamPayload.agentId;
           let lastProvisional: Mini | undefined = isPatch
             ? structuredClone(currentTask)
             : undefined;
           const metricId = this.flight?.id;
           if (fresh || currentTask?.kind === "mini") this.onWaiting?.();
+          const streamQuery =
+            windowAgentId && providerId !== "demo-stream"
+              ? `agentId=${encodeURIComponent(windowAgentId)}`
+              : "";
           const streamRes = await postStream(
             streamPayload,
             (rawEvent) => {
@@ -460,6 +472,7 @@ export class LocalAgent extends AbstractAgent {
             },
             AbortSignal.any([controller.signal, AbortSignal.timeout(65000)]),
             metricId,
+            streamQuery,
           );
           if (streamRes.fallback) return { fallback: true };
           const failStream = (outcome: Outcome) => {
@@ -686,10 +699,13 @@ export class LocalAgent extends AbstractAgent {
           if (controller.signal.aborted) return finish();
           if (decision === "paused") return finish({ paused: true });
           const next = structuredClone(state);
-          next.tasks.push(decision);
+          next.tasks.push(
+            windowAgentId ? { ...decision, agentId: windowAgentId } : decision,
+          );
           openTask(next, decision.id);
           next.goal = "";
           next.question = "";
+          delete next.draftAgentId;
           return finish({}, next);
         }
         if (this.flight) markUi(this.flight.id, "apply");

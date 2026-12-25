@@ -141,8 +141,8 @@ export function ModePicker({
               </option>
               <option value="stream">
                 {local(
-                  "Stream Ops (/api/intent/stream)",
-                  "流式 Op 通道（/api/intent/stream）",
+                  "Progressive generation",
+                  "渐进式生成",
                 )}
               </option>
               {testDemoUi && (
@@ -157,17 +157,8 @@ export function ModePicker({
           </label>
           {providerInfo && (
             <p style={{ fontSize: 12, marginTop: 6 }}>
-              {local("Active provider", "当前服务端 Provider")}:{" "}
-              <strong>{providerInfo.id}</strong> ·{" "}
-              {providerInfo.streamingOps
-                ? local(
-                    "True incremental Op streaming",
-                    "支持真增量 Op 流式输出",
-                  )
-                : local(
-                    "Single-shot output wrapped into Op Stream",
-                    "整包输出校验后封装为统一 Op 流",
-                  )}
+              {local("Active backend", "当前默认 Agent")}:{" "}
+              <strong>{activeAgentName}</strong>
             </p>
           )}
           {onOpenRuntimeSettings && (
@@ -179,8 +170,8 @@ export function ModePicker({
               onClick={onOpenRuntimeSettings}
             >
               {local(
-                "Configure providers & local-files root…",
-                "配置 Provider 与本地目录…",
+                "Manage agents & connections…",
+                "管理 Agent 与服务连接…",
               )}
             </button>
           )}

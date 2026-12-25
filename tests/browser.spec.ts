@@ -216,7 +216,7 @@ test("Google Mock: switching and reset reject late OAuth navigation and results"
     );
   };
   await button(page, "设置").click();
-  await button(page, "MCP 服务").click();
+  await page.locator('[data-settings-tab-btn="connections"]').click();
   await button(page, "Google Workspace").click();
   await button(page, "登录授权").click();
   await button(page, "离线 Mock").click();
@@ -279,7 +279,7 @@ test("Google read-only panel: disconnected, blocked, mock preview, no local data
     });
   });
   await button(page, "设置").click();
-  await button(page, "MCP 服务").click();
+  await page.locator('[data-settings-tab-btn="connections"]').click();
   await button(page, "Google Workspace").click();
   await expect(button(page, "登录授权")).toBeDisabled();
   await button(page, "检查连接").click();

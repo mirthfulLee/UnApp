@@ -1,32 +1,62 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
+  Brain,
   Check,
+  ChevronDown,
   Cpu,
   FolderOpen,
   Globe,
   KeyRound,
+  Keyboard,
+  Library,
   Lock,
   LogOut,
+  Monitor,
   Plug,
   RefreshCw,
-  ShieldCheck,
+  RotateCcw,
+  Settings,
+  SlidersHorizontal,
+  Sparkles,
   Trash2,
 } from "lucide-react";
-import { chooseLanguage, lang, local } from "./i18n";
+import {
+  agentDisplayName,
+  agentStatusLabel,
+  agentSubtitle,
+} from "./agentCatalogUi";
 import {
   clearPersistedAuthVault,
   logoutAccessSession,
   notifyAuthRequired,
 } from "./authClient";
-import { mcpRpc } from "./mcpClient";
+import { chooseLanguage, lang, local, tr } from "./i18n";
+import type { PinRefreshInterval } from "./model";
 import type {
   ProviderStatusInfo,
   StreamProviderId,
   UnifiedAgentStatusInfo,
 } from "./protocol";
-import type { Service, Status } from "./services/contracts";
-import { IconButton, Modal } from "./ui";
+import type { Policy } from "./queue";
+import type { Service } from "./services/contracts";
+import type { StorageControllerState } from "./storage/index";
+import { clearTemplates } from "./templates";
+import { IconButton, Modal, type Update } from "./ui";
+import { ChoiceSettings } from "./UiChoices.tsx";
 import "./runtimeSettings.css";
+
+const ConnectionsContent = lazy(() =>
+  import("./FlowBoard").then((m) => ({ default: m.ConnectionsContent })),
+);
+const UiMetricsPanel = lazy(() =>
+  import("./UiMetricsPanel").then((m) => ({ default: m.UiMetricsPanel })),
+);
+
+export type SettingsTab =
+  | "general"
+  | "agents"
+  | "connections"
+  | "personalization";
 
 type McpConnectorOverview = {
   id: Service;
@@ -38,7 +68,9 @@ type McpConnectorOverview = {
 
 export type RuntimeSettingsSnapshot = {
   activeAgentId: string;
+  defaultAgentId: string;
   effectiveAgentId: string;
+  enabledAgentIds: string[];
   activeProvider: StreamProviderId;
   effectiveProvider: StreamProviderId;
   envOverrides: {
@@ -138,8 +170,7 @@ async function fetchRuntimeSettings(): Promise<RuntimeSettingsSnapshot> {
   };
   if (!res.ok) {
     throw new Error(
-      data.detail ||
-        local("Failed to load runtime settings.", "无法读取运行时配置。"),
+      data.detail || local("Failed to load settings.", "无法读取设置。"),
     );
   }
   return data;
@@ -170,92 +201,104 @@ async function postRuntimeSettings(
   };
   if (!res.ok) {
     throw new Error(
-      data.detail ||
-        local("Failed to save runtime settings.", "无法保存运行时配置。"),
+      data.detail || local("Failed to save settings.", "无法保存设置。"),
     );
   }
   return data;
 }
 
-function transportBadgeLabel(
-  transport: UnifiedAgentStatusInfo["detectedTransport"],
-): string {
-  switch (transport) {
-    case "acp":
-      return "ACP";
-    case "app-server":
-      return "App Server";
-    case "codex-exec":
-      return "Native CLI";
-    case "claude-cli":
-      return "Native CLI";
-    case "agy-cli":
-      return "Native CLI";
-    case "http-sse":
-      return "HTTP SSE";
-    case "ag-ui":
-      return "AG-UI";
-    case "offline-demo":
-      return local("Offline", "离线");
-    default:
-      return "";
-  }
-}
-
-function isolationBadgeLabel(
-  isolation: UnifiedAgentStatusInfo["capabilities"]["readOnlyIsolation"],
-): string {
-  switch (isolation) {
-    case "protocol":
-      return local("Protocol Read-Only", "协议只读");
-    case "sandbox":
-      return local("Sandboxed", "沙箱隔离");
-    case "endpoint":
-      return local("Remote Endpoint", "远程端点");
-    case "offline":
-      return local("Zero Network", "零外网");
-  }
-}
-
-export function RuntimeSettingsPanel({
-  close,
-  onSignedOut,
-}: {
+export type RuntimeSettingsPanelProps = {
+  initialTab?: SettingsTab;
   close: () => void;
   onSignedOut?: () => void;
-}) {
+  onRuntimeUpdated?: (snap: RuntimeSettingsSnapshot) => void;
+  policy: Policy;
+  onSelectPolicy: (p: Policy) => void;
+  defaultPinRefresh: PinRefreshInterval;
+  onSelectDefaultPinRefresh: (interval: PinRefreshInterval) => void;
+  busy: boolean;
+  saved: boolean;
+  hasReview: boolean;
+  hasSoul: boolean;
+  hasHarness: boolean;
+  testDemoUi: boolean;
+  storageState: StorageControllerState;
+  storageNotice: string;
+  onMigrateStorage: () => Promise<void>;
+  onToggleStorage: () => Promise<void>;
+  onOpenOverlay: (
+    next:
+      | "personal"
+      | "library"
+      | "harness"
+      | "showcase"
+      | "goal"
+      | "help"
+      | "reset"
+      | "about",
+  ) => void;
+  update: Update;
+};
+
+export function RuntimeSettingsPanel({
+  initialTab = "general",
+  close,
+  onSignedOut,
+  onRuntimeUpdated,
+  policy,
+  onSelectPolicy,
+  defaultPinRefresh,
+  onSelectDefaultPinRefresh,
+  busy,
+  saved,
+  hasReview,
+  hasSoul,
+  hasHarness,
+  testDemoUi,
+  storageState,
+  storageNotice,
+  onMigrateStorage,
+  onToggleStorage,
+  onOpenOverlay,
+  update,
+}: RuntimeSettingsPanelProps) {
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [data, setData] = useState<RuntimeSettingsSnapshot | null>(null);
-  const [mcpStatuses, setMcpStatuses] = useState<Status[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [cleared, setCleared] = useState("");
   const [showAllSubscriptions, setShowAllSubscriptions] = useState(false);
 
-  // Subscription options
+  // Local agent optional tuning
   const [agModel, setAgModel] = useState("");
   const [agEffort, setAgEffort] = useState<
     "" | "low" | "medium" | "high" | "xhigh"
   >("");
   const [acpModel, setAcpModel] = useState("");
 
-  // Protocol: OpenAI-Compatible
+  // Remote: OpenAI-Compatible
   const [apiBase, setApiBase] = useState("");
   const [openaiModel, setOpenaiModel] = useState("");
   const [apiKeyInput, setApiKeyInput] = useState("");
 
-  // Protocol: AG-UI Endpoint
+  // Remote: AG-UI Endpoint
   const [agUiUrl, setAgUiUrl] = useState("");
   const [agUiModel, setAgUiModel] = useState("");
   const [agUiTokenInput, setAgUiTokenInput] = useState("");
 
-  // Protocol: Custom ACP Command
-  const [customAcpCmd, setCustomAcpCmd] = useState("");
-  const [customAcpArgsText, setCustomAcpArgsText] = useState("");
-  const [customAcpModel, setCustomAcpModel] = useState("");
+  // Remote/Custom: Custom Agent Command
+  const [customCmd, setCustomCmd] = useState("");
+  const [customArgsText, setCustomArgsText] = useState("");
+  const [customModel, setCustomModel] = useState("");
 
-  // Local files
+  // Connections: Local files folder
   const [localFilesRoot, setLocalFilesRoot] = useState("");
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
 
   const syncForm = (snap: RuntimeSettingsSnapshot) => {
     setData(snap);
@@ -268,27 +311,27 @@ export function RuntimeSettingsPanel({
     setAgUiUrl(snap.agUi.endpointUrl);
     setAgUiModel(snap.agUi.model);
     setAgUiTokenInput("");
-    setCustomAcpCmd(snap.customAcp.command);
-    setCustomAcpArgsText(snap.customAcp.args.join(" "));
-    setCustomAcpModel(snap.customAcp.model);
+    setCustomCmd(snap.customAcp.command);
+    setCustomArgsText(snap.customAcp.args.join(" "));
+    setCustomModel(snap.customAcp.model);
     setLocalFilesRoot(snap.localFiles.configuredRoot ?? "");
   };
+
+  const onRuntimeUpdatedRef = useRef(onRuntimeUpdated);
+  onRuntimeUpdatedRef.current = onRuntimeUpdated;
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const [snap, mcp] = await Promise.all([
-        fetchRuntimeSettings(),
-        mcpRpc<Status[]>({ op: "status" }).catch(() => [] as Status[]),
-      ]);
+      const snap = await fetchRuntimeSettings();
       syncForm(snap);
-      setMcpStatuses(mcp);
+      onRuntimeUpdatedRef.current?.(snap);
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : local("Failed to load runtime settings.", "无法读取运行时配置。"),
+          : local("Failed to load settings.", "无法读取设置。"),
       );
     } finally {
       setLoading(false);
@@ -309,1070 +352,1388 @@ export function RuntimeSettingsPanel({
     try {
       const updated = await postRuntimeSettings(patch);
       syncForm(updated);
-      const mcp = await mcpRpc<Status[]>({ op: "status" }).catch(
-        () => [] as Status[],
-      );
-      setMcpStatuses(mcp);
+      onRuntimeUpdatedRef.current?.(updated);
       setNotice(successMsg);
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : local("Failed to update settings.", "保存配置失败。"),
+          : local("Failed to save settings.", "保存设置失败。"),
       );
     } finally {
       setSaving(false);
     }
   };
 
-  const selectAgent = (agent: UnifiedAgentStatusInfo) =>
-    submitPatch(
-      { activeAgentId: agent.id },
-      local(
-        `Active backend switched to ${agent.name} (${agent.id}).`,
-        `已切换当前后端为 ${agent.name} (${agent.id})。`,
-      ),
-    );
-
-  const statusMap = new Map(mcpStatuses.map((s) => [s.id, s]));
   const agents = data?.agents ?? [];
+  const enabledIds = data?.enabledAgentIds ?? [];
+  const enabledSet = new Set(enabledIds);
+  const defaultAgentId = data?.defaultAgentId ?? data?.effectiveAgentId ?? "codex";
+
   const subscriptions = agents.filter((a) => a.category === "subscription");
   const installedSubs = subscriptions.filter((a) => a.available);
   const uninstalledSubs = subscriptions.filter((a) => !a.available);
-  const protocolEndpoints = agents.filter((a) => a.category === "protocol");
+  const remoteAgents = agents.filter((a) => a.category === "protocol");
   const demoAgents = agents.filter((a) => a.category === "demo");
-  const activeAgent = agents.find((a) => a.id === data?.effectiveAgentId);
+  const enabledCandidateObjects = enabledIds
+    .map((id) => agents.find((a) => a.id === id))
+    .filter((a): a is UnifiedAgentStatusInfo => Boolean(a));
 
-  const renderAgentRow = (agent: UnifiedAgentStatusInfo) => {
-    const isActive = data?.effectiveAgentId === agent.id;
-    const transportLabel = transportBadgeLabel(agent.detectedTransport);
-    return (
-      <button
-        key={agent.id}
-        type="button"
-        className="rtProviderBtn"
-        aria-pressed={isActive}
-        disabled={saving || Boolean(data?.envOverrides.agent)}
-        data-runtime-agent={agent.id}
-        data-runtime-provider={agent.id}
-        data-runtime-agent-category={agent.category}
-        onClick={() => void selectAgent(agent)}
-      >
-        <span className="rtProviderInfo">
-          <strong>
-            {agent.name}
-            {isActive ? " · " + local("Active", "当前") : ""}
-          </strong>
-          <small>{agent.detail}</small>
-          <span className="rtCapRow">
-            {transportLabel && (
-              <span
-                className="rtCapTag transport"
-                data-runtime-agent-transport={agent.detectedTransport ?? ""}
-              >
-                {transportLabel}
-              </span>
-            )}
-            {agent.capabilities.streaming && (
-              <span className="rtCapTag">
-                {local("Streaming", "流式")}
-              </span>
-            )}
-            {agent.capabilities.jsonSchema && (
-              <span className="rtCapTag">Schema</span>
-            )}
-            <span className="rtCapTag">
-              {isolationBadgeLabel(agent.capabilities.readOnlyIsolation)}
-            </span>
-          </span>
-        </span>
-        <span className={"rtBadge" + (agent.available ? " ok" : " warn")}>
-          {agent.available ? <Check size={12} /> : null}
-          {agent.available
-            ? local("Available", "可用")
-            : local("Not ready", "未就绪")}
-        </span>
-      </button>
+  const toggleAgentCandidate = (agent: UnifiedAgentStatusInfo, nextChecked: boolean) => {
+    const nextList = nextChecked
+      ? Array.from(new Set([...enabledIds, agent.id]))
+      : enabledIds.filter((id) => id !== agent.id);
+    const label = agentDisplayName(agent);
+    void submitPatch(
+      { enabledAgentIds: nextList },
+      nextChecked
+        ? local(
+            `Enabled ${label} in window agent list.`,
+            `已启用 ${label} 到窗口候选列表。`,
+          )
+        : local(
+            `Removed ${label} from window agent list.`,
+            `已从窗口候选列表移除 ${label}。`,
+          ),
     );
   };
 
+  const setDefaultAgent = (agent: UnifiedAgentStatusInfo) => {
+    const label = agentDisplayName(agent);
+    void submitPatch(
+      { defaultAgentId: agent.id },
+      local(
+        `Default agent for new windows set to ${label}.`,
+        `新窗口默认 Agent 已设为 ${label}。`,
+      ),
+    );
+  };
+
+  const renderAgentRow = (agent: UnifiedAgentStatusInfo) => {
+    const isEnabled = enabledSet.has(agent.id);
+    const isDefault = defaultAgentId === agent.id;
+    const displayName = agentDisplayName(agent);
+    const subtitle = agentSubtitle(agent);
+    const statusText = agentStatusLabel(agent);
+    const disabledByEnv = Boolean(data?.envOverrides.agent);
+
+    return (
+      <div
+        key={agent.id}
+        className={
+          "rtAgentRow" +
+          (isEnabled ? " enabled" : "") +
+          (!agent.available ? " muted" : "")
+        }
+        data-runtime-agent={agent.id}
+        data-runtime-agent-category={agent.category}
+        data-agent-enabled={String(isEnabled)}
+        data-agent-default={String(isDefault)}
+      >
+        <div className="rtAgentMain">
+          <label
+            className="rtSwitch"
+            title={
+              isEnabled
+                ? local("Remove from window picker", "从窗口候选中移除")
+                : local("Add to window picker", "添加到窗口候选")
+            }
+          >
+            <input
+              type="checkbox"
+              role="switch"
+              aria-label={
+                local("Enable ", "启用 ") + displayName
+              }
+              checked={isEnabled}
+              disabled={saving || disabledByEnv}
+              data-agent-toggle={agent.id}
+              onChange={(e) => toggleAgentCandidate(agent, e.target.checked)}
+            />
+            <span className="rtSwitchTrack" aria-hidden="true" />
+          </label>
+          <div className="rtAgentInfo">
+            <div className="rtAgentTitle">
+              <strong>{displayName}</strong>
+              {isDefault && (
+                <span className="rtBadge ok">
+                  {local("Default", "默认")}
+                </span>
+              )}
+            </div>
+            <small>{subtitle}</small>
+          </div>
+        </div>
+        <div className="rtAgentActions">
+          {!isDefault && (
+            <button
+              type="button"
+              className="rtDefaultBtn"
+              disabled={saving || disabledByEnv}
+              data-set-default-agent={agent.id}
+              onClick={() => setDefaultAgent(agent)}
+            >
+              {local("Set default", "设为默认")}
+            </button>
+          )}
+          <span className={"rtBadge" + (agent.available ? " ok" : " warn")}>
+            {agent.available ? <Check size={11} /> : null}
+            {statusText}
+          </span>
+        </div>
+      </div>
+    );
+  };
+
+  const tabs: Array<{
+    id: SettingsTab;
+    label: string;
+    icon: typeof SlidersHorizontal;
+  }> = [
+    {
+      id: "general",
+      label: local("General", "通用与外观"),
+      icon: SlidersHorizontal,
+    },
+    {
+      id: "agents",
+      label: local("Agents", "Agent 后端"),
+      icon: Cpu,
+    },
+    {
+      id: "connections",
+      label: local("Connections", "服务连接"),
+      icon: Plug,
+    },
+    {
+      id: "personalization",
+      label: local("Personalization", "个性化"),
+      icon: Sparkles,
+    },
+  ];
+
+  const langDisabled = busy || !saved || hasReview;
+
   return (
     <Modal
-      title={local("Runtime & Connectors", "运行时与连接器设置")}
+      title={local("Settings", "设置")}
+      kind="settingsModal"
       close={close}
     >
-      <div className="rtPanel" data-runtime-settings-panel="">
-        <div className="rtSection">
-          <div className="rtSectionHead">
-            <h3>
-              <Globe size={15} />
-              {local("Language (instant switch)", "界面语言（热切换不刷新）")}
-            </h3>
-            <div className="rtInline">
-              {(
-                [
-                  ["en", "English"],
-                  ["zh", "简体中文"],
-                ] as const
-              ).map(([code, label]) => (
-                <button
-                  key={code}
-                  type="button"
-                  className={lang === code ? "primary" : "secondary"}
-                  aria-pressed={lang === code}
-                  data-runtime-lang={code}
-                  onClick={() => chooseLanguage(code)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <p className="rtHint">
-            {local(
-              "Switches UI language immediately while preserving your active workspace and uncommitted drafts.",
-              "即时切换界面中英文，无需刷新页面，保留当前工作区与未提交草稿。",
-            )}
-          </p>
-        </div>
-
-        <div className="rtSection">
-          <div className="rtSectionHead">
-            <h3>
-              <Cpu size={15} />
-              {local("Model Providers & Agents", "模型后端与 Agent 目录")}
-            </h3>
-            <IconButton
-              label={local("Refresh agent status", "刷新后端状态")}
-              disabled={loading || saving}
-              onClick={() => void load()}
-            >
-              <RefreshCw size={14} />
-            </IconButton>
-          </div>
-
-          {data ? (
-            <>
-              {(data.envOverrides.agent || data.envOverrides.provider) && (
-                <p className="rtHint">
-                  {local(
-                    "UNAPP_AGENT / UNAPP_PROVIDER environment variable is active and takes precedence over UI selection.",
-                    "当前检测到 UNAPP_AGENT / UNAPP_PROVIDER 环境变量，优先于界面切换。",
-                  )}
-                </p>
-              )}
-
-              {/* Group 1: Local Subscription Agents */}
-              <div
-                className="rtGroup"
-                data-runtime-group="subscription"
-              >
-                <div className="rtSectionHead">
-                  <span className="rtAcpGroupLabel">
-                    {local("Local Subscription Agents", "本地订阅 Agent")}
-                  </span>
-                  <span
-                    className={
-                      "rtBadge" + (installedSubs.length > 0 ? " ok" : "")
-                    }
-                    data-runtime-subscription-count={String(
-                      installedSubs.length,
-                    )}
-                  >
-                    {local(
-                      `${installedSubs.length} of ${subscriptions.length} detected`,
-                      `本机已就绪 ${installedSubs.length} / ${subscriptions.length}`,
-                    )}
-                  </span>
-                </div>
-                <p className="rtHint">
-                  {local(
-                    "Each local CLI agent appears once with strict read-only isolation (zero API keys, zero silent npx/uvx downloads).",
-                    "每个本地订阅 Agent 仅呈现一次，统一运行于只读隔离环境（无需额外 API Key，严禁静默 npx/uvx 拉包）。",
-                  )}
-                </p>
-
-                <div className="rtProviders">
-                  {(installedSubs.length > 0
-                    ? installedSubs
-                    : subscriptions.slice(0, 3)
-                  ).map(renderAgentRow)}
-                </div>
-
-                {uninstalledSubs.length > 0 && (
-                  <div className="rtMoreBlock">
-                    <button
-                      type="button"
-                      className="secondary rtToggleMore"
-                      data-runtime-toggle-more-subs=""
-                      onClick={() =>
-                        setShowAllSubscriptions((prev) => !prev)
-                      }
-                    >
-                      {showAllSubscriptions
-                        ? local(
-                            `Hide ${uninstalledSubs.length} uninstalled agents`,
-                            `收起未安装的 ${uninstalledSubs.length} 个订阅 Agent`,
-                          )
-                        : local(
-                            `Show ${uninstalledSubs.length} more official agents (install on demand)`,
-                            `展开其余 ${uninstalledSubs.length} 个官方订阅 Agent（按需安装）`,
-                          )}
-                    </button>
-                    {showAllSubscriptions && (
-                      <div
-                        className="rtProviders"
-                        data-runtime-more-subs=""
-                      >
-                        {uninstalledSubs.map(renderAgentRow)}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {activeAgent?.category === "subscription" && (
-                  <div
-                    className="rtSubCard"
-                    data-runtime-subscription-config=""
-                  >
-                    <strong>
-                      {local(
-                        `${activeAgent.name} Options`,
-                        `${activeAgent.name} 运行参数`,
-                      )}
-                    </strong>
-                    {activeAgent.installHint && !activeAgent.available && (
-                      <p className="rtHint">
-                        <strong>
-                          {local("Install hint:", "安装提示：")}
-                        </strong>{" "}
-                        <code>{activeAgent.installHint}</code>
-                      </p>
-                    )}
-                    {activeAgent.id === "antigravity" ? (
-                      <div className="rtFormGrid">
-                        <label>
-                          <span>
-                            {local(
-                              "Model override (optional, blank uses CLI default)",
-                              "模型名称（可选，留空使用默认模型）",
-                            )}
-                          </span>
-                          <input
-                            className="field"
-                            type="text"
-                            placeholder="gemini-4-neon"
-                            value={agModel}
-                            disabled={
-                              saving || data.envOverrides.antigravityModel
-                            }
-                            data-runtime-ag-model=""
-                            onChange={(e) => setAgModel(e.target.value)}
-                          />
-                        </label>
-                        <label>
-                          <span>
-                            {local(
-                              "Reasoning Effort (optional)",
-                              "思考档位 Effort（可选）",
-                            )}
-                          </span>
-                          <select
-                            className="field"
-                            value={agEffort}
-                            disabled={
-                              saving || data.envOverrides.antigravityEffort
-                            }
-                            data-runtime-ag-effort=""
-                            onChange={(e) =>
-                              setAgEffort(
-                                e.target.value as
-                                  | ""
-                                  | "low"
-                                  | "medium"
-                                  | "high"
-                                  | "xhigh",
-                              )
-                            }
-                          >
-                            <option value="">
-                              {local("Default", "默认")}
-                            </option>
-                            <option value="low">low</option>
-                            <option value="medium">medium</option>
-                            <option value="high">high</option>
-                            <option value="xhigh">xhigh</option>
-                          </select>
-                        </label>
-                        <div className="rtInline">
-                          <button
-                            type="button"
-                            className="primary"
-                            disabled={saving}
-                            data-runtime-save-antigravity=""
-                            onClick={() =>
-                              void submitPatch(
-                                {
-                                  antigravity: {
-                                    mode: "cli",
-                                    model: agModel,
-                                    effort: agEffort,
-                                  },
-                                },
-                                local(
-                                  "Antigravity options saved to host runtime.json (0600).",
-                                  "Antigravity 参数已保存到本机 runtime.json (0600)。",
-                                ),
-                              )
-                            }
-                          >
-                            {local("Save Antigravity options", "保存 Antigravity 参数")}
-                          </button>
-                        </div>
-                      </div>
-                    ) : activeAgent.id !== "codex" ? (
-                      <div className="rtFormGrid">
-                        <label>
-                          <span>
-                            {local(
-                              "Model override (optional, forwarded when supported)",
-                              "模型覆盖（可选，支持时透传给 Agent）",
-                            )}
-                          </span>
-                          <input
-                            className="field"
-                            type="text"
-                            placeholder={local(
-                              "Leave blank for agent default",
-                              "留空使用 Agent 默认模型",
-                            )}
-                            value={acpModel}
-                            disabled={saving || data.envOverrides.acpModel}
-                            data-runtime-acp-model=""
-                            onChange={(e) => setAcpModel(e.target.value)}
-                          />
-                        </label>
-                        <div className="rtInline">
-                          <button
-                            type="button"
-                            className="primary"
-                            disabled={saving}
-                            data-runtime-save-acp-model=""
-                            onClick={() =>
-                              void submitPatch(
-                                { acp: { model: acpModel } },
-                                local(
-                                  "Agent model override saved to host runtime.json (0600).",
-                                  "Agent 模型覆盖已保存到本机 runtime.json (0600)。",
-                                ),
-                              )
-                            }
-                          >
-                            {local("Save model override", "保存模型覆盖")}
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <p className="rtHint">
-                        {local(
-                          "Codex uses your local CLI account and model config via read-only app-server streaming with bundled desktop MCP tools isolated.",
-                          "Codex 直接复用本机 CLI 登录与模型配置，通过只读 app-server 增量流式协议运行，并自动隔离桌面内置 MCP 工具。",
-                        )}
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Group 2: Protocol Endpoints */}
-              <div className="rtGroup" data-runtime-group="protocol">
-                <div className="rtSectionHead">
-                  <span className="rtAcpGroupLabel">
-                    {local("Protocol Endpoints", "协议端点")}
-                  </span>
-                </div>
-                <div className="rtProviders">
-                  {protocolEndpoints.map(renderAgentRow)}
-                </div>
-
-                {/* OpenAI-Compatible Endpoint Config */}
-                <div className="rtSubCard" data-runtime-openai-section="">
-                  <strong>
-                    {local(
-                      "OpenAI-Compatible API (HTTP SSE)",
-                      "OpenAI-Compatible 接口配置（HTTP SSE）",
-                    )}
-                  </strong>
-                  <div className="rtFormGrid">
-                    <label>
-                      <span>
-                        {local(
-                          "OpenAI-compatible Base URL",
-                          "OpenAI-compatible 接口地址",
-                        )}
-                      </span>
-                      <input
-                        className="field"
-                        type="url"
-                        placeholder="https://api.openai.com/v1"
-                        value={apiBase}
-                        disabled={saving || data.envOverrides.openaiBase}
-                        data-runtime-openai-base=""
-                        onChange={(e) => setApiBase(e.target.value)}
-                      />
-                    </label>
-                    <label>
-                      <span>{local("Model ID", "模型名称")}</span>
-                      <input
-                        className="field"
-                        type="text"
-                        placeholder="gpt-4.1-mini"
-                        value={openaiModel}
-                        disabled={saving || data.envOverrides.openaiModel}
-                        data-runtime-openai-model=""
-                        onChange={(e) => setOpenaiModel(e.target.value)}
-                      />
-                    </label>
-                    <label>
-                      <span className="rtInline">
-                        <KeyRound size={13} />
-                        {local(
-                          "API Key (optional, write-only)",
-                          "API Key（可选，仅写入不回显）",
-                        )}
-                        <span
-                          className={
-                            "rtBadge" +
-                            (data.openaiCompatible.hasApiKey ? " ok" : "")
-                          }
-                          data-runtime-has-api-key={String(
-                            data.openaiCompatible.hasApiKey,
-                          )}
-                        >
-                          {data.openaiCompatible.hasApiKey
-                            ? data.openaiCompatible.keySource === "env"
-                              ? local("Set via env", "来自环境变量")
-                              : local("Saved (0600)", "已保存 (0600)")
-                            : local("Not set", "未设置")}
-                        </span>
-                      </span>
-                      <input
-                        className="field"
-                        type="password"
-                        autoComplete="off"
-                        placeholder={
-                          data.openaiCompatible.hasApiKey
-                            ? local(
-                                "Leave blank to keep existing key",
-                                "留空则保留已保存的 Key",
-                              )
-                            : local(
-                                "Enter API key (never echoed)",
-                                "输入 API Key（绝不回显）",
-                              )
-                        }
-                        value={apiKeyInput}
-                        disabled={saving || data.envOverrides.openaiKey}
-                        data-runtime-openai-key=""
-                        onChange={(e) => setApiKeyInput(e.target.value)}
-                      />
-                    </label>
-                    <div className="rtInline">
-                      <button
-                        type="button"
-                        className="primary"
-                        disabled={saving}
-                        data-runtime-save-openai=""
-                        onClick={() =>
-                          void submitPatch(
-                            {
-                              openaiCompatible: {
-                                apiBase,
-                                model: openaiModel,
-                                ...(apiKeyInput.trim()
-                                  ? { apiKey: apiKeyInput.trim() }
-                                  : {}),
-                              },
-                            },
-                            local(
-                              "OpenAI-compatible settings saved to host runtime.json (0600).",
-                              "OpenAI-compatible 配置已保存到本机 runtime.json (0600)。",
-                            ),
-                          )
-                        }
-                      >
-                        {local("Save OpenAI config", "保存 OpenAI 配置")}
-                      </button>
-                      {data.openaiCompatible.keySource === "config" && (
-                        <button
-                          type="button"
-                          className="secondary"
-                          disabled={saving}
-                          data-runtime-clear-key=""
-                          onClick={() =>
-                            void submitPatch(
-                              { openaiCompatible: { clearApiKey: true } },
-                              local(
-                                "Saved API key removed.",
-                                "已清除保存的 API Key。",
-                              ),
-                            )
-                          }
-                        >
-                          {local("Clear saved key", "清除已存 Key")}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Standalone AG-UI Endpoint Config */}
-                <div className="rtSubCard" data-runtime-agui-section="">
-                  <strong>
-                    {local(
-                      "AG-UI Protocol Endpoint (@ag-ui/antigravity)",
-                      "AG-UI 协议端点（@ag-ui/antigravity）",
-                    )}
-                  </strong>
-                  <p className="rtHint">
-                    {local(
-                      "Connects to any standard AG-UI HTTP SSE endpoint using the MIT @ag-ui/antigravity client.",
-                      "直接复用 MIT 官方 @ag-ui/antigravity 客户端连接标准 AG-UI HTTP SSE 端点。",
-                    )}
-                  </p>
-                  <div className="rtFormGrid">
-                    <label>
-                      <span>
-                        {local(
-                          "AG-UI Endpoint URL (http:// or https://)",
-                          "AG-UI 端点地址（仅支持 http:// 或 https://）",
-                        )}
-                      </span>
-                      <input
-                        className="field"
-                        type="url"
-                        placeholder="http://127.0.0.1:8009/agentic_chat"
-                        value={agUiUrl}
-                        disabled={saving || data.envOverrides.agUiUrl}
-                        data-runtime-ag-url=""
-                        onChange={(e) => setAgUiUrl(e.target.value)}
-                      />
-                    </label>
-                    <label>
-                      <span>
-                        {local("Model (optional)", "模型名称（可选）")}
-                      </span>
-                      <input
-                        className="field"
-                        type="text"
-                        placeholder="gemini-4-neon"
-                        value={agUiModel}
-                        disabled={saving}
-                        data-runtime-agui-model=""
-                        onChange={(e) => setAgUiModel(e.target.value)}
-                      />
-                    </label>
-                    <label>
-                      <span className="rtInline">
-                        <KeyRound size={13} />
-                        {local(
-                          "Bearer Auth Token (optional, write-only)",
-                          "Bearer 鉴权令牌（可选，仅写入不回显）",
-                        )}
-                        <span
-                          className={
-                            "rtBadge" + (data.agUi.hasAuthToken ? " ok" : "")
-                          }
-                          data-runtime-has-ag-token={String(
-                            data.agUi.hasAuthToken,
-                          )}
-                        >
-                          {data.agUi.hasAuthToken
-                            ? data.agUi.tokenSource === "env"
-                              ? local("Set via env", "来自环境变量")
-                              : local("Saved (0600)", "已保存 (0600)")
-                            : local("Not set", "未设置")}
-                        </span>
-                      </span>
-                      <input
-                        className="field"
-                        type="password"
-                        autoComplete="off"
-                        placeholder={
-                          data.agUi.hasAuthToken
-                            ? local(
-                                "Leave blank to keep existing token",
-                                "留空则保留已保存的令牌",
-                              )
-                            : local(
-                                "Enter Bearer token (never echoed)",
-                                "输入 Bearer 令牌（绝不回显）",
-                              )
-                        }
-                        value={agUiTokenInput}
-                        disabled={saving || data.envOverrides.agUiToken}
-                        data-runtime-ag-token=""
-                        onChange={(e) => setAgUiTokenInput(e.target.value)}
-                      />
-                    </label>
-                    <div className="rtInline">
-                      <button
-                        type="button"
-                        className="primary"
-                        disabled={saving}
-                        data-runtime-save-agui=""
-                        onClick={() =>
-                          void submitPatch(
-                            {
-                              agUi: {
-                                endpointUrl: agUiUrl,
-                                model: agUiModel,
-                                ...(agUiTokenInput.trim()
-                                  ? { authToken: agUiTokenInput.trim() }
-                                  : {}),
-                              },
-                            },
-                            local(
-                              "AG-UI endpoint settings saved to host runtime.json (0600).",
-                              "AG-UI 端点配置已保存到本机 runtime.json (0600)。",
-                            ),
-                          )
-                        }
-                      >
-                        {local("Save AG-UI config", "保存 AG-UI 配置")}
-                      </button>
-                      {data.agUi.tokenSource === "config" && (
-                        <button
-                          type="button"
-                          className="secondary"
-                          disabled={saving}
-                          data-runtime-clear-ag-token=""
-                          onClick={() =>
-                            void submitPatch(
-                              { agUi: { clearAuthToken: true } },
-                              local(
-                                "Saved AG-UI auth token removed.",
-                                "已清除保存的 AG-UI 令牌。",
-                              ),
-                            )
-                          }
-                        >
-                          {local("Clear saved token", "清除已存令牌")}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Custom ACP Command Config */}
-                <div className="rtSubCard" data-runtime-custom-acp-section="">
-                  <strong>
-                    {local(
-                      "Custom ACP Command (Read-Only Local Stdio)",
-                      "自定义 ACP 命令（本地只读 Stdio）",
-                    )}
-                  </strong>
-                  <p className="rtHint">
-                    {local(
-                      "Connect any local ACP-compatible binary (strictly rejects shell metacharacters, .., and implicit npx/uvx runners).",
-                      "接入任意本地标准 ACP 可执行文件（严格拒绝 shell 元字符、.. 及 npx/uvx 自动拉包）。",
-                    )}
-                  </p>
-                  <div className="rtFormGrid">
-                    <label>
-                      <span>
-                        {local(
-                          "Custom ACP Executable (binary name or absolute path)",
-                          "自定义 ACP 可执行文件（命令名或绝对路径）",
-                        )}
-                      </span>
-                      <input
-                        className="field"
-                        type="text"
-                        placeholder="/usr/local/bin/my-acp-agent"
-                        value={customAcpCmd}
-                        disabled={saving || data.envOverrides.acpBin}
-                        data-runtime-acp-custom-cmd=""
-                        onChange={(e) => setCustomAcpCmd(e.target.value)}
-                      />
-                    </label>
-                    <label>
-                      <span>
-                        {local(
-                          "Custom Arguments (optional, space-separated safe flags)",
-                          "自定义参数（可选，空格分隔的安全参数）",
-                        )}
-                      </span>
-                      <input
-                        className="field"
-                        type="text"
-                        placeholder="--acp --stdio"
-                        value={customAcpArgsText}
-                        disabled={saving}
-                        data-runtime-acp-custom-args=""
-                        onChange={(e) => setCustomAcpArgsText(e.target.value)}
-                      />
-                    </label>
-                    <label>
-                      <span>
-                        {local("Model override (optional)", "模型覆盖（可选）")}
-                      </span>
-                      <input
-                        className="field"
-                        type="text"
-                        placeholder={local(
-                          "Leave blank for agent default",
-                          "留空使用默认模型",
-                        )}
-                        value={customAcpModel}
-                        disabled={saving || data.envOverrides.acpModel}
-                        data-runtime-custom-acp-model=""
-                        onChange={(e) => setCustomAcpModel(e.target.value)}
-                      />
-                    </label>
-                    <div className="rtInline">
-                      <button
-                        type="button"
-                        className="primary"
-                        disabled={saving}
-                        data-runtime-save-custom-acp=""
-                        onClick={() => {
-                          const parsedArgs = customAcpArgsText
-                            .trim()
-                            .split(/\s+/)
-                            .filter(Boolean);
-                          void submitPatch(
-                            {
-                              customAcp: {
-                                command: customAcpCmd,
-                                args: parsedArgs,
-                                model: customAcpModel,
-                              },
-                            },
-                            local(
-                              "Custom ACP settings saved to host runtime.json (0600).",
-                              "自定义 ACP 配置已保存到本机 runtime.json (0600)。",
-                            ),
-                          );
-                        }}
-                      >
-                        {local("Save Custom ACP", "保存自定义 ACP")}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <p className="rtHint">
-                  <ShieldCheck size={12} style={{ verticalAlign: "middle" }} />{" "}
-                  {local(
-                    "Credentials are stored only in host ~/.config/unapp/runtime.json (0600), never in SQLite workspace state or browser storage.",
-                    "凭据仅写入本机 ~/.config/unapp/runtime.json (0600)，严禁写入 SQLite 工作区或浏览器存储，也不在接口明文回显。",
-                  )}
-                </p>
-              </div>
-
-              {/* Group 3: Offline Demo (automated test mode only) */}
-              {demoAgents.length > 0 && (
-                <div className="rtGroup" data-runtime-group="demo">
-                  <div className="rtSectionHead">
-                    <span className="rtAcpGroupLabel">
-                      {local("Offline Demo", "离线演示")}
-                    </span>
-                  </div>
-                  <div className="rtProviders">
-                    {demoAgents.map(renderAgentRow)}
-                  </div>
-                </div>
-              )}
-              {demoAgents.length === 0 &&
-                installedSubs.length === 0 &&
-                protocolEndpoints.every((a) => !a.available) && (
-                  <p className="rtHint" data-runtime-no-ready-agent="">
-                    {local(
-                      "No ready backend agent detected. Sign in to a local CLI or configure a protocol endpoint above.",
-                      "未检测到已就绪的后端 Agent，请在上方登录本地 CLI 或配置协议端点。",
-                    )}
-                  </p>
-                )}
-            </>
-          ) : (
-            <p className="rtHint">
-              {loading
-                ? local("Loading runtime settings…", "正在读取运行时配置…")
-                : local("Runtime settings unavailable.", "无法读取运行时配置。")}
-            </p>
-          )}
-        </div>
-
-        <div className="rtSection">
-          <div className="rtSectionHead">
-            <h3>
-              <FolderOpen size={15} />
-              {local("local-files Whitelist Root", "local-files 白名单根目录")}
-            </h3>
-            {data && (
-              <span
-                className="rtBadge ok"
-                data-runtime-local-files-mode={data.localFiles.mode}
-              >
-                {data.localFiles.mode === "custom"
-                  ? `${local("Custom", "自定义")}: ${data.localFiles.effectiveLabel}`
-                  : local("Sample workspace", "内置样例目录")}
-              </span>
-            )}
-          </div>
-          <div className="rtFormGrid">
-            <label>
-              <span>
-                {local(
-                  "Allowed local directory (realpath verified; / and ~/.ssh, ~/.aws, ~/.gnupg, ~/.config are blocked)",
-                  "允许访问的本地目录（realpath 校验；严格拒绝 / 及 ~/.ssh、~/.aws、~/.gnupg、~/.config 等敏感目录）",
-                )}
-              </span>
-              <input
-                className="field"
-                type="text"
-                placeholder={local(
-                  "e.g. ~/Documents/notes (leave blank for sample workspace)",
-                  "例如 ~/Documents/notes（留空使用内置样例目录）",
-                )}
-                value={localFilesRoot}
-                disabled={saving}
-                data-runtime-local-files-root=""
-                onChange={(e) => setLocalFilesRoot(e.target.value)}
-              />
-            </label>
-            <div className="rtInline">
+      <div
+        className="settingsShell"
+        data-settings-panel=""
+        data-runtime-settings-panel=""
+        data-settings-tab={tab}
+      >
+        <div
+          className="settingsNav"
+          role="tablist"
+          aria-label={local("Settings categories", "设置分栏")}
+        >
+          {tabs.map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
               <button
+                key={item.id}
                 type="button"
-                className="primary"
-                disabled={saving}
-                data-runtime-save-root=""
-                onClick={() =>
-                  void submitPatch(
-                    { localFilesRoot: localFilesRoot.trim() || null },
-                    local(
-                      "local-files whitelist root updated and active immediately.",
-                      "local-files 白名单根目录已保存并立即生效。",
-                    ),
-                  )
-                }
-              >
-                {local("Apply root directory", "应用根目录")}
-              </button>
-              <button
-                type="button"
-                className="secondary"
-                disabled={saving}
-                data-runtime-reset-root=""
-                onClick={() =>
-                  void submitPatch(
-                    { localFilesRoot: null },
-                    local(
-                      "Reset local-files to built-in sample workspace.",
-                      "已恢复 local-files 为内置样例目录。",
-                    ),
-                  )
-                }
-              >
-                {local("Use sample workspace", "恢复内置样例目录")}
-              </button>
-            </div>
-            {data?.envOverrides.localFilesRoot && (
-              <p className="rtHint">
-                {local(
-                  "UNAPP_LOCAL_FILES_ROOT environment variable is active and takes precedence.",
-                  "当前已设置 UNAPP_LOCAL_FILES_ROOT 环境变量，优先于界面配置。",
-                )}
-              </p>
-            )}
-          </div>
-        </div>
-
-        {data?.accessSecurity && data?.vault && (
-          <div className="rtSection" data-runtime-security-section="">
-            <div className="rtSectionHead">
-              <h3>
-                <Lock size={15} />
-                {local(
-                  "Access Security & Encrypted Vault",
-                  "访问安全与加密授权库",
-                )}
-              </h3>
-              <span
-                className={
-                  "rtBadge" +
-                  (data.accessSecurity.mode === "token" ? " ok" : "")
-                }
-                data-runtime-access-mode={data.accessSecurity.mode}
-              >
-                {data.accessSecurity.mode === "token"
-                  ? local("Multi-device token", "多端口令保护")
-                  : local("Local loopback", "本机回环")}
-              </span>
-            </div>
-            <div className="rtConnectors">
-              <div className="rtConnectorRow">
-                <span>
-                  <strong>
-                    {local("Workspace sync scope", "工作区同步 Scope")}
-                  </strong>
-                </span>
-                <span className="rtBadge ok" data-runtime-workspace-scope="">
-                  {data.accessSecurity.workspaceScope}
-                  {data.accessSecurity.unifiedScope
-                    ? " · " + local("Unified", "跨端统一")
-                    : ""}
-                </span>
-              </div>
-              <div className="rtConnectorRow">
-                <span>
-                  <strong>
-                    {local(
-                      "Encrypted authorization vault",
-                      "加密授权库 (AES-256-GCM)",
-                    )}
-                  </strong>
-                  <small>
-                    {" "}
-                    ·{" "}
-                    {data.vault.enabled
-                      ? local(
-                          `${data.vault.persistedMcpGrants} MCP · ${data.vault.persistedGoogleTokens} OAuth persisted`,
-                          `已保存 ${data.vault.persistedMcpGrants} 个 MCP · ${data.vault.persistedGoogleTokens} 个 OAuth 授权`,
-                        )
-                      : local("Disabled via env", "已通过环境变量关闭")}
-                  </small>
-                </span>
-                <span
-                  className={"rtBadge" + (data.vault.enabled ? " ok" : " warn")}
-                  data-runtime-vault-enabled={String(data.vault.enabled)}
-                  data-runtime-vault-mcp={String(data.vault.persistedMcpGrants)}
-                >
-                  {data.vault.enabled
-                    ? local("Restart-persistent", "重启持久化已启用")
-                    : local("Disabled", "未启用")}
-                </span>
-              </div>
-            </div>
-            <div className="rtInline">
-              <button
-                type="button"
-                className="secondary"
-                disabled={saving}
-                data-runtime-clear-vault=""
-                onClick={async () => {
-                  setSaving(true);
-                  setError("");
+                role="tab"
+                className="settingsTabBtn"
+                aria-selected={active}
+                data-settings-tab-btn={item.id}
+                onClick={() => {
+                  setTab(item.id);
                   setNotice("");
-                  try {
-                    const clearedVault = await clearPersistedAuthVault();
-                    if (!clearedVault) {
-                      setError(
-                        local(
-                          "Failed to clear persisted authorizations.",
-                          "清空持久化授权失败。",
-                        ),
-                      );
-                    } else {
-                      await load();
-                      setNotice(
-                        local(
-                          "Cleared all persisted MCP & OAuth authorizations.",
-                          "已清空所有持久化的 MCP 与 OAuth 授权。",
-                        ),
-                      );
-                    }
-                  } finally {
-                    setSaving(false);
-                  }
+                  setError("");
                 }}
               >
-                <Trash2 size={14} />
-                {local("Clear persisted authorizations", "清空持久化授权")}
+                <Icon />
+                <span>{item.label}</span>
               </button>
-              {data.accessSecurity.required &&
-                data.accessSecurity.authenticated && (
+            );
+          })}
+        </div>
+
+        <div className="settingsBody" role="tabpanel" data-settings-tabpanel={tab}>
+          {tab === "general" && (
+            <div className="rtPanel">
+              <div className="rtSection">
+                <div className="rtSectionHead">
+                  <h3>
+                    <Globe size={15} />
+                    {local("Language", "界面语言")}
+                  </h3>
+                  <div className="rtInline">
+                    {(
+                      [
+                        ["en", "English"],
+                        ["zh", "简体中文"],
+                      ] as const
+                    ).map(([code, label]) => (
+                      <button
+                        key={code}
+                        type="button"
+                        className={lang === code ? "primary" : "secondary"}
+                        aria-pressed={lang === code}
+                        disabled={langDisabled}
+                        data-runtime-lang={code}
+                        onClick={() => chooseLanguage(code)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <p className="rtHint">
+                  {local(
+                    "Switch language immediately without reloading or losing your current draft.",
+                    "即时切换中英文界面，无需刷新页面，保留当前草稿。",
+                  )}
+                </p>
+              </div>
+
+              <div className="rtSection">
+                <div className="rtSectionHead">
+                  <h3>
+                    <SlidersHorizontal size={15} />
+                    {local("Preferences", "交互偏好")}
+                  </h3>
+                </div>
+                <label className="settingsPrefRow">
+                  <span>{local("While processing", "处理时发送")}</span>
+                  <select
+                    aria-label={local("While processing", "处理时发送")}
+                    value={policy}
+                    onChange={(e) =>
+                      onSelectPolicy(
+                        e.target.value === "interrupt" ? "interrupt" : "queue",
+                      )
+                    }
+                  >
+                    <option value="queue">{local("Queue", "排队")}</option>
+                    <option value="interrupt">
+                      {local("Interrupt and send", "打断并发送")}
+                    </option>
+                  </select>
+                </label>
+                <label className="settingsPrefRow">
+                  <span>
+                    {local(
+                      "Pinned apps background refresh",
+                      "固定应用后台刷新频率",
+                    )}
+                  </span>
+                  <select
+                    aria-label={local(
+                      "Pinned apps background refresh",
+                      "固定应用后台刷新频率",
+                    )}
+                    data-settings-pin-refresh=""
+                    value={defaultPinRefresh}
+                    onChange={(e) =>
+                      onSelectDefaultPinRefresh(
+                        e.target.value as PinRefreshInterval,
+                      )
+                    }
+                  >
+                    <option value="off">{local("Off", "关闭")}</option>
+                    <option value="1m">
+                      {local("Every 1 min", "每 1 分钟")}
+                    </option>
+                    <option value="5m">
+                      {local("Every 5 min", "每 5 分钟")}
+                    </option>
+                    <option value="15m">
+                      {local("Every 15 min", "每 15 分钟")}
+                    </option>
+                  </select>
+                </label>
+              </div>
+
+              <div className="rtSection">
+                <ChoiceSettings />
+              </div>
+
+              <div className="rtSection">
+                <div className="rtSectionHead">
+                  <h3>
+                    <FolderOpen size={15} />
+                    {local("Workspace & Data", "工作区与本地数据")}
+                  </h3>
+                </div>
+                <div className="settingsQuickList">
+                  {storageState.serverAvailable && (
+                    <>
+                      <button
+                        type="button"
+                        data-storage-migrate=""
+                        disabled={busy}
+                        onClick={() => void onMigrateStorage()}
+                      >
+                        <FolderOpen size={15} />
+                        <span>
+                          {local(
+                            "Sync browser data to local database",
+                            "同步浏览器数据到本地保存",
+                          )}
+                        </span>
+                        <small role="status" data-storage-notice="">
+                          {storageNotice ||
+                            (storageState.mode === "server"
+                              ? local("Saved locally", "本地自动保存")
+                              : local("Browser only", "仅浏览器"))}
+                        </small>
+                      </button>
+                      <button
+                        type="button"
+                        data-storage-toggle=""
+                        disabled={busy}
+                        onClick={() => void onToggleStorage()}
+                      >
+                        <Settings size={15} />
+                        <span>
+                          {storageState.mode === "server"
+                            ? local("Switch to browser-only storage", "切换为仅浏览器存储")
+                            : local("Enable automatic local save", "启用本地自动保存")}
+                        </span>
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
-                    className="secondary"
-                    disabled={saving}
-                    data-runtime-logout=""
-                    onClick={async () => {
-                      setSaving(true);
+                    onClick={() => {
                       try {
-                        await logoutAccessSession();
-                        close();
-                        onSignedOut?.();
-                      } finally {
-                        setSaving(false);
+                        clearTemplates();
+                        setCleared(local("Cleared", "已清除"));
+                      } catch {
+                        setCleared(local("Unavailable", "不可用"));
                       }
                     }}
                   >
-                    <LogOut size={14} />
-                    {local("Sign out", "退出登录")}
+                    <Trash2 size={15} />
+                    <span>{local("Clear interface cache", "清除界面缓存")}</span>
+                    <small role="status">{cleared}</small>
                   </button>
-                )}
-            </div>
-            <p className="rtHint">
-              {local(
-                "Authorizations are encrypted with AES-256-GCM (0600) on the host. One-time write confirmation tokens are never persisted.",
-                "已授权连接与 OAuth 令牌以本机 AES-256-GCM (0600) 加密落盘；一次性写确认 token 绝不持久化，重启即作废。",
-              )}
-            </p>
-          </div>
-        )}
-
-        <div className="rtSection">
-          <div className="rtSectionHead">
-            <h3>
-              <Plug size={15} />
-              {local("MCP Connectors Overview", "MCP 连接器概览")}
-            </h3>
-          </div>
-          <div className="rtConnectors" data-runtime-mcp-list="">
-            {(data?.mcpConnectors ?? []).map((item) => {
-              const live = statusMap.get(item.id);
-              return (
-                <div key={item.id} className="rtConnectorRow">
-                  <span>
-                    <code>{item.id}</code>{" "}
-                    <small>
-                      {item.external
-                        ? `${local("External HTTPS", "外部 HTTPS")} (${item.externalHost})`
-                        : item.supportsTwoPhaseWrite
-                          ? `${local("Built-in · Read + 2-phase write", "内置 · 只读 + 两阶段写确认")} (${item.writeTools.join(", ")})`
-                          : local("Built-in · Read-only", "内置 · 只读")}
-                    </small>
-                  </span>
-                  <span
-                    className={
-                      "rtBadge" +
-                      (live?.connected && live.grant !== "none" ? " ok" : "")
-                    }
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onOpenOverlay("reset")}
                   >
-                    {live?.connected
-                      ? live.grant === "none"
-                        ? local("Connected · No grant", "已连接 · 未授权")
-                        : `${local("Connected", "已连接")} · ${live.grant}`
-                      : local("Idle", "未连接")}
-                  </span>
+                    <RotateCcw size={15} />
+                    <span>{tr("恢复示例数据")}</span>
+                  </button>
                 </div>
-              );
-            })}
-          </div>
-        </div>
+              </div>
 
-        {notice && (
-          <p className="rtNotice" role="status" data-runtime-notice="">
-            {notice}
-          </p>
-        )}
-        {error && (
-          <p className="rtError" role="alert" data-runtime-error="">
-            {error}
-          </p>
-        )}
+              <div className="rtSection">
+                <div className="rtSectionHead">
+                  <h3>{local("More", "更多")}</h3>
+                </div>
+                <div className="settingsQuickList">
+                  {testDemoUi && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onOpenOverlay("about")}
+                    >
+                      <Monitor size={15} />
+                      <span>{tr("模型设置")}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onOpenOverlay("showcase")}
+                  >
+                    <Sparkles size={15} />
+                    <span>{local("1-min Showcase", "1 分钟范式演示")}</span>
+                  </button>
+                  <button type="button" onClick={() => onOpenOverlay("goal")}>
+                    <FolderOpen size={15} />
+                    <span>{local("Examples & services", "示例与服务")}</span>
+                  </button>
+                  <button type="button" onClick={() => onOpenOverlay("help")}>
+                    <Keyboard size={15} />
+                    <span>{local("Keyboard shortcuts", "快捷键")}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === "agents" && (
+            <div className="rtPanel">
+              <div className="rtSection">
+                <div className="rtSectionHead">
+                  <h3>
+                    <Cpu size={15} />
+                    {local("Window Agent Candidates", "窗口候选 Agent 管理")}
+                  </h3>
+                  <IconButton
+                    label={local("Refresh agent status", "刷新状态")}
+                    disabled={loading || saving}
+                    onClick={() => void load()}
+                  >
+                    <RefreshCw size={14} />
+                  </IconButton>
+                </div>
+                <p className="rtHint">
+                  {local(
+                    "Turn on the agents you want to choose from in each window. Switching an agent in one window won't affect other windows.",
+                    "勾选需要出现在窗口选择器中的候选 Agent；每个窗口均可独立切换，互不影响。",
+                  )}
+                </p>
+
+                {data ? (
+                  <>
+                    {(data.envOverrides.agent || data.envOverrides.provider) && (
+                      <p className="rtHint">
+                        {local(
+                          "An environment variable is pinning the default agent for this session.",
+                          "当前会话由环境变量指定了默认 Agent。",
+                        )}
+                      </p>
+                    )}
+
+                    <label className="settingsPrefRow">
+                      <span>
+                        {local(
+                          "Default agent for new windows",
+                          "新窗口默认 Agent",
+                        )}
+                      </span>
+                      <select
+                        aria-label={local(
+                          "Default agent for new windows",
+                          "新窗口默认 Agent",
+                        )}
+                        data-default-agent-select=""
+                        disabled={
+                          saving ||
+                          Boolean(data.envOverrides.agent) ||
+                          enabledCandidateObjects.length === 0
+                        }
+                        value={defaultAgentId}
+                        onChange={(e) => {
+                          const target = agents.find(
+                            (a) => a.id === e.target.value,
+                          );
+                          if (target) setDefaultAgent(target);
+                        }}
+                      >
+                        {(enabledCandidateObjects.length > 0
+                          ? enabledCandidateObjects
+                          : agents.slice(0, 3)
+                        ).map((agent) => (
+                          <option key={agent.id} value={agent.id}>
+                            {agentDisplayName(agent)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    {/* Local Agents */}
+                    <div className="rtGroup" data-runtime-group="subscription">
+                      <div className="rtSectionHead">
+                        <span className="rtAcpGroupLabel">
+                          {local("Local Agents", "本地 Agent")}
+                        </span>
+                        <span
+                          className={
+                            "rtBadge" + (installedSubs.length > 0 ? " ok" : "")
+                          }
+                          data-runtime-subscription-count={String(
+                            installedSubs.length,
+                          )}
+                        >
+                          {local(
+                            `${installedSubs.length} ready`,
+                            `已就绪 ${installedSubs.length} 个`,
+                          )}
+                        </span>
+                      </div>
+
+                      <div className="rtProviders">
+                        {(installedSubs.length > 0
+                          ? installedSubs
+                          : subscriptions.slice(0, 3)
+                        ).map(renderAgentRow)}
+                      </div>
+
+                      {uninstalledSubs.length > 0 && (
+                        <div className="rtMoreBlock">
+                          <button
+                            type="button"
+                            className="secondary rtToggleMore"
+                            data-runtime-toggle-more-subs=""
+                            onClick={() =>
+                              setShowAllSubscriptions((prev) => !prev)
+                            }
+                          >
+                            {showAllSubscriptions
+                              ? local(
+                                  `Hide ${uninstalledSubs.length} uninstalled agents`,
+                                  `收起未安装的 ${uninstalledSubs.length} 个本地 Agent`,
+                                )
+                              : local(
+                                  `Show ${uninstalledSubs.length} more local agents`,
+                                  `展开其余 ${uninstalledSubs.length} 个本地 Agent`,
+                                )}
+                          </button>
+                          {showAllSubscriptions && (
+                            <div
+                              className="rtProviders"
+                              data-runtime-more-subs=""
+                            >
+                              {uninstalledSubs.map(renderAgentRow)}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      <details
+                        className="rtDetails"
+                        data-runtime-subscription-config=""
+                      >
+                        <summary>
+                          <span>
+                            {local(
+                              "Optional model overrides for local agents",
+                              "本地 Agent 模型偏好（可选）",
+                            )}
+                          </span>
+                          <ChevronDown size={14} />
+                        </summary>
+                        <div className="rtFormGrid">
+                          <label>
+                            <span>
+                              {local(
+                                "Antigravity model (leave blank for default)",
+                                "Antigravity 模型（留空使用默认）",
+                              )}
+                            </span>
+                            <input
+                              className="field"
+                              type="text"
+                              placeholder="gemini-4-neon"
+                              value={agModel}
+                              disabled={
+                                saving || data.envOverrides.antigravityModel
+                              }
+                              data-runtime-ag-model=""
+                              onChange={(e) => setAgModel(e.target.value)}
+                            />
+                          </label>
+                          <label>
+                            <span>
+                              {local(
+                                "Antigravity reasoning effort",
+                                "Antigravity 思考强度",
+                              )}
+                            </span>
+                            <select
+                              className="field"
+                              value={agEffort}
+                              disabled={
+                                saving || data.envOverrides.antigravityEffort
+                              }
+                              data-runtime-ag-effort=""
+                              onChange={(e) =>
+                                setAgEffort(
+                                  e.target.value as
+                                    | ""
+                                    | "low"
+                                    | "medium"
+                                    | "high"
+                                    | "xhigh",
+                                )
+                              }
+                            >
+                              <option value="">
+                                {local("Default", "默认")}
+                              </option>
+                              <option value="low">low</option>
+                              <option value="medium">medium</option>
+                              <option value="high">high</option>
+                              <option value="xhigh">xhigh</option>
+                            </select>
+                          </label>
+                          <div className="rtInline">
+                            <button
+                              type="button"
+                              className="primary"
+                              disabled={saving}
+                              data-runtime-save-antigravity=""
+                              onClick={() =>
+                                void submitPatch(
+                                  {
+                                    antigravity: {
+                                      mode: "cli",
+                                      model: agModel,
+                                      effort: agEffort,
+                                    },
+                                  },
+                                  local(
+                                    "Antigravity preferences saved.",
+                                    "Antigravity 偏好已保存。",
+                                  ),
+                                )
+                              }
+                            >
+                              {local("Save Antigravity", "保存 Antigravity 设置")}
+                            </button>
+                          </div>
+
+                          <label>
+                            <span>
+                              {local(
+                                "Other local agent model override",
+                                "其他本地 Agent 模型覆盖",
+                              )}
+                            </span>
+                            <input
+                              className="field"
+                              type="text"
+                              placeholder={local(
+                                "Leave blank for agent default",
+                                "留空使用默认模型",
+                              )}
+                              value={acpModel}
+                              disabled={saving || data.envOverrides.acpModel}
+                              data-runtime-acp-model=""
+                              onChange={(e) => setAcpModel(e.target.value)}
+                            />
+                          </label>
+                          <div className="rtInline">
+                            <button
+                              type="button"
+                              className="secondary"
+                              disabled={saving}
+                              data-runtime-save-acp-model=""
+                              onClick={() =>
+                                void submitPatch(
+                                  { acp: { model: acpModel } },
+                                  local(
+                                    "Model preference saved.",
+                                    "模型偏好已保存。",
+                                  ),
+                                )
+                              }
+                            >
+                              {local("Save model override", "保存模型覆盖")}
+                            </button>
+                          </div>
+                        </div>
+                      </details>
+                    </div>
+
+                    {/* Remote & Custom Agents */}
+                    <div className="rtGroup" data-runtime-group="protocol">
+                      <div className="rtSectionHead">
+                        <span className="rtAcpGroupLabel">
+                          {local("Remote & Custom Endpoints", "远程与自定义端点")}
+                        </span>
+                      </div>
+                      <div className="rtProviders">
+                        {remoteAgents.map(renderAgentRow)}
+                      </div>
+
+                      <details
+                        className="rtDetails"
+                        data-runtime-openai-section=""
+                      >
+                        <summary>
+                          <span>
+                            {local(
+                              "Configure OpenAI-Compatible API",
+                              "配置 OpenAI 兼容接口",
+                            )}
+                          </span>
+                          <ChevronDown size={14} />
+                        </summary>
+                        <div className="rtFormGrid">
+                          <label>
+                            <span>{local("API Base URL", "接口地址")}</span>
+                            <input
+                              className="field"
+                              type="url"
+                              placeholder="https://api.openai.com/v1"
+                              value={apiBase}
+                              disabled={saving || data.envOverrides.openaiBase}
+                              data-runtime-openai-base=""
+                              onChange={(e) => setApiBase(e.target.value)}
+                            />
+                          </label>
+                          <label>
+                            <span>{local("Model ID", "模型名称")}</span>
+                            <input
+                              className="field"
+                              type="text"
+                              placeholder="gpt-4.1-mini"
+                              value={openaiModel}
+                              disabled={saving || data.envOverrides.openaiModel}
+                              data-runtime-openai-model=""
+                              onChange={(e) => setOpenaiModel(e.target.value)}
+                            />
+                          </label>
+                          <label>
+                            <span className="rtInline">
+                              <KeyRound size={13} />
+                              {local("API Key (optional)", "API Key（可选）")}
+                              <span
+                                className={
+                                  "rtBadge" +
+                                  (data.openaiCompatible.hasApiKey ? " ok" : "")
+                                }
+                                data-runtime-has-api-key={String(
+                                  data.openaiCompatible.hasApiKey,
+                                )}
+                              >
+                                {data.openaiCompatible.hasApiKey
+                                  ? data.openaiCompatible.keySource === "env"
+                                    ? local("From env", "来自环境变量")
+                                    : local("Saved", "已保存")
+                                  : local("Not set", "未设置")}
+                              </span>
+                            </span>
+                            <input
+                              className="field"
+                              type="password"
+                              autoComplete="off"
+                              placeholder={
+                                data.openaiCompatible.hasApiKey
+                                  ? local(
+                                      "Leave blank to keep existing key",
+                                      "留空则保留已保存的 Key",
+                                    )
+                                  : local(
+                                      "Enter API key (never shown again)",
+                                      "输入 API Key（不会明文显示）",
+                                    )
+                              }
+                              value={apiKeyInput}
+                              disabled={saving || data.envOverrides.openaiKey}
+                              data-runtime-openai-key=""
+                              onChange={(e) => setApiKeyInput(e.target.value)}
+                            />
+                          </label>
+                          <div className="rtInline">
+                            <button
+                              type="button"
+                              className="primary"
+                              disabled={saving}
+                              data-runtime-save-openai=""
+                              onClick={() =>
+                                void submitPatch(
+                                  {
+                                    openaiCompatible: {
+                                      apiBase,
+                                      model: openaiModel,
+                                      ...(apiKeyInput.trim()
+                                        ? { apiKey: apiKeyInput.trim() }
+                                        : {}),
+                                    },
+                                  },
+                                  local(
+                                    "OpenAI-compatible endpoint saved.",
+                                    "OpenAI 兼容接口配置已保存。",
+                                  ),
+                                )
+                              }
+                            >
+                              {local("Save", "保存")}
+                            </button>
+                            {data.openaiCompatible.keySource === "config" && (
+                              <button
+                                type="button"
+                                className="secondary"
+                                disabled={saving}
+                                data-runtime-clear-key=""
+                                onClick={() =>
+                                  void submitPatch(
+                                    { openaiCompatible: { clearApiKey: true } },
+                                    local(
+                                      "Saved API key removed.",
+                                      "已清除保存的 API Key。",
+                                    ),
+                                  )
+                                }
+                              >
+                                {local("Clear saved key", "清除已存 Key")}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </details>
+
+                      <details
+                        className="rtDetails"
+                        data-runtime-agui-section=""
+                      >
+                        <summary>
+                          <span>
+                            {local("Configure AG-UI Endpoint", "配置 AG-UI 远程端点")}
+                          </span>
+                          <ChevronDown size={14} />
+                        </summary>
+                        <div className="rtFormGrid">
+                          <label>
+                            <span>
+                              {local(
+                                "Endpoint URL (http:// or https://)",
+                                "端点地址（http:// 或 https://）",
+                              )}
+                            </span>
+                            <input
+                              className="field"
+                              type="url"
+                              placeholder="http://127.0.0.1:8009/agentic_chat"
+                              value={agUiUrl}
+                              disabled={saving || data.envOverrides.agUiUrl}
+                              data-runtime-ag-url=""
+                              onChange={(e) => setAgUiUrl(e.target.value)}
+                            />
+                          </label>
+                          <label>
+                            <span>{local("Model (optional)", "模型名称（可选）")}</span>
+                            <input
+                              className="field"
+                              type="text"
+                              placeholder="gemini-4-neon"
+                              value={agUiModel}
+                              disabled={saving}
+                              data-runtime-agui-model=""
+                              onChange={(e) => setAgUiModel(e.target.value)}
+                            />
+                          </label>
+                          <label>
+                            <span className="rtInline">
+                              <KeyRound size={13} />
+                              {local("Auth Token (optional)", "鉴权令牌（可选）")}
+                              <span
+                                className={
+                                  "rtBadge" +
+                                  (data.agUi.hasAuthToken ? " ok" : "")
+                                }
+                                data-runtime-has-ag-token={String(
+                                  data.agUi.hasAuthToken,
+                                )}
+                              >
+                                {data.agUi.hasAuthToken
+                                  ? data.agUi.tokenSource === "env"
+                                    ? local("From env", "来自环境变量")
+                                    : local("Saved", "已保存")
+                                  : local("Not set", "未设置")}
+                              </span>
+                            </span>
+                            <input
+                              className="field"
+                              type="password"
+                              autoComplete="off"
+                              placeholder={
+                                data.agUi.hasAuthToken
+                                  ? local(
+                                      "Leave blank to keep existing token",
+                                      "留空则保留已保存的令牌",
+                                    )
+                                  : local(
+                                      "Enter auth token (never shown again)",
+                                      "输入鉴权令牌（不会明文显示）",
+                                    )
+                              }
+                              value={agUiTokenInput}
+                              disabled={saving || data.envOverrides.agUiToken}
+                              data-runtime-ag-token=""
+                              onChange={(e) =>
+                                setAgUiTokenInput(e.target.value)
+                              }
+                            />
+                          </label>
+                          <div className="rtInline">
+                            <button
+                              type="button"
+                              className="primary"
+                              disabled={saving}
+                              data-runtime-save-agui=""
+                              onClick={() =>
+                                void submitPatch(
+                                  {
+                                    agUi: {
+                                      endpointUrl: agUiUrl,
+                                      model: agUiModel,
+                                      ...(agUiTokenInput.trim()
+                                        ? { authToken: agUiTokenInput.trim() }
+                                        : {}),
+                                    },
+                                  },
+                                  local(
+                                    "AG-UI endpoint saved.",
+                                    "AG-UI 端点配置已保存。",
+                                  ),
+                                )
+                              }
+                            >
+                              {local("Save", "保存")}
+                            </button>
+                            {data.agUi.tokenSource === "config" && (
+                              <button
+                                type="button"
+                                className="secondary"
+                                disabled={saving}
+                                data-runtime-clear-ag-token=""
+                                onClick={() =>
+                                  void submitPatch(
+                                    { agUi: { clearAuthToken: true } },
+                                    local(
+                                      "Saved auth token removed.",
+                                      "已清除保存的令牌。",
+                                    ),
+                                  )
+                                }
+                              >
+                                {local("Clear saved token", "清除已存令牌")}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </details>
+
+                      <details
+                        className="rtDetails"
+                        data-runtime-custom-acp-section=""
+                      >
+                        <summary>
+                          <span>
+                            {local("Configure Custom Agent", "配置自定义本地 Agent")}
+                          </span>
+                          <ChevronDown size={14} />
+                        </summary>
+                        <div className="rtFormGrid">
+                          <label>
+                            <span>
+                              {local(
+                                "Local executable (command name or absolute path)",
+                                "本地可执行文件（命令名或绝对路径）",
+                              )}
+                            </span>
+                            <input
+                              className="field"
+                              type="text"
+                              placeholder="/usr/local/bin/my-agent"
+                              value={customCmd}
+                              disabled={saving || data.envOverrides.acpBin}
+                              data-runtime-acp-custom-cmd=""
+                              onChange={(e) => setCustomCmd(e.target.value)}
+                            />
+                          </label>
+                          <label>
+                            <span>
+                              {local(
+                                "Arguments (optional, space-separated)",
+                                "启动参数（可选，空格分隔）",
+                              )}
+                            </span>
+                            <input
+                              className="field"
+                              type="text"
+                              placeholder="--stdio"
+                              value={customArgsText}
+                              disabled={saving}
+                              data-runtime-acp-custom-args=""
+                              onChange={(e) =>
+                                setCustomArgsText(e.target.value)
+                              }
+                            />
+                          </label>
+                          <label>
+                            <span>
+                              {local("Model override (optional)", "模型覆盖（可选）")}
+                            </span>
+                            <input
+                              className="field"
+                              type="text"
+                              placeholder={local(
+                                "Leave blank for agent default",
+                                "留空使用默认模型",
+                              )}
+                              value={customModel}
+                              disabled={saving || data.envOverrides.acpModel}
+                              data-runtime-custom-acp-model=""
+                              onChange={(e) => setCustomModel(e.target.value)}
+                            />
+                          </label>
+                          <div className="rtInline">
+                            <button
+                              type="button"
+                              className="primary"
+                              disabled={saving}
+                              data-runtime-save-custom-acp=""
+                              onClick={() => {
+                                const parsedArgs = customArgsText
+                                  .trim()
+                                  .split(/\s+/)
+                                  .filter(Boolean);
+                                void submitPatch(
+                                  {
+                                    customAcp: {
+                                      command: customCmd,
+                                      args: parsedArgs,
+                                      model: customModel,
+                                    },
+                                  },
+                                  local(
+                                    "Custom agent settings saved.",
+                                    "自定义 Agent 配置已保存。",
+                                  ),
+                                );
+                              }}
+                            >
+                              {local("Save", "保存")}
+                            </button>
+                          </div>
+                        </div>
+                      </details>
+                    </div>
+
+                    {/* Automated test demo group (hidden in product mode) */}
+                    {demoAgents.length > 0 && (
+                      <div className="rtGroup" data-runtime-group="demo">
+                        <div className="rtSectionHead">
+                          <span className="rtAcpGroupLabel">
+                            {local("Test Mode", "测试模式")}
+                          </span>
+                        </div>
+                        <div className="rtProviders">
+                          {demoAgents.map(renderAgentRow)}
+                        </div>
+                      </div>
+                    )}
+
+                    {demoAgents.length === 0 &&
+                      installedSubs.length === 0 &&
+                      remoteAgents.every((a) => !a.available) && (
+                        <p className="rtHint" data-runtime-no-ready-agent="">
+                          {local(
+                            "No ready agent detected yet. Sign in to a local agent or configure a remote endpoint above.",
+                            "暂未检测到已就绪的 Agent，请登录本地 Agent 或在上方配置远程端点。",
+                          )}
+                        </p>
+                      )}
+                  </>
+                ) : (
+                  <p className="rtHint">
+                    {loading
+                      ? local("Loading agents…", "正在检测可用 Agent…")
+                      : local("Could not load agents.", "无法读取 Agent 状态。")}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {tab === "connections" && (
+            <div className="rtPanel">
+              <div className="rtSection">
+                <div className="rtSectionHead">
+                  <h3>
+                    <FolderOpen size={15} />
+                    {local("Local Files Folder", "本地文件夹范围")}
+                  </h3>
+                  {data && (
+                    <span
+                      className="rtBadge ok"
+                      data-runtime-local-files-mode={data.localFiles.mode}
+                    >
+                      {data.localFiles.mode === "custom"
+                        ? `${local("Folder", "已指定")}: ${data.localFiles.effectiveLabel}`
+                        : local("Sample workspace", "内置样例目录")}
+                    </span>
+                  )}
+                </div>
+                <div className="rtFormGrid">
+                  <label>
+                    <span>
+                      {local(
+                        "Choose a folder UnApp can access (system and credential folders are automatically protected)",
+                        "指定允许访问的本地文件夹（系统目录与敏感凭据目录自动隔离保护）",
+                      )}
+                    </span>
+                    <input
+                      className="field"
+                      type="text"
+                      placeholder={local(
+                        "e.g. ~/Documents/notes (leave blank for sample workspace)",
+                        "例如 ~/Documents/notes（留空使用内置样例目录）",
+                      )}
+                      value={localFilesRoot}
+                      disabled={saving}
+                      data-runtime-local-files-root=""
+                      onChange={(e) => setLocalFilesRoot(e.target.value)}
+                    />
+                  </label>
+                  <div className="rtInline">
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={saving}
+                      data-runtime-save-root=""
+                      onClick={() =>
+                        void submitPatch(
+                          { localFilesRoot: localFilesRoot.trim() || null },
+                          local(
+                            "Local folder updated and active immediately.",
+                            "本地文件夹设置已保存并立即生效。",
+                          ),
+                        )
+                      }
+                    >
+                      {local("Apply folder", "应用目录")}
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={saving}
+                      data-runtime-reset-root=""
+                      onClick={() =>
+                        void submitPatch(
+                          { localFilesRoot: null },
+                          local(
+                            "Switched back to built-in sample workspace.",
+                            "已恢复为内置样例目录。",
+                          ),
+                        )
+                      }
+                    >
+                      {local("Use sample workspace", "恢复样例目录")}
+                    </button>
+                  </div>
+                  {data?.envOverrides.localFilesRoot && (
+                    <p className="rtHint">
+                      {local(
+                        "A folder path is currently pinned by environment configuration.",
+                        "当前本地文件夹路径由环境变量优先指定。",
+                      )}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="rtSection">
+                <div className="rtSectionHead">
+                  <h3>
+                    <Plug size={15} />
+                    {local(
+                      "Services & Authorizations",
+                      "服务连接与授权",
+                    )}
+                  </h3>
+                </div>
+                <Suspense fallback={null}>
+                  <ConnectionsContent update={update} onLaunched={close} />
+                </Suspense>
+              </div>
+
+              {data?.accessSecurity && data?.vault && (
+                <div className="rtSection" data-runtime-security-section="">
+                  <div className="rtSectionHead">
+                    <h3>
+                      <Lock size={15} />
+                      {local("Access & Saved Authorizations", "访问保护与已存授权")}
+                    </h3>
+                    <span
+                      className={
+                        "rtBadge" +
+                        (data.accessSecurity.mode === "token" ? " ok" : "")
+                      }
+                      data-runtime-access-mode={data.accessSecurity.mode}
+                    >
+                      {data.accessSecurity.mode === "token"
+                        ? local("Passphrase protected", "口令保护")
+                        : local("Local device only", "仅限本机访问")}
+                    </span>
+                  </div>
+                  <div className="rtConnectors">
+                    <div className="rtConnectorRow">
+                      <span>
+                        <strong>
+                          {local("Workspace sync profile", "工作区同步分组")}
+                        </strong>
+                      </span>
+                      <span
+                        className="rtBadge ok"
+                        data-runtime-workspace-scope=""
+                      >
+                        {data.accessSecurity.workspaceScope}
+                        {data.accessSecurity.unifiedScope
+                          ? " · " + local("Unified", "跨端统一")
+                          : ""}
+                      </span>
+                    </div>
+                    <div className="rtConnectorRow">
+                      <span>
+                        <strong>
+                          {local("Saved authorizations", "已保存的服务授权")}
+                        </strong>
+                        <small>
+                          {" · "}
+                          {data.vault.enabled
+                            ? local(
+                                `${data.vault.persistedMcpGrants} services · ${data.vault.persistedGoogleTokens} Google accounts`,
+                                `${data.vault.persistedMcpGrants} 个服务 · ${data.vault.persistedGoogleTokens} 个 Google 账号`,
+                              )
+                            : local("Session only", "仅本次会话")}
+                        </small>
+                      </span>
+                      <span
+                        className={
+                          "rtBadge" + (data.vault.enabled ? " ok" : " warn")
+                        }
+                        data-runtime-vault-enabled={String(data.vault.enabled)}
+                        data-runtime-vault-mcp={String(
+                          data.vault.persistedMcpGrants,
+                        )}
+                      >
+                        {data.vault.enabled
+                          ? local("Remembered", "重启保留")
+                          : local("Off", "未开启")}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="rtInline">
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={saving}
+                      data-runtime-clear-vault=""
+                      onClick={async () => {
+                        setSaving(true);
+                        setError("");
+                        setNotice("");
+                        try {
+                          const clearedVault = await clearPersistedAuthVault();
+                          if (!clearedVault) {
+                            setError(
+                              local(
+                                "Failed to clear saved authorizations.",
+                                "清空已存授权失败。",
+                              ),
+                            );
+                          } else {
+                            await load();
+                            setNotice(
+                              local(
+                                "Cleared all saved service authorizations.",
+                                "已清空所有保存的服务授权。",
+                              ),
+                            );
+                          }
+                        } finally {
+                          setSaving(false);
+                        }
+                      }}
+                    >
+                      <Trash2 size={14} />
+                      {local("Clear saved authorizations", "清空已存授权")}
+                    </button>
+                    {data.accessSecurity.required &&
+                      data.accessSecurity.authenticated && (
+                        <button
+                          type="button"
+                          className="secondary"
+                          disabled={saving}
+                          data-runtime-logout=""
+                          onClick={async () => {
+                            setSaving(true);
+                            try {
+                              await logoutAccessSession();
+                              close();
+                              onSignedOut?.();
+                            } finally {
+                              setSaving(false);
+                            }
+                          }}
+                        >
+                          <LogOut size={14} />
+                          {local("Sign out", "退出登录")}
+                        </button>
+                      )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === "personalization" && (
+            <div className="rtPanel">
+              <div className="rtSection">
+                <div className="rtSectionHead">
+                  <h3>
+                    <Sparkles size={15} />
+                    {local("Personalization & Learning", "个性化与界面学习")}
+                  </h3>
+                </div>
+                {hasSoul || hasHarness ? (
+                  <div className="settingsQuickList">
+                    {hasSoul && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onOpenOverlay("personal")}
+                        >
+                          <Brain size={15} />
+                          <span>{tr("个人智能")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onOpenOverlay("library")}
+                        >
+                          <Library size={15} />
+                          <span>{tr("场景库")}</span>
+                        </button>
+                      </>
+                    )}
+                    {hasHarness && (
+                      <button
+                        type="button"
+                        data-open-harness="true"
+                        onClick={() => onOpenOverlay("harness")}
+                      >
+                        <Sparkles size={15} />
+                        <span>
+                          {local("Adaptive layout rules", "界面自演化规则")}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <p className="rtHint" data-personalization-pure-core="">
+                    {local(
+                      "Optional personalization extensions are disabled in this session. Basic layout defaults can still be adjusted under General.",
+                      "当前会话未开启扩展个性化功能，基础布局与密度偏好仍可在「通用与外观」中调整。",
+                    )}
+                  </p>
+                )}
+              </div>
+
+              <div className="rtSection">
+                <Suspense fallback={null}>
+                  <UiMetricsPanel />
+                </Suspense>
+              </div>
+            </div>
+          )}
+
+          {notice && (
+            <p className="rtNotice" role="status" data-runtime-notice="">
+              {notice}
+            </p>
+          )}
+          {error && (
+            <p className="rtError" role="alert" data-runtime-error="">
+              {error}
+            </p>
+          )}
+        </div>
       </div>
     </Modal>
   );

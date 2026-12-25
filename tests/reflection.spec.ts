@@ -8,6 +8,7 @@ const b = (p: Page, name: string) =>
   p.getByRole("button", { name, exact: true });
 const open = async (p: Page) => {
   await b(p, "Settings").click();
+  await p.locator('[data-settings-tab-btn="personalization"]').click();
   await b(p, "Personal intelligence").click();
   await b(p, "Personal").click();
   await b(p, "Soul").click();
@@ -361,6 +362,7 @@ test("English mobile and built-in service surfaces", async ({ page: p }) => {
     await b(p, "Settings").click();
     if (label !== "Personal intelligence")
       await b(p, "Examples & services").click();
+    else await p.locator('[data-settings-tab-btn="personalization"]').click();
     await b(p, label).click();
     const texts = await p.locator(".board,.modal").allInnerTexts();
     expect(texts.join(" ")).not.toMatch(/[\u4e00-\u9fff]/);

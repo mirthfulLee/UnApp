@@ -36,6 +36,10 @@ import {
 } from "./attachments";
 import { IconButton } from "./ui";
 import type { Requests } from "./useRequests";
+import {
+  WindowAgentPicker,
+  type WindowAgentPickerProps,
+} from "./WindowAgentPicker";
 import "./composer.css";
 
 function fit(el: HTMLTextAreaElement) {
@@ -170,10 +174,12 @@ export function Composer({
   s,
   q,
   mode,
+  agentPicker,
 }: {
   s: Workspace;
   q: Requests;
   mode: Mode;
+  agentPicker?: WindowAgentPickerProps;
 }) {
   const task = active(s);
   const value = task ? task.input : s.goal;
@@ -551,6 +557,7 @@ export function Composer({
         </div>
       </form>
       <div className="composerAttachBar">
+        {agentPicker && <WindowAgentPicker {...agentPicker} />}
         <button
           type="button"
           className="attachBtn"

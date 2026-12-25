@@ -119,8 +119,87 @@
 .composerAttachBar {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
-  margin-top: 5px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.windowAgentBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  max-width: 220px;
+  padding: 0 9px;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background: white;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.windowAgentBtn:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--tint);
+  color: var(--dark);
+}
+.windowAgentName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agentDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--muted);
+}
+.agentDot.ready {
+  background: var(--accent);
+}
+.agentDot.warn {
+  background: #d97706;
+}
+.windowAgentMenu {
+  min-width: 210px;
+  max-width: 280px;
+}
+.windowAgentHead {
+  padding: 6px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.windowAgentEmpty {
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--sub);
+}
+.windowAgentItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.windowAgentOptionLabel {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.windowAgentCheck {
+  color: var(--accent);
+  flex: none;
+}
+.dropSep {
+  height: 1px;
+  background: var(--line);
+  margin: 4px 0;
+}
+.windowAgentManage {
+  color: var(--sub);
 }
 .attachBtn {
   display: inline-flex;

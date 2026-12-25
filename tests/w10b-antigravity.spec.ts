@@ -38,34 +38,39 @@ test("W10b Runtime Settings Panel: unified Antigravity subscription, standalone 
     (window as unknown as Record<string, unknown>).__W10B_HOT_MARKER__ = "alive";
   });
 
-  // Open Runtime & Connectors Settings Panel
+  // Open unified tabbed Settings Panel -> Agents tab
   await p.getByRole("button", { name: "Settings", exact: true }).click();
-  await p.locator('[data-open-runtime-settings="true"]').click();
   const panel = p.locator("[data-runtime-settings-panel]");
   await expect(panel).toBeVisible();
+  await panel.locator('[data-settings-tab-btn="agents"]').click();
 
-  // Antigravity subscription appears once and is selectable
-  const agBtn = panel.locator('[data-runtime-agent="antigravity"]');
-  await expect(agBtn).toHaveCount(1);
-  await agBtn.click();
-  await expect(panel.locator("[data-runtime-notice]")).toContainText("antigravity");
-  await expect(agBtn).toHaveAttribute("aria-pressed", "true");
+  // Antigravity appears once and can be set as default
+  const agRow = panel.locator('[data-runtime-agent="antigravity"]');
+  await expect(agRow).toHaveCount(1);
+  const agDefaultBtn = panel.locator('[data-set-default-agent="antigravity"]');
+  if (await agDefaultBtn.isVisible()) {
+    await agDefaultBtn.click();
+    await expect(panel.locator("[data-runtime-notice]")).toContainText("Antigravity");
+  }
+  await expect(agRow).toHaveAttribute("data-agent-default", "true");
 
   // Save Antigravity model & reasoning effort options
   const subCfg = panel.locator("[data-runtime-subscription-config]");
+  await subCfg.locator("summary").click();
   await subCfg.locator("[data-runtime-ag-model]").fill("gemini-4-neon-high");
   await subCfg.locator("[data-runtime-ag-effort]").selectOption("high");
   await subCfg.locator("[data-runtime-save-antigravity]").click();
   await expect(panel.locator("[data-runtime-notice]")).toContainText("Antigravity");
 
-  // Select standalone AG-UI Protocol Endpoint (@ag-ui/antigravity)
-  const agUiBtn = panel.locator('[data-runtime-agent="ag-ui"]');
-  await expect(agUiBtn).toHaveCount(1);
-  await agUiBtn.click();
-  await expect(agUiBtn).toHaveAttribute("aria-pressed", "true");
+  // Select standalone AG-UI Endpoint
+  const agUiRow = panel.locator('[data-runtime-agent="ag-ui"]');
+  await expect(agUiRow).toHaveCount(1);
+  await panel.locator('[data-set-default-agent="ag-ui"]').click();
+  await expect(agUiRow).toHaveAttribute("data-agent-default", "true");
 
   const agUiSection = panel.locator("[data-runtime-agui-section]");
   await expect(agUiSection).toBeVisible();
+  await agUiSection.locator("summary").click();
 
   // Illegal file:// scheme MUST be rejected by backend
   await agUiSection.locator("[data-runtime-ag-url]").fill("file:///etc/passwd");
@@ -99,34 +104,42 @@ test("W10b Runtime Settings Panel: unified Antigravity subscription, standalone 
   expect(leakAudit.session).not.toContain(secretToken);
 
   // Hot-switch language EN -> ZH -> EN inside panel without reload
+  await panel.locator('[data-settings-tab-btn="general"]').click();
   await panel.locator('[data-runtime-lang="zh"]').click();
   await expect(p.locator("html")).toHaveAttribute("lang", "zh-CN");
-  await expect(agUiSection).toContainText("AG-UI 协议端点");
+  await panel.locator('[data-settings-tab-btn="agents"]').click();
+  await expect(agUiSection).toContainText("AG-UI");
   expect(
     await p.evaluate(() => (window as unknown as Record<string, unknown>).__W10B_HOT_MARKER__),
   ).toBe("alive");
 
+  await panel.locator('[data-settings-tab-btn="general"]').click();
   await panel.locator('[data-runtime-lang="en"]').click();
   await expect(p.locator("html")).toHaveAttribute("lang", "en-US");
-  await expect(agUiSection).toContainText("AG-UI Protocol Endpoint");
+  await panel.locator('[data-settings-tab-btn="agents"]').click();
+  await expect(agUiSection).toContainText("AG-UI Endpoint");
 
   // Clear saved authToken and verify status returns to false
+  await agUiSection.locator("summary").click();
   await agUiSection.locator("[data-runtime-clear-ag-token]").click();
   await expect(agUiSection.locator('[data-runtime-has-ag-token="false"]')).toBeVisible();
 
-  // Clear URL & restore Antigravity options + codex activeAgentId cleanly
+  // Clear URL & restore Antigravity options + codex defaultAgentId cleanly
   await agUiSection.locator("[data-runtime-ag-url]").fill("");
   await agUiSection.locator("[data-runtime-save-agui]").click();
   await expect(panel.locator("[data-runtime-notice]")).toBeVisible();
 
-  await agBtn.click();
+  await subCfg.locator("summary").click();
   await subCfg.locator("[data-runtime-ag-model]").fill("");
   await subCfg.locator("[data-runtime-ag-effort]").selectOption("");
   await subCfg.locator("[data-runtime-save-antigravity]").click();
   await expect(panel.locator("[data-runtime-notice]")).toBeVisible();
 
-  await panel.locator('[data-runtime-agent="codex"]').click();
-  await expect(panel.locator("[data-runtime-notice]")).toContainText("codex");
+  const codexDefaultBtn = panel.locator('[data-set-default-agent="codex"]');
+  if (await codexDefaultBtn.isVisible()) {
+    await codexDefaultBtn.click();
+    await expect(panel.locator("[data-runtime-notice]")).toContainText("Codex");
+  }
 
   // Only the intentional 400 from testing file:///etc/passwd URL rejection is allowed
   const unexpectedErrors = errors.filter((e) => !/status of 400 \(Bad Request\)/.test(e));

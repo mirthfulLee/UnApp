@@ -23,6 +23,7 @@ const jobSchema = z.strictObject({
   text: z.string().min(1).max(280),
   coordination: checkpoint.optional(),
   mode: z.enum(["demo", "codex"]),
+  agentId: z.string().max(48).optional(),
 });
 export type Job = z.infer<typeof jobSchema>;
 export const queueKey = scoped("personal-agent.outbox.1");
@@ -73,6 +74,7 @@ function content({
   pin,
   alias,
   archived,
+  agentId,
   ...rest
 }: Task) {
   return rest;
@@ -123,6 +125,7 @@ export function commitRun(
         alias: now.alias,
         pin: now.pin,
         archived: now.archived,
+        ...(now.agentId ? { agentId: now.agentId } : {}),
       };
     }
     if (before.note !== changed.note) next.tasks[index].note = changed.note;
