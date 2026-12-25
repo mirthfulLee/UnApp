@@ -212,9 +212,9 @@ progress::-webkit-progress-value {
   justify-content: flex-start;
 }
 .collapsed {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: 56px minmax(0, 1fr);
 }
-.collapsed aside,
+.collapsed aside.paSidebar,
 .mobile,
 .narrow {
   display: none;
@@ -260,14 +260,14 @@ progress::-webkit-progress-value {
 }
 @media (min-width: 1550px) {
   .shell:not(.collapsed) {
-    grid-template-columns: 264px minmax(0, 1fr);
+    grid-template-columns: 56px 252px minmax(0, 1fr);
   }
   .inner,
   footer {
     max-width: 790px;
   }
   .inner {
-    padding-top: 58px;
+    padding-top: 44px;
   }
   .rail {
     padding: 36px 32px 22px;
@@ -275,7 +275,7 @@ progress::-webkit-progress-value {
 }
 @media (max-width: 1230px) {
   .shell:not(.collapsed) {
-    grid-template-columns: 205px minmax(0, 1fr);
+    grid-template-columns: 56px 205px minmax(0, 1fr);
   }
   .inner,
   footer {
@@ -284,10 +284,6 @@ progress::-webkit-progress-value {
   .rail {
     width: 302px;
     padding-inline: 17px;
-  }
-  .brand {
-    font-size: 16px;
-    gap: 7px;
   }
   nav {
     padding-inline: 12px;
@@ -300,16 +296,38 @@ progress::-webkit-progress-value {
   }
 }
 @media (max-width: 1030px) {
-  .shell:not(.collapsed) {
-    grid-template-columns: minmax(0, 1fr);
+  .shell,
+  .shell:not(.collapsed),
+  .shell.collapsed {
+    grid-template-columns: 56px minmax(0, 1fr);
   }
-  aside,
+  aside.paSidebar,
   .desktop,
   .save:not(.error) {
     display: none;
   }
+  .floatingSidebarBtn {
+    display: inline-flex;
+  }
   .mobile {
     display: inline-flex;
+  }
+  .inner {
+    padding-top: 48px;
+  }
+}
+@media (max-width: 720px) {
+  .shell,
+  .shell:not(.collapsed),
+  .shell.collapsed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .paRail {
+    display: none;
+  }
+  .drawer .modalHead {
+    top: 12px;
+    right: 10px;
   }
 }
 @media (max-width: 805px) {

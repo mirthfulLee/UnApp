@@ -1129,3 +1129,49 @@ test("Automatic silent SQLite persistence activates when available, protects non
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("deleteProfile removes secondary PA and protects the last remaining assistant", async () => {
+  const { deleteProfile, directoryKey, initialDirectory, readDirectory, saveProfile } =
+    await import("../src/identity.ts");
+  const ls = new MemoryStorage();
+  const prevWindow = (globalThis as Record<string, unknown>).window;
+  const prevLS = (globalThis as Record<string, unknown>).localStorage;
+  const prevNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+
+  (globalThis as Record<string, unknown>).localStorage = ls;
+  (globalThis as Record<string, unknown>).window = {
+    dispatchEvent: () => true,
+  };
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: {
+      locks: {
+        request: async (_name: string, cb: () => unknown) => await cb(),
+      },
+    },
+  });
+
+  try {
+    ls.setItem(directoryKey, JSON.stringify(initialDirectory()));
+    await assert.rejects(() => deleteProfile("default"));
+
+    const secondId = "33333333-3333-4333-8333-333333333333";
+    await saveProfile({
+      id: secondId,
+      name: "Travel Planner",
+      role: "Plan trips",
+      avatar: "pa-explorer-shiba",
+    });
+    assert.equal(readDirectory().profiles.length, 2);
+
+    await deleteProfile(secondId);
+    assert.equal(readDirectory().profiles.length, 1);
+    assert.equal(readDirectory().profiles[0].id, "default");
+  } finally {
+    if (prevWindow === undefined) delete (globalThis as Record<string, unknown>).window;
+    else (globalThis as Record<string, unknown>).window = prevWindow;
+    if (prevLS === undefined) delete (globalThis as Record<string, unknown>).localStorage;
+    else (globalThis as Record<string, unknown>).localStorage = prevLS;
+    if (prevNavigator) Object.defineProperty(globalThis, "navigator", prevNavigator);
+  }
+});

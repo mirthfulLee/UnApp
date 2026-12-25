@@ -138,6 +138,21 @@ export function saveProfile(p: Profile, previous?: Profile) {
     else d.profiles[i] = p;
   });
 }
+export function deleteProfile(id: string) {
+  return modify(directoryKey, directory, initialDirectory, (d) => {
+    if (d.profiles.length <= 1) {
+      throw Error(
+        local(
+          "Keep at least one assistant.",
+          "至少保留一位助手。",
+        ),
+      );
+    }
+    const idx = d.profiles.findIndex((a) => a.id === id);
+    if (idx === -1) return;
+    d.profiles.splice(idx, 1);
+  });
+}
 export function share(
   key: keyof Directory["shared"],
   value: string,

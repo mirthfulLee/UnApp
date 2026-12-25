@@ -17,11 +17,11 @@ export function agentDisplayName(
     case "antigravity":
       return "Antigravity";
     case "acp-custom":
-      return local("Custom Agent", "自定义 Agent");
+      return local("Custom Assistant", "自定义助手");
     case "openai-compatible":
       return local("OpenAI-Compatible API", "OpenAI 兼容接口");
     case "ag-ui":
-      return local("AG-UI Endpoint", "AG-UI 远程端点");
+      return local("Remote Assistant Endpoint", "远程助手接口");
     default:
       return agent.name;
   }
@@ -63,7 +63,7 @@ export function agentSubtitle(agent: UnifiedAgentStatusInfo): string {
     if (agent.available) {
       return agent.vendor;
     }
-    return local("Local command not detected", "未检测到本地命令");
+    return local("Not installed on this device", "本机未安装");
   }
   if (agent.id === "openai-compatible") {
     return agent.available

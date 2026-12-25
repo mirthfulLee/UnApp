@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TEST_ORIGIN } from "./testOrigin.ts";
+import { freshScope, TEST_ORIGIN } from "./testOrigin.ts";
 
 const origin = TEST_ORIGIN;
 test.use({
@@ -55,7 +55,7 @@ test("W11 Schedule, Doc (zero XSS + controlled local-files export), and Chart (p
   else if (envRoot) mkdirSync(join(envRoot, "notes"), { recursive: true });
 
   try {
-    await p.goto("/");
+    await p.goto(`/?scope=${freshScope("w11")}`);
     await expect(p.locator("[data-pa]")).toBeVisible();
 
     if (createdTempRoot) {
@@ -92,6 +92,7 @@ test("W11 Schedule, Doc (zero XSS + controlled local-files export), and Chart (p
   await p.setViewportSize({ width: 1280, height: 860 });
 
   // 2. Doc archetype from Showcase: zero XSS, outline navigation, local annotation, controlled local-files export
+  await p.locator("[data-new-view]").click();
   await p.locator("[data-showcase-trigger]").click();
   await p.locator('[data-showcase-action="archetype-doc"]').click();
   const docView = p.locator('[data-daily-view="doc"]');
@@ -140,6 +141,7 @@ test("W11 Schedule, Doc (zero XSS + controlled local-files export), and Chart (p
   await p.setViewportSize({ width: 1280, height: 860 });
 
   // 3. Chart archetype from Showcase: pure SVG bar, trend line, data table, W5 drawer, mobile stacked-toggle
+  await p.locator("[data-new-view]").click();
   await p.locator("[data-showcase-trigger]").click();
   await p.locator('[data-showcase-action="archetype-chart"]').click();
   const chartView = p.locator('[data-daily-view="chart"]');
@@ -177,7 +179,7 @@ test("W11 Composer attachments validate bounds, route .md->doc and .csv->chart l
   page: p,
 }) => {
   const { errors } = await isolateOffline(p);
-  await p.goto("/");
+  await p.goto(`/?scope=${freshScope("w11")}`);
   await expect(p.locator("[data-pa]")).toBeVisible();
 
   const fileInput = p.locator("[data-composer-file-input]");
@@ -231,7 +233,7 @@ test("W11 Composer attachments validate bounds, route .md->doc and .csv->chart l
 
   // 5. Return home, attach .csv file -> routes directly into Chart view (pure SVG)
   const csvCanary = "W11_E2E_CSV_CANARY_ZERO_PERSIST_5050";
-  await p.getByRole("button", { name: "New task", exact: true }).click();
+  await p.locator("[data-new-view]").click();
   await p.locator("[data-composer-file-input]").setInputFiles({
     name: "growth-metrics.csv",
     mimeType: "text/csv",

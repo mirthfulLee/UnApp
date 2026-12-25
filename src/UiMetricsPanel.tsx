@@ -164,8 +164,8 @@ export function UiMetricsPanel() {
       <h3>{local("UI speed & tokens", "界面速度与 Token")}</h3>
       <p>
         {local(
-          "Only totals for this workspace in this browser are saved. Local actions without a model request use zero tokens.",
-          "仅在当前浏览器保存本工作区汇总；无需模型参与的本地操作消耗零 Token。",
+          "Only totals for this space in this browser are saved. Local actions without a model request use zero tokens.",
+          "仅在当前浏览器保存本空间汇总；无需模型参与的本地操作消耗零 Token。",
         )}
       </p>
       {!summary ? (

@@ -174,7 +174,7 @@ test("W12 Protected multi-device auth, encrypted vault restart persistence, and 
     await p.getByRole("button", { name: "Close", exact: true }).click();
 
     // 7. Switch away from pinned view (making it inactive), add 2 files on disk, click Refresh All
-    await p.getByRole("button", { name: "New task", exact: true }).click();
+    await p.locator("[data-new-view]").click();
     await expect(p.locator("[data-pa]")).toBeVisible();
 
     writeFileSync(join(filesDir, "notes", "added-one.md"), "# New One\nFresh update\n");

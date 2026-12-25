@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { TEST_ORIGIN } from "./testOrigin.ts";
+import { freshScope, TEST_ORIGIN } from "./testOrigin.ts";
 
 const origin = TEST_ORIGIN;
 test.use({
@@ -33,11 +33,12 @@ async function assertNoHorizontalOverflow(p: Page) {
 
 async function send(p: Page, text: string, fresh = true) {
   if (fresh) {
-    const mobileNew = p.locator('header button.mobile[aria-label="New task"]');
-    if (await mobileNew.isVisible()) {
-      await mobileNew.click();
+    const newBtn = p.locator("[data-new-view]").first();
+    if (await newBtn.isVisible()) {
+      await newBtn.click();
     } else {
-      await button(p, "New task").click();
+      await p.locator("[data-sidebar-expand]").click();
+      await p.locator(".modal.drawer [data-new-view]").click();
     }
   }
   await p.locator("[data-pa]").fill(text);
@@ -46,9 +47,11 @@ async function send(p: Page, text: string, fresh = true) {
 
 async function openSettings(p: Page, isMobile: boolean) {
   if (isMobile) {
-    await button(p, "Open sidebar").click();
+    await p.locator("[data-sidebar-expand]").click();
+    await p.locator("[data-settings-trigger-mobile]").click();
+  } else {
+    await p.locator("[data-settings-trigger]").click();
   }
-  await button(p, "Settings").click();
   await expect(p.locator(".choiceSettings")).toBeVisible();
 }
 
@@ -57,8 +60,8 @@ test("Desktop / Tablet / Mobile five component adaptations (inbox, board, table,
 }) => {
   await isolateOffline(p);
   await p.setViewportSize({ width: 1280, height: 800 });
-  await p.goto("/");
-  await button(p, "New task").waitFor();
+  await p.goto(`/?scope=${freshScope("resp")}`);
+  await p.locator("[data-new-view]").waitFor();
 
   // 1. Inbox: Desktop split -> Tablet drawer -> Mobile full-page detail sub-view
   await send(p, "Create a GitHub notifications inbox");
@@ -191,8 +194,8 @@ test("Dynamic resize Desktop -> Mobile -> Desktop preserves .studio/.stMainSurfa
 }) => {
   await isolateOffline(p);
   await p.setViewportSize({ width: 1280, height: 800 });
-  await p.goto("/");
-  await button(p, "New task").waitFor();
+  await p.goto(`/?scope=${freshScope("resp")}`);
+  await p.locator("[data-new-view]").waitFor();
 
   await send(p, "Create a GitHub notifications inbox");
   await expect(p.locator('.studio[data-archetype="inbox"]')).toBeVisible();
@@ -333,7 +336,7 @@ test("Mobile viewport hint is sent in demo-stream request and Pinned app expands
   });
 
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.goto("/?stream=demo-stream&delayMs=20");
+  await p.goto(`/?stream=demo-stream&delayMs=20&scope=${freshScope("resp-mob")}`);
   await expect(p.locator("[data-pa]")).toBeVisible();
   await expect(p.locator(".shell")).toHaveAttribute("data-viewport", "mobile");
 

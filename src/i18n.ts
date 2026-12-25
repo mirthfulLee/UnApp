@@ -42,7 +42,7 @@ export const tr = (key: string) =>
 function applyDocumentLanguage() {
   if (typeof document !== "undefined") {
     document.documentElement.lang = locale;
-    document.title = local("Personal Agent · Workspace", "Personal Agent · 个人任务空间");
+    document.title = local("UnApp · Personal Space", "UnApp · 个人空间");
   }
 }
 

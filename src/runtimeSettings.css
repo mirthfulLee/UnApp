@@ -451,7 +451,136 @@
   font-size: 12px;
 }
 
+.rtServiceOverview {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.rtServiceCard {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: #f8fbf9;
+}
+
+.rtServiceCard strong {
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.rtServiceCard small {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--sub);
+}
+
+.rtProfileCard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.rtProfileAvatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  object-fit: cover;
+  flex: none;
+}
+
+.rtProfileInfo {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.rtProfileInfo strong {
+  font-size: 15px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rtProfileInfo small {
+  font-size: 12.5px;
+  color: var(--sub);
+  line-height: 1.4;
+}
+
+.rtEditProfileBtn {
+  height: 34px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  flex: none;
+}
+
+.rtHabitForm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rtHabitForm .field {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+}
+
+.rtHabitForm .primary {
+  height: 36px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+.rtHabitList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rtHabitChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--edge);
+  background: white;
+  font-size: 12.5px;
+  color: var(--ink);
+  max-width: 100%;
+}
+
+.rtHabitChip span {
+  overflow-wrap: anywhere;
+}
+
+.rtHabitForget {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: var(--sub);
+  flex: none;
+}
+
+.rtHabitForget:hover {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
 @media (max-width: 720px) {
+  .rtServiceOverview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rtHabitForm {
+    flex-wrap: wrap;
+  }
   .settingsModal {
     width: 100%;
     max-width: 100%;

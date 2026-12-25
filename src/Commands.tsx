@@ -15,6 +15,7 @@ const mac = /Mac|iPhone|iPad/i.test(navigator.platform);
 export function hint(key?: string) {
   if (!key) return "";
   if (key === "K") return mac ? "⌘ K" : "Ctrl + K";
+  if (key === ",") return mac ? "⌘ ," : "Ctrl + ,";
   if (key === "/" || key === "?") return key;
   return (
     (mac ? "⌥ ⇧ " : "Alt + Shift + ") +
@@ -59,6 +60,13 @@ export function Hotkeys({
         e.code === "KeyK"
       )
         key = "K";
+      else if (
+        (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.code === "Comma"
+      )
+        key = ",";
       else if (e.ctrlKey || e.metaKey || el.closest("input,textarea,select"))
         return;
       else if (e.altKey && e.shiftKey && e.code !== "KeyK")

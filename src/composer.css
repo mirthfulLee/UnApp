@@ -121,15 +121,23 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px 8px;
   margin-top: 6px;
+}
+.windowTriplet {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
 }
 .windowAgentBtn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   height: 28px;
-  max-width: 220px;
+  max-width: min(190px, 100%);
   padding: 0 9px;
   border: 1px solid var(--edge);
   border-radius: 999px;
@@ -138,6 +146,18 @@
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
+  min-width: 0;
+}
+.windowModelBtn {
+  max-width: min(176px, 100%);
+  color: var(--sub);
+}
+.windowEffortBtn {
+  max-width: min(148px, 100%);
+  color: var(--sub);
+}
+.windowEffortMenu {
+  min-width: 164px;
 }
 .windowAgentBtn:hover:not(:disabled) {
   border-color: var(--accent);

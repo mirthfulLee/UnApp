@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { TEST_ORIGIN } from "./testOrigin.ts";
+import { freshScope, TEST_ORIGIN } from "./testOrigin.ts";
 
 const origin = TEST_ORIGIN;
 test.use({ baseURL: origin, viewport: { width: 1420, height: 960 } });
@@ -30,7 +30,7 @@ test("Harness Self-Evolution E2E: repeated corrections -> Shadow Replay -> runti
   page: p,
 }) => {
   await isolateOffline(p);
-  await p.goto("/?extensions=harness-evolution");
+  await p.goto(`/?extensions=harness-evolution&scope=${freshScope("harness-e2e")}`);
   await expect(p.locator("[data-pa]")).toBeVisible();
   await expect(p.locator(".shell")).toHaveAttribute(
     "data-extensions",
@@ -45,16 +45,17 @@ test("Harness Self-Evolution E2E: repeated corrections -> Shadow Replay -> runti
   await expect(p.getByLabel("Record layout")).toHaveValue("table");
 
   // Task 2: create another inbox, repeat the exact same manual correction
-  await p.getByRole("button", { name: "New task" }).click();
+  await p.locator("[data-new-view]").click();
   await send(p, "Create a new support inbox");
   await expect(p.locator(".studio h1")).toHaveText("Support Queue");
   await expect(p.getByLabel("Record layout")).toHaveValue("cards");
   await send(p, "Switch to table layout and add a Reviewer field");
   await expect(p.getByLabel("Record layout")).toHaveValue("table");
 
-  // Open lazy-loaded HarnessPanel from Settings -> Personalization tab
+  // Open lazy-loaded HarnessPanel from Settings -> Personalization -> Advanced details
   await p.getByRole("button", { name: "Settings", exact: true }).click();
   await p.locator('[data-settings-tab-btn="personalization"]').click();
+  await p.locator("[data-personalization-advanced] summary").click();
   await p.locator('[data-open-harness="true"]').click();
   await expect(p.locator('[data-harness-panel="true"]')).toBeVisible();
   await expect(p.locator("[data-harness-trace-count]")).toContainText("2 / 40");
@@ -74,7 +75,7 @@ test("Harness Self-Evolution E2E: repeated corrections -> Shadow Replay -> runti
   await p.keyboard.press("Escape");
 
   // Task 3: same intent class now hits table layout + Reviewer field in ONE step!
-  await p.getByRole("button", { name: "New task" }).click();
+  await p.locator("[data-new-view]").click();
   await send(p, "Create another mail inbox");
   await expect(p.locator(".studio h1")).toHaveText("Mail Triage");
   await expect(p.getByLabel("Record layout")).toHaveValue("table");
@@ -84,7 +85,7 @@ test("Harness Self-Evolution E2E: repeated corrections -> Shadow Replay -> runti
 
   // Open HarnessPanel via Command Palette (Ctrl+K / Meta+K) and click Forget
   await p.getByRole("button", { name: "Command palette" }).click();
-  await p.locator(".cmdSearch input").fill("Harness");
+  await p.locator(".cmdSearch input").fill("Adaptive");
   await p.keyboard.press("Enter");
   await expect(p.locator('[data-harness-panel="true"]')).toBeVisible();
 
@@ -94,7 +95,7 @@ test("Harness Self-Evolution E2E: repeated corrections -> Shadow Replay -> runti
   await p.keyboard.press("Escape");
 
   // Task 4: after Forget, creating an inbox reverts to factory baseline (cards, no Reviewer field)
-  await p.getByRole("button", { name: "New task" }).click();
+  await p.locator("[data-new-view]").click();
   await send(p, "Create another support inbox");
   await expect(p.locator(".studio h1")).toHaveText("Support Queue");
   await expect(p.getByLabel("Record layout")).toHaveValue("cards");
@@ -117,7 +118,7 @@ test("SQLite persistence (?storage=sqlite) restores Harness ledger and effective
   await send(p, "Switch to table layout and add a Tag field");
   await expect(p.getByLabel("Record layout")).toHaveValue("table");
 
-  await p.getByRole("button", { name: "New task" }).click();
+  await p.locator("[data-new-view]").click();
   await send(p, "Create a new support inbox");
   await expect(p.locator(".studio")).toBeVisible();
   await send(p, "Switch to table layout and add a Tag field");
@@ -126,6 +127,7 @@ test("SQLite persistence (?storage=sqlite) restores Harness ledger and effective
   // Run Shadow Replay -> persisted to SQLite
   await p.getByRole("button", { name: "Settings", exact: true }).click();
   await p.locator('[data-settings-tab-btn="personalization"]').click();
+  await p.locator("[data-personalization-advanced] summary").click();
   await p.locator('[data-open-harness="true"]').click();
   await p.locator('[data-harness-run="true"]').click();
   await expect(p.locator('[data-harness-status="active"]')).toHaveCount(1);
@@ -152,13 +154,14 @@ test("SQLite persistence (?storage=sqlite) restores Harness ledger and effective
   // Verify ledger & active count restored from SQLite
   await p.getByRole("button", { name: "Settings", exact: true }).click();
   await p.locator('[data-settings-tab-btn="personalization"]').click();
+  await p.locator("[data-personalization-advanced] summary").click();
   await p.locator('[data-open-harness="true"]').click();
   await expect(p.locator('[data-harness-status="active"]')).toHaveCount(1);
   await expect(p.locator("[data-harness-active-count]")).toHaveText("1");
   await p.keyboard.press("Escape");
 
   // Verify restored active rule still takes effect at runtime
-  await p.getByRole("button", { name: "New task" }).click();
+  await p.locator("[data-new-view]").click();
   await send(p, "Create another mail inbox");
   await expect(p.getByLabel("Record layout")).toHaveValue("table");
   await p.getByRole("button", { name: "Add record" }).click();
@@ -169,7 +172,7 @@ test("Pure Core mode (?extensions=none) does not mount Harness extension and log
   page: p,
 }) => {
   const { consoleMessages } = await isolateOffline(p);
-  await p.goto("/?extensions=none");
+  await p.goto(`/?extensions=none&scope=${freshScope("harness-none")}`);
   await expect(p.locator("[data-pa]")).toBeVisible();
   await expect(p.locator(".shell")).toHaveAttribute("data-extensions", "none");
 

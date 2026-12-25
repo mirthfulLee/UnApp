@@ -23,6 +23,7 @@ import {
   type Directory,
   type Profile,
 } from "./identity";
+import { resolveProfileAvatar } from "./avatars";
 import {
   act,
   changePlan,
@@ -161,8 +162,8 @@ export function TeamPanel({
             <>
               <p>
                 {l(
-                  "Switch PA to open its own workspace, memory and queue.",
-                  "切换 PA 会打开它独立的工作区、记忆和队列。",
+                  "Switch assistant to open its own space, memory and queue.",
+                  "切换助手会打开它独立的空间、记忆和队列。",
                 )}
               </p>
               {!canSwitch && (
@@ -181,9 +182,11 @@ export function TeamPanel({
                   )}
                 </small>
               )}
-              {directory.profiles.map((p) => (
+              {directory.profiles.map((p, idx) => {
+                const av = resolveProfileAvatar(p, idx);
+                return (
                 <div key={p.id} className="teamRow" data-self={p.id === currentId}>
-                  <span className="paAvatar">{Array.from(p.name)[0]}</span>
+                  <img className="paAvatar" src={av.src} alt={p.name} />
                   <div className="paGrow">
                     <b>{p.name}</b>
                     <small>{p.role}</small>
@@ -212,7 +215,8 @@ export function TeamPanel({
                     </button>
                   )}
                 </div>
-              ))}
+                );
+              })}
               {editing === undefined ? (
                 <div className="teamActions">
                   <button className="secondary" onClick={() => edit(null)}>

@@ -76,6 +76,15 @@ export const streamProviders = [
 export type StreamProviderId = (typeof streamProviders)[number];
 
 export const streamModeKey = scoped("personal-agent.stream.1");
+export const modeKey = scoped("personal-agent.model.2");
+export function savedMode(): Mode {
+  if (!isTestDemoUiEnabled()) return "codex";
+  try {
+    return localStorage.getItem(modeKey) === "codex" ? "codex" : "demo";
+  } catch {
+    return "demo";
+  }
+}
 export type StreamMode = "off" | "stream" | "demo-stream";
 const STREAM_FAULTS = new Set([
   "none",

@@ -71,10 +71,10 @@ npm run preview
 Open **[http://127.0.0.1:4217/](http://127.0.0.1:4217/)** in your browser.
 
 ### Zero-Config Out of the Box
-- **Instant Bilingual Switch**: Launches in English (live switch to Simplified Chinese anytime without reloading or losing drafts) and automatically detects installed local subscription agents with zero API keys.
-- **1-Minute Guided Showcase**: Click **Showcase** in the top bar (or press `Cmd/Ctrl + K` → **1-min Showcase**) to walk through Classic Archetypes, Streaming Op Patch with dirty-state protection, Multi-View Compare overlays, controlled MCP connectors (`local-files` + `github`) with revoke-to-clear, and SQLite-backed Pinning.
-- **Drop Files to Build Micro-Apps**: Drag any `.md`/`.txt` file into the composer to launch an interactive `doc` reader with outline TOC and local annotations, or drop a `.csv`/`.tsv`/metrics `.json` file to render a pure-SVG `chart` dashboard — all in ephemeral memory with zero storage pollution.
-- **Unified Tabbed Settings & Per-Window Agent Picker**: Open **Settings** (organized into **General**, **Agents**, **Connections**, and **Personalization** tabs) to manage your enabled candidate pool (`enabledAgentIds`) and default agent for new windows (`defaultAgentId`), then switch agents independently per window right from the composer bar — all credentials stored privately in `~/.config/unapp/runtime.json` (`0600`). See [Streaming & Providers](docs/STREAMING.md) for environment variables and transport details.
+- **Three-Tier Headerless Spatial Shell**: Switch isolated personal assistants from the left cartoon-avatar rail (with 8 built-in cartoon avatars, custom image upload, and 5 one-click everyday presets), browse **Pinned** and **Recent** views in the collapsible inner sidebar, and work in a clean full-height canvas with zero top header clutter.
+- **Instant Bilingual Switch & Silent Local Auto-Save**: Launches in English (live switch to Simplified Chinese anytime under **Settings → General** without reloading or losing drafts) and automatically persists every assistant's space in partitioned local SQLite (`paId`-isolated) with zero manual toggle required.
+- **Per-Window Assistant · Model · Thinking Effort Triplet**: Manage enabled AI assistants in **Settings → AI Assistants**, then independently pick the AI assistant, model (`/api/agents/models`), and thinking effort right in each window's composer bar — selections persist per window across reloads and pass through cleanly to every supported backend.
+- **Explore Examples & Drop Files**: Click **Explore examples** on the blank home screen (or press `Cmd/Ctrl + K`) to walk through classic archetypes, progressive generation, multi-view compare, and connected services — or drag any `.md`/`.csv` file into the composer to launch an interactive `doc` or `chart` view in memory.
 
 ---
 

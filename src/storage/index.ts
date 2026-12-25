@@ -252,8 +252,6 @@ export class StorageController {
 
     this.state.serverAvailable = true;
     this.state.serverEnabled = status.enabled;
-    this.activeAdapter = this.server;
-    this.state.mode = "server";
 
     const env = await this.server.loadWorkspace(baseKey);
     if (env.source !== "server") {
@@ -262,6 +260,8 @@ export class StorageController {
       return null;
     }
 
+    this.activeAdapter = this.server;
+    this.state.mode = "server";
     this.state.version = env.version;
 
     const serverHasData =

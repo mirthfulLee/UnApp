@@ -622,10 +622,10 @@ export function StudioMcpBar({
           <Search size={14} />
           <input
             type="search"
-            aria-label={local("Search text in workspace", "搜索工作区文本")}
+            aria-label={local("Search text in folder", "搜索文件夹文本")}
             placeholder={local(
-              "Search text in workspace (e.g. symlink, Dataset, MIT)…",
-              "搜索工作区文本（如 symlink、Dataset、MIT）…",
+              "Search text in folder (e.g. notes, budget, schedule)…",
+              "搜索文件夹文本（如 笔记、预算、日程）…",
             )}
             value={searchQuery}
             disabled={busy}

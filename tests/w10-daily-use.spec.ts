@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TEST_ORIGIN } from "./testOrigin.ts";
+import { freshScope, TEST_ORIGIN } from "./testOrigin.ts";
 
 const origin = TEST_ORIGIN;
 test.use({
@@ -37,7 +37,7 @@ test("W10 Runtime Settings Panel: provider switching, write-only API key redacti
   writeFileSync(join(tempRoot, "notes", "e2e-note.md"), "# E2E Note\nInitial line\n");
 
   try {
-    await p.goto("/");
+    await p.goto(`/?scope=${freshScope("w10")}`);
     await expect(p.locator("[data-pa]")).toBeVisible();
 
     // Mark window instance so we can prove hot language switch NEVER triggers a page reload
@@ -49,27 +49,24 @@ test("W10 Runtime Settings Panel: provider switching, write-only API key redacti
     const draftInput = p.getByLabel("New goal");
     await draftInput.fill("Keep this uncommitted W10 draft");
 
-    // Hot-switch language en -> zh from header dropdown WITHOUT reload
-    await p.locator("header .language").selectOption("zh");
+    // Open unified tabbed Settings Panel & hot-switch language en -> zh WITHOUT reload
+    await p.locator("[data-settings-trigger]").click();
+    const panel = p.locator("[data-runtime-settings-panel]");
+    await expect(panel).toBeVisible();
+    await panel.locator('[data-runtime-lang="zh"]').click();
     await expect(p.locator("html")).toHaveAttribute("lang", "zh-CN");
-    await expect(p.getByRole("button", { name: "新任务", exact: true })).toBeVisible();
-    await expect(p.getByLabel("新目标")).toHaveValue("Keep this uncommitted W10 draft");
+    await expect(p.locator("[data-new-view]")).toHaveText("新建");
     expect(
       await p.evaluate(
         () => (window as unknown as Record<string, unknown>).__W10_HOT_MARKER__,
       ),
     ).toBe("alive-no-reload");
 
-    // Open unified tabbed Settings Panel
-    await p.getByRole("button", { name: "设置", exact: true }).click();
-    const panel = p.locator("[data-runtime-settings-panel]");
-    await expect(panel).toBeVisible();
-
     // Hot-switch language zh -> en right inside Settings General tab (still zero reload!)
     await panel.locator('[data-runtime-lang="en"]').click();
     await expect(p.locator("html")).toHaveAttribute("lang", "en-US");
     await panel.locator('[data-settings-tab-btn="agents"]').click();
-    await expect(panel).toContainText("Window Agent Candidates");
+    await expect(panel).toContainText("AI Assistants");
     expect(
       await p.evaluate(
         () => (window as unknown as Record<string, unknown>).__W10_HOT_MARKER__,
@@ -78,6 +75,10 @@ test("W10 Runtime Settings Panel: provider switching, write-only API key redacti
 
     // Save OpenAI-compatible settings with a secret API key and verify ZERO plaintext leak
     const secretKey = "sk-w10-e2e-never-echo-99999";
+    const customGroup = panel.locator("[data-runtime-custom-endpoints]");
+    if ((await customGroup.getAttribute("open")) === null) {
+      await customGroup.locator("> summary").click();
+    }
     await panel.locator("[data-runtime-openai-section] summary").click();
     const postPromise = p.waitForResponse(
       (r) => r.url().endsWith("/api/runtime/settings") && r.request().method() === "POST",
@@ -158,7 +159,7 @@ test("W10 local-files & github two-phase controlled write UI: append_note, creat
   if (existsSync(draftFile)) rmSync(draftFile, { force: true });
 
   try {
-    await p.goto("/");
+    await p.goto(`/?scope=${freshScope("w10")}`);
     if (createdTempRoot) {
       // Configure runtime settings to point to isolated temp root when env override is absent
       await p.getByRole("button", { name: "Settings", exact: true }).click();
@@ -228,6 +229,7 @@ test("W10 local-files & github two-phase controlled write UI: append_note, creat
     await expect(lfStudio.locator('[data-mcp-write-composer]')).toHaveCount(0);
 
     // 4. Launch GitHub Issues Inbox (Offline Mock) -> two-phase comment_issue -> readback -> revoke clears
+    await p.locator("[data-new-view]").click();
     await p.locator("[data-showcase-trigger]").click();
     await p.locator('[data-showcase-action="mcp-github-issues"]').click();
     const ghStudio = p.locator('.studio[data-dataset-id="mcp:github:list_issues"]');

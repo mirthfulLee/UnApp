@@ -142,8 +142,8 @@ export function ShowcasePanel({
           "0",
           "96",
           local(
-            "Lightweight local workspace, classic app layouts, live data binding, progressive generation, and local storage.",
-            "轻量本地工作区，经典应用布局 + 实时数据联动 + 渐进式生成 + 本地自动保存。",
+            "Lightweight local space, classic app layouts, live data binding, progressive generation, and automatic local save.",
+            "轻量本地空间，经典应用布局 + 实时数据联动 + 渐进式生成 + 本地自动保存。",
           ),
         ],
         [
@@ -365,7 +365,7 @@ export function ShowcasePanel({
       key: "local-files",
       action: "mcp-local-files",
       icon: <FolderSearch size={14} />,
-      label: local("local-files (Inbox)", "local-files（工作区文件）"),
+      label: local("Local Folder (Files)", "本地文件夹（文件）"),
       run: async () => {
         await (await import("./connectors")).launchLocalFilesInbox(update);
       },
@@ -510,8 +510,8 @@ export function ShowcasePanel({
             )}
             tag={local("Controlled", "受控访问")}
             desc={local(
-              "Load local workspace files or GitHub Issues/PRs directly into familiar views. Revoking access immediately clears loaded data.",
-              "将本地工作区文件或 GitHub Issue/PR 直接加载到熟悉的应用视图中，随时撤销授权并立即清空数据。",
+              "Load local folder files or GitHub Issues/PRs directly into familiar views. Revoking access immediately clears loaded data.",
+              "将本地文件夹或 GitHub Issue/PR 直接加载到熟悉的应用视图中，随时撤销授权并立即清空数据。",
             )}
           >
             {connectors.map((c) => (
@@ -581,15 +581,15 @@ export function ShowcasePanel({
                   void onEnableSqlite().then((ok) => {
                     if (ok)
                       setSqliteMsg(
-                        local("SQLite persistence active", "SQLite 持久化已启用"),
+                        local("Automatic local save active", "本地自动保存已启用"),
                       );
                   })
                 }
               >
                 <Database size={14} />
                 {storageState.mode === "server"
-                  ? local("SQLite active", "SQLite 已启用")
-                  : local("Enable SQLite persistence", "启用 SQLite 持久化")}
+                  ? local("Auto-save active", "本地自动保存已开启")
+                  : local("Enable local auto-save", "开启本地自动保存")}
               </button>
             )}
             <a

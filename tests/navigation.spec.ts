@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { TEST_ORIGIN } from "./testOrigin.ts";
+import { freshScope, TEST_ORIGIN } from "./testOrigin.ts";
 
 const origin = TEST_ORIGIN;
 test.use({
@@ -11,7 +11,7 @@ const button = (p: Page, name: string) =>
   p.getByRole("button", { name, exact: true });
 
 async function send(p: Page, text: string, fresh = true) {
-  if (fresh) await button(p, "New task").click();
+  if (fresh) await button(p, "New").click();
   await p.locator("[data-pa]").fill(text);
   await p.locator("[data-pa]").press("Enter");
 }
@@ -31,8 +31,8 @@ test("Inbox: detail drawer, full detail sub-view + breadcrumbs back preserve sea
   page: p,
 }) => {
   await isolateOffline(p);
-  await p.goto("/");
-  await button(p, "New task").waitFor();
+  await p.goto(`/?scope=${freshScope("nav")}`);
+  await button(p, "New").waitFor();
 
   await send(p, "Create a GitHub notifications inbox");
   await expect(p.locator('.studio[data-archetype="inbox"]')).toBeVisible();
@@ -144,8 +144,8 @@ test("Board: click card opens detail drawer, controlled edit modal saves with in
   page: p,
 }) => {
   await isolateOffline(p);
-  await p.goto("/");
-  await button(p, "New task").waitFor();
+  await p.goto(`/?scope=${freshScope("nav")}`);
+  await button(p, "New").waitFor();
 
   await send(p, "Create an issue tracking board");
   await expect(p.locator('.studio[data-archetype="board"]')).toBeVisible();
@@ -227,8 +227,8 @@ test("Explore: compare modal & sub-view stream on-demand demo-stream locally, ab
     if (req.url().includes("/api/intent/stream")) streamRequests++;
   });
 
-  await p.goto("/?delayMs=140");
-  await button(p, "New task").waitFor();
+  await p.goto(`/?delayMs=140&scope=${freshScope("nav-dyn")}`);
+  await button(p, "New").waitFor();
 
   await send(p, "Create a hotel comparison tool with budget 2000");
   await expect(p.locator('.studio[data-archetype="explore"]')).toBeVisible();
@@ -340,8 +340,8 @@ test("Cross-app jump with read-only params, one-click return, Pin reload persist
   const consoleMessages: string[] = [];
   p.on("console", (msg) => consoleMessages.push(msg.text()));
 
-  await p.goto("/?extensions=none");
-  await button(p, "New task").waitFor();
+  await p.goto(`/?extensions=none&scope=${freshScope("nav-core")}`);
+  await button(p, "New").waitFor();
   await expect(p.locator('.shell[data-extensions="none"]')).toBeVisible();
 
   // App 1: GitHub Notifications (Pin it)

@@ -4,7 +4,7 @@ import { key, readOnly, saveWorkspace } from "./agent";
 import { reflect } from "./evolution";
 import { batchFor, dueAt, failed, period } from "./reflection";
 import { lang } from "./i18n";
-import { savedMode } from "./ModePicker";
+import { savedMode } from "./protocol";
 import { messages, post } from "./protocol";
 import type { Workspace } from "./model";
 import type { Memory } from "./personal";

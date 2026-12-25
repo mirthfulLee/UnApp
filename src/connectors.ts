@@ -208,7 +208,7 @@ export async function launchLocalFilesInbox(
     existingTaskId: opts.existingTaskId,
     archetypeId: "inbox",
     preset: "general",
-    title: local("Workspace Files", "工作区文件"),
+    title: local("Local Files", "本地文件"),
     sourceLabel: "MCP · local-files",
     datasetId,
     capability: "local-files",

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { TEST_ORIGIN } from "./testOrigin.ts";
+import { freshScope, TEST_ORIGIN } from "./testOrigin.ts";
 
 const origin = TEST_ORIGIN;
 test.use({
@@ -29,25 +29,26 @@ test("Zero-config 1-min Showcase: archetypes, streaming Op Patch, multi-view dyn
   page: p,
 }) => {
   const { errors } = await isolateOffline(p);
-  await p.goto("/");
+  await p.goto(`/?scope=${freshScope("showcase")}`);
   await expect(p.locator("[data-pa]")).toBeVisible();
   await expect(p.locator(".home")).toBeVisible();
 
-  // Command palette includes the Showcase action without cluttering the empty home
+  // Command palette includes the Explore examples action without cluttering the empty home
   await p.keyboard.press("ControlOrMeta+k");
   const combo = p.getByRole("combobox", { name: "Search commands and tasks" });
   await expect(combo).toBeVisible();
-  await combo.fill("Showcase");
-  await expect(p.getByRole("option", { name: /1-min Showcase/ })).toBeVisible();
+  await combo.fill("Explore");
+  await expect(p.getByRole("option", { name: /Explore examples/ })).toBeVisible();
   await p.keyboard.press("Escape");
 
-  // 1. Open Showcase via header trigger -> L1 Classic Archetype (Inbox)
+  // 1. Open Showcase via blank-home chip -> L1 Classic Archetype (Inbox)
   await p.locator("[data-showcase-trigger]").click();
   await expect(p.locator("[data-showcase-panel]")).toBeVisible();
   await p.locator('[data-showcase-action="archetype-inbox"]').click();
   await expect(p.locator('.studio[data-archetype="inbox"]')).toBeVisible();
 
   // 2. W3 Streaming Op Patch via offline demo-stream
+  await p.locator("[data-new-view]").click();
   await p.locator("[data-showcase-trigger]").click();
   await p.locator('[data-showcase-action="stream-demo"]').click();
   await expect(p.locator(".studio")).toBeVisible({ timeout: 15000 });
@@ -56,6 +57,7 @@ test("Zero-config 1-min Showcase: archetypes, streaming Op Patch, multi-view dyn
   });
 
   // 3. W5 Multi-View Explore + Compare Modal + Dynamic Sub-Surface Analysis
+  await p.locator("[data-new-view]").click();
   await p.locator("[data-showcase-trigger]").click();
   await p.locator('[data-showcase-action="multiview-explore"]').click();
   await expect(p.locator('.studio[data-archetype="explore"]')).toBeVisible();
@@ -72,6 +74,7 @@ test("Zero-config 1-min Showcase: archetypes, streaming Op Patch, multi-view dyn
   await expect(modal).toHaveCount(0);
 
   // 4. W6 local-files MCP -> W2 Dataset hydration into Inbox -> Read excerpt -> Revoke-to-clear
+  await p.locator("[data-new-view]").click();
   await p.locator("[data-showcase-trigger]").click();
   await p.locator('[data-showcase-action="mcp-local-files"]').click();
   const lfStudio = p.locator(
@@ -95,6 +98,7 @@ test("Zero-config 1-min Showcase: archetypes, streaming Op Patch, multi-view dyn
   await expect(lfStudio.locator("[data-mcp-excerpt]")).toHaveCount(0);
 
   // 5. W6 GitHub PRs (Board · Offline Mock) -> Detail Drawer -> Pin + SQLite persistence across reload -> Revoke-to-clear
+  await p.locator("[data-new-view]").click();
   await p.locator("[data-showcase-trigger]").click();
   await p.locator('[data-showcase-action="mcp-github-prs"]').click();
   const ghStudio = p.locator('.studio[data-dataset-id="mcp:github:list_prs"]');
@@ -110,16 +114,8 @@ test("Zero-config 1-min Showcase: archetypes, streaming Op Patch, multi-view dyn
   await p.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);
 
-  // Enable SQLite persistence via Showcase and Pin the GitHub PR Board
-  await p.locator("[data-showcase-trigger]").click();
-  const enableSqliteBtn = p.locator('[data-showcase-action="enable-sqlite"]');
-  if (await enableSqliteBtn.isEnabled()) {
-    await enableSqliteBtn.click();
-    await expect(p.locator(".shell")).toHaveAttribute("data-storage", "server", {
-      timeout: 10000,
-    });
-  }
-  await p.locator('[data-showcase-action="pin-current"]').click();
+  // Pin the GitHub PR Board via inline surface action & reload (auto SQLite persistence active)
+  await p.locator("[data-surface-pin]").click();
   await p.getByRole("button", { name: /App with records|Resume task/ }).first().click();
 
   // Wait briefly for server SQLite persist, then reload and verify pinned app survives
@@ -157,7 +153,7 @@ test("GitHub Issues (Inbox · Offline Mock) hydrates via MCP Services panel and 
   page: p,
 }) => {
   const { errors } = await isolateOffline(p);
-  await p.goto("/?extensions=none");
+  await p.goto(`/?extensions=none&scope=${freshScope("showcase-gh")}`);
   await expect(p.locator(".shell")).toHaveAttribute("data-extensions", "none");
 
   // Open Connections tab via Settings and launch GitHub Issues (Inbox · Mock)
@@ -165,7 +161,7 @@ test("GitHub Issues (Inbox · Offline Mock) hydrates via MCP Services panel and 
   await p.locator('[data-settings-tab-btn="connections"]').click();
   await expect(p.locator("[data-connector-guides]")).toBeVisible();
   await p
-    .getByRole("button", { name: "Open GitHub Issues (Inbox · Mock)" })
+    .getByRole("button", { name: "Open GitHub Issues (Sample)" })
     .click();
 
   const ghInbox = p.locator(

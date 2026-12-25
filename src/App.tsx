@@ -13,21 +13,17 @@ import {
   ArrowLeft,
   CalendarClock,
   CalendarDays,
-  CheckCheck,
   ChevronDown,
   ChevronRight,
   ChevronUp,
   CirclePlus,
   ClipboardList,
-  Command,
   Ellipsis,
   GitFork,
   History,
-  Keyboard,
   Library,
   ListChecks,
   MapPinned,
-  Menu,
   PanelLeft,
   PanelsTopLeft,
   Pin,
@@ -61,12 +57,14 @@ import {
 } from "./workspace";
 import { clearTemplates } from "./templates";
 import {
-  chooseLanguage,
   getLanguage,
   local,
   subscribeLanguage,
   tr,
 } from "./i18n";
+import { resolveProfileAvatar } from "./avatars";
+import { switchTo } from "./identity";
+import { clearAgentModelCatalogCache } from "./WindowAgentPicker";
 import { useReflection } from "./useReflection";
 import { useViewport } from "./useViewport";
 import { useAgent } from "./runtime/agentContext";
@@ -75,6 +73,7 @@ import {
   openTask,
   seed,
   setWindowAgent,
+  setWindowModelSelection,
   type PinRefreshInterval,
   type Task,
   type WindowModelSelection,
@@ -83,7 +82,11 @@ import {
 import { adoptWorkspaceBaseline, saveWorkspace, readOnly } from "./agent";
 import { migrate } from "./scenes";
 import { hydrateChoices, onChoicesSaved } from "./uiChoices";
-import { storageController, type StorageControllerState } from "./storage/index";
+import {
+  hasMeaningfulWorkspaceData,
+  storageController,
+  type StorageControllerState,
+} from "./storage/index";
 import {
   fetchAuthStatus,
   onAuthRequired,
@@ -98,21 +101,21 @@ import type {
 import { views, startDiscovery, type View } from "./discover";
 import {
   isTestDemoUiEnabled,
-  labels,
+  modeKey,
   post,
+  savedMode,
   savedStreamMode,
   saveStreamMode,
   statuses,
   type Mode,
+  type ReasoningEffort,
   type StreamMode,
 } from "./protocol";
 import {
   resolveWindowAgentState,
   type AgentPoolSnapshot,
 } from "./agentCatalogUi";
-import { ModePicker, modeKey, savedMode } from "./ModePicker";
 import { IconButton, Modal, type Update } from "./ui";
-import { Studio } from "./StudioView";
 import {
   extractReadOnlyParams,
   popCrossAppReturn,
@@ -165,12 +168,23 @@ const RuntimeSettingsPanel = lazy(() =>
 const AuthUnlockModal = lazy(() =>
   import("./AuthUnlockModal").then((m) => ({ default: m.AuthUnlockModal })),
 );
+const ModePicker = lazy(() =>
+  import("./ModePicker").then((m) => ({ default: m.ModePicker })),
+);
+const Studio = lazy(() =>
+  import("./StudioView").then((m) => ({ default: m.Studio })),
+);
+const PaProfileModal = lazy(() =>
+  import("./PaProfileModal").then((m) => ({ default: m.PaProfileModal })),
+);
 const Lazy = ({ children }: { children: ReactNode }) => (
   <Suspense fallback={null}>{children}</Suspense>
 );
 
 type Overlay =
   | "team"
+  | "paCreate"
+  | "paEdit"
   | "library"
   | "transcript"
   | "sidebar"
@@ -245,7 +259,7 @@ function recordPinTrace(cur: Mini, kind: "app" | "task" | "view") {
 }
 
 export function App() {
-  const currentLang = useSyncExternalStore(
+  useSyncExternalStore(
     subscribeLanguage,
     getLanguage,
     getLanguage,
@@ -326,8 +340,8 @@ export function App() {
             setSaved(false);
             setStorageNotice(
               local(
-                "Version conflict (409): workspace changed elsewhere. Reload to sync.",
-                "版本冲突 (409)：工作区已在别处更新，请刷新同步。",
+                "Version conflict (409): saved data changed elsewhere. Reload to sync.",
+                "版本冲突 (409)：数据已在别处更新，请刷新同步。",
               ),
             );
           }
@@ -391,7 +405,8 @@ export function App() {
       if (
         env.workspace &&
         Array.isArray(env.workspace.tasks) &&
-        Array.isArray(env.workspace.events)
+        Array.isArray(env.workspace.events) &&
+        !hasMeaningfulWorkspaceData(sRef.current)
       ) {
         try {
           const hydrated = migrate(env.workspace);
@@ -743,10 +758,32 @@ export function App() {
     currentStoredWindowAgentId,
     agentPool,
   );
+  const currentWindowModelId = windowAgentState.fellBack
+    ? undefined
+    : task
+      ? task.modelId
+      : s.draftModelId;
+  const currentWindowEffort = windowAgentState.fellBack
+    ? undefined
+    : task
+      ? task.effort
+      : s.draftEffort;
   const selectWindowAgent = (nextAgentId: string) => {
     update((n) => {
       const cur = active(n);
       setWindowAgent(n, cur?.id, nextAgentId);
+    });
+  };
+  const selectWindowModel = (nextModelId: string | null) => {
+    update((n) => {
+      const cur = active(n);
+      setWindowModelSelection(n, cur?.id, { modelId: nextModelId });
+    });
+  };
+  const selectWindowEffort = (nextEffort: ReasoningEffort | null) => {
+    update((n) => {
+      const cur = active(n);
+      setWindowModelSelection(n, cur?.id, { effort: nextEffort });
     });
   };
   const composer = () => (
@@ -774,8 +811,13 @@ export function App() {
               candidates: windowAgentState.candidates,
               selectedAgentId: windowAgentState.effectiveAgentId,
               selectedAgent: windowAgentState.effectiveAgent,
+              selectedModelId: currentWindowModelId,
+              selectedEffort: currentWindowEffort,
+              catalogRefreshKey: statusTick,
               disabled: busy,
               onSelectAgent: selectWindowAgent,
+              onSelectModel: selectWindowModel,
+              onSelectEffort: selectWindowEffort,
               onManageAgents: () => openSettings("agents"),
             }
           : undefined
@@ -809,8 +851,9 @@ export function App() {
       );
     });
 
-  const workspace = local("Workspace", "工作区");
-  const pinned = local("Pinned", "已固定");
+  const recentLabel = local("Recent", "最近");
+  const pinned = local("Pinned", "常用");
+  const newLabel = local("New", "新建");
   const history = local("History", "历史记录");
   const opened = s.tasks.filter((t) => !t.archived);
   const ordered = [...opened].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
@@ -818,6 +861,13 @@ export function App() {
   const pins = s.tasks.filter((t) => t.pin);
   const hasRefreshablePins = pins.some(isRefreshablePin);
   const scenes = hasSoul ? s.personal.scenes.filter((x) => x.pinned) : [];
+  const railProfiles = hasMultiPa ? team.directory.profiles : [team.me];
+  const meIndex = Math.max(
+    0,
+    team.directory.profiles.findIndex((p) => p.id === team.me.id),
+  );
+  const meAvatar = resolveProfileAvatar(team.me, meIndex);
+  const canSwitchPa = saved && !review && !queue.revision;
   const focus = () =>
     requestAnimationFrame(() =>
       document.querySelector<HTMLTextAreaElement>("[data-pa]")?.focus(),
@@ -837,7 +887,10 @@ export function App() {
   const palette = local("Command palette", "命令面板");
   const help = local("Keyboard shortcuts", "快捷键");
   const pinnedScene = scenes.find((x) => x.original === task?.id);
-  const pinLabel = task?.pin || pinnedScene ? tr("取消固定") : local("Pin", "固定");
+  const pinLabel =
+    task?.pin || pinnedScene
+      ? local("Unpin", "取消固定")
+      : local("Pin", "固定到常用");
   const settings = local("Settings", "设置");
   const closeTask = local("Close to history", "关闭并归档");
 
@@ -851,24 +904,24 @@ export function App() {
     {
       id: "new",
       key: "N",
-      label: tr("新任务"),
+      label: newLabel,
       run: () => {
         update(openHome);
         close();
         focus();
       },
     },
-    { id: "focus", label: local("Focus PA input", "聚焦 PA 输入"), key: "/", run: focus },
+    { id: "focus", label: local("Focus input", "聚焦输入框"), key: "/", run: focus },
     {
       id: "previous",
-      label: local("Previous app", "上一个应用"),
+      label: local("Previous view", "上一个界面"),
       key: "ArrowUp",
       run: () => cycle(-1),
       disabled: opened.length < (task ? 2 : 1),
     },
     {
       id: "next",
-      label: local("Next app", "下一个应用"),
+      label: local("Next view", "下一个界面"),
       key: "ArrowDown",
       run: () => cycle(1),
       disabled: opened.length < (task ? 2 : 1),
@@ -918,28 +971,55 @@ export function App() {
       },
     },
     ...(hasMultiPa
-      ? [{ id: "team", label: local("Switch PA", "切换 PA"), run: openTeam }]
-      : []),
+      ? [
+          {
+            id: "paCreate",
+            label: local("New assistant", "新建助手"),
+            run: () => show("paCreate"),
+          },
+          {
+            id: "paEdit",
+            label: local("Edit current assistant", "编辑当前助手"),
+            run: () => show("paEdit"),
+          },
+          {
+            id: "team",
+            label: local("Assistant collaboration", "助手协作"),
+            run: openTeam,
+          },
+        ]
+      : [
+          {
+            id: "paEdit",
+            label: local("Edit current assistant", "编辑当前助手"),
+            run: () => show("paEdit"),
+          },
+        ]),
     openAction("history", history),
-    { id: "settings", label: settings, run: () => openSettings("general") },
+    {
+      id: "settings",
+      label: settings,
+      key: ",",
+      run: () => openSettings("general"),
+    },
     {
       id: "agents",
-      label: local("Manage agents", "管理候选 Agent"),
+      label: local("Manage AI assistants", "管理 AI 助手"),
       run: () => openSettings("agents"),
     },
     ...(hasSoul
       ? [openAction("personal", tr("个人智能")), openAction("library", tr("场景库"))]
       : []),
     ...(hasHarness
-      ? [openAction("harness", local("Harness evolution", "Harness 自演化"))]
+      ? [openAction("harness", local("Adaptive layout rules", "界面自演化规则"))]
       : []),
     {
       id: "services",
-      label: tr("MCP 服务"),
+      label: local("Connected services", "已连接服务"),
       run: () => openSettings("connections"),
     },
     ...(testDemoUi ? [openAction("about", tr("模型设置"), { disabled: busy })] : []),
-    openAction("showcase", local("1-min Showcase", "1 分钟范式演示")),
+    openAction("showcase", local("Explore examples", "看看示例")),
     openAction("goal", local("Examples & services", "示例与服务")),
     openAction("help", help, { key: "?" }),
     ...s.tasks
@@ -947,7 +1027,7 @@ export function App() {
       .map((t) => ({
         id: t.id,
         label: displayName(t),
-        group: t.pin ? pinned : workspace,
+        group: t.pin ? pinned : recentLabel,
         run: () => go(t.id),
       })),
     ...scenes.map((x) => ({
@@ -1013,15 +1093,99 @@ export function App() {
     );
   }
 
-  const nav = (
+  const renderSidebar = (inDrawer = false) => (
     <nav>
-      <div className="brand">
-        <img width="31" height="31" src="/mark.svg" alt="" />
-        Personal Agent
+      {inDrawer && (
+        <div className="paRailMobile" data-pa-rail-mobile="">
+          <div className="paRailMobileList">
+            {railProfiles.map((p, idx) => {
+              const av = resolveProfileAvatar(p, idx);
+              const isMe = p.id === team.me.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  className={"paRailBtn" + (isMe ? " active" : "")}
+                  data-pa-rail-item={p.id}
+                  data-pa-active={String(isMe)}
+                  aria-current={isMe ? "page" : undefined}
+                  aria-label={p.name}
+                  title={p.name}
+                  disabled={!isMe && !canSwitchPa}
+                  onClick={() => {
+                    if (!isMe && canSwitchPa) switchTo(p.id);
+                  }}
+                >
+                  <img
+                    className="paRailAvatar"
+                    src={av.src}
+                    alt={p.name}
+                    width={32}
+                    height={32}
+                  />
+                </button>
+              );
+            })}
+            {hasMultiPa && (
+              <button
+                type="button"
+                className="paRailAdd"
+                data-pa-rail-add=""
+                aria-label={local("New assistant", "新建助手")}
+                title={local("New assistant", "新建助手")}
+                onClick={() => show("paCreate")}
+              >
+                <Plus size={16} />
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            className="paRailSettings"
+            data-settings-trigger-mobile=""
+            aria-label={settings}
+            title={settings}
+            onClick={() => openSettings("general")}
+          >
+            <Settings size={17} />
+          </button>
+        </div>
+      )}
+      <div className="paSidebarHead">
+        <button
+          type="button"
+          className="paIdentityBtn"
+          data-pa-edit-trigger=""
+          title={local("Edit assistant", "编辑当前助手") + " · " + team.me.role}
+          aria-label={team.me.name}
+          onClick={() => show("paEdit")}
+        >
+          <img
+            className="paSidebarAvatar"
+            src={meAvatar.src}
+            alt={team.me.name}
+            width={28}
+            height={28}
+          />
+          <span className="paSidebarName">{team.me.name}</span>
+          {hasMultiPa && team.attention > 0 && (
+            <b className="paAttentionBadge">{team.attention}</b>
+          )}
+        </button>
+        {!inDrawer && (
+          <IconButton
+            className="paCollapseBtn"
+            data-sidebar-collapse=""
+            label={tr("收起侧栏")}
+            onClick={() => collapse(true)}
+          >
+            <PanelLeft size={17} />
+          </IconButton>
+        )}
       </div>
-      <button className="new" {...bind("new")}>
+      <button className="new" data-new-view="" {...bind("new")}>
         <Plus />
-        {tr("新任务")}
+        {newLabel}
       </button>
       <button className="findCmd" {...bind("palette")} aria-label={palette}>
         <Search />
@@ -1036,8 +1200,8 @@ export function App() {
               type="button"
               disabled={refreshingPins}
               data-pinned-refresh-all=""
-              aria-label={local("Refresh all pinned", "全部刷新已固定视图")}
-              title={local("Refresh all pinned", "全部刷新已固定视图")}
+              aria-label={local("Refresh all pinned", "全部刷新常用界面")}
+              title={local("Refresh all pinned", "全部刷新常用界面")}
               onClick={() => void handleRefreshAllPinned()}
             >
               <RefreshCw className={refreshingPins ? "spin" : ""} />
@@ -1052,10 +1216,10 @@ export function App() {
           </button>
         ))}
         {!pins.length && !scenes.length && (
-          <small>{local("Nothing pinned", "暂无固定项")}</small>
+          <small>{local("Nothing pinned yet", "还没有固定常用界面")}</small>
         )}
         <div className="spaceTitle">
-          <h2>{workspace}</h2>
+          <h2>{recentLabel}</h2>
           <button {...bind("previous")} aria-label={command("previous").label}>
             <ChevronUp />
           </button>
@@ -1064,30 +1228,15 @@ export function App() {
           </button>
         </div>
         {ordered.map((t) => row(t))}
-        {!opened.length && <small>{local("No open apps", "暂无活跃应用")}</small>}
+        {!opened.length && (
+          <small>{local("No recent views", "暂无最近打开")}</small>
+        )}
       </div>
       <button {...bind("history")}>
         <History />
         {history}
       </button>
-      <button {...bind("settings")}>
-        <Settings />
-        {settings}
-      </button>
     </nav>
-  );
-
-  const language = (
-    <select
-      className="language"
-      aria-label="Language / 语言"
-      disabled={busy || !saved || !!review}
-      value={currentLang}
-      onChange={(e) => chooseLanguage(e.target.value)}
-    >
-      <option value="en">English</option>
-      <option value="zh">{tr("简体中文")}</option>
-    </select>
   );
 
   const streamUpdate: Update = (fn) =>
@@ -1109,148 +1258,112 @@ export function App() {
       data-extensions={extensions.ids().join(",") || "none"}
       data-storage={storageState.mode}
       data-storage-version={String(storageState.version)}
+      data-active-pa={team.me.id}
     >
       <Hotkeys actions={actions} blocked={!!overlay || !!review} />
-      <aside>{nav}</aside>
-      <main tabIndex={-1}>
-        <header>
-          <IconButton
-            className="desktop"
-            {...bind("sidebar")}
-            label={closed ? tr("展开侧栏") : tr("收起侧栏")}
-          >
-            <PanelLeft />
-          </IconButton>
-          <IconButton className="mobile" {...bind("sidebar")} label={tr("打开侧栏")}>
-            <Menu />
-          </IconButton>
+      <div
+        className="paRail"
+        data-pa-rail=""
+        role="navigation"
+        aria-label={local("Assistants", "个人助手")}
+      >
+        <div className="paRailList">
+          {railProfiles.map((p, idx) => {
+            const av = resolveProfileAvatar(p, idx);
+            const isMe = p.id === team.me.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                className={"paRailBtn" + (isMe ? " active" : "")}
+                data-pa-rail-item={p.id}
+                data-pa-active={String(isMe)}
+                aria-current={isMe ? "page" : undefined}
+                aria-label={p.name}
+                title={p.name}
+                disabled={!isMe && !canSwitchPa}
+                onClick={() => {
+                  if (!isMe && canSwitchPa) switchTo(p.id);
+                }}
+              >
+                <img
+                  className="paRailAvatar"
+                  src={av.src}
+                  alt={p.name}
+                  width={36}
+                  height={36}
+                />
+              </button>
+            );
+          })}
           {hasMultiPa && (
             <button
-              className="paSwitch"
-              title={team.me.role}
-              aria-label={local("Switch PA", "切换 PA") + " · " + team.me.name}
-              onClick={openTeam}
+              type="button"
+              className="paRailAdd"
+              data-pa-rail-add=""
+              aria-label={local("New assistant", "新建助手")}
+              title={local("New assistant", "新建助手")}
+              onClick={() => show("paCreate")}
             >
-              <span>{team.me.name}</span>
-              {team.attention > 0 && <b>{team.attention}</b>}
-              <ChevronDown />
+              <Plus size={18} />
             </button>
           )}
-          <span className="crumb">{task ? workspace : local("New", "新建")}</span>
-          {task && (
-            <>
-              <ChevronRight className="divider" size={14} />
-              <strong className="crumbName">{displayName(task)}</strong>
-            </>
-          )}
-          <span className="space" />
+        </div>
+        <div className="paRailBottom">
           <button
-            className="showcaseBtn"
-            data-showcase-trigger=""
-            aria-label={local("1-min Showcase", "1 分钟范式演示")}
-            title={local("1-minute zero-config paradigm tour", "1 分钟零配置范式体验")}
-            onClick={command("showcase").run}
+            type="button"
+            className="paRailSettings"
+            data-settings-trigger=""
+            aria-label={settings}
+            title={settings + " · " + hint(",")}
+            onClick={() => openSettings("general")}
           >
-            <Sparkles size={15} />
-            <span>{local("Showcase", "范式演示")}</span>
+            <Settings size={18} />
           </button>
-          {language}
-          {testDemoUi ? (
-            <button
-              className="currentMode"
-              disabled={busy}
-              aria-label={tr("切换模型：") + labels[mode]}
-              onClick={command("about").run}
-            >
-              {labels[mode]}
-              <ChevronDown />
-            </button>
-          ) : (
-            <IconButton
-              label={local("Open settings", "打开设置")}
-              data-header-settings-btn=""
-              onClick={() => openSettings("general")}
-            >
-              <Settings />
-            </IconButton>
-          )}
-          <IconButton className="mobile" label={tr("新任务")} {...bind("new")}>
-            <Plus />
-          </IconButton>
-          {task && (
-            <IconButton label={pinLabel} {...bind("pin")}>
-              {task.pin || pinnedScene ? <PinOff /> : <Pin />}
-            </IconButton>
-          )}
-          <span className={"save" + (saved ? "" : " error")}>
-            {saved ? <CheckCheck /> : <TriangleAlert />}
-            {saved ? tr("已保存到本机") : tr("仅本次有效")}
-          </span>
-          {plan && (
-            <IconButton
-              className="narrow"
-              label={tr("查看日程")}
-              onClick={() => show("timeline")}
-            >
-              <CalendarDays />
-            </IconButton>
-          )}
-          <Dropdown.Root>
-            <Dropdown.Trigger asChild>
-              <button className="icon" aria-label={tr("更多选项")}>
-                <Ellipsis />
-              </button>
-            </Dropdown.Trigger>
-            <Dropdown.Portal>
-              <Dropdown.Content align="end" sideOffset={6} className="drop">
-                {task && (
-                  <>
-                    <Dropdown.Item {...bind("rename")}>
-                      <SquarePen />
-                      {command("rename").label}
-                    </Dropdown.Item>
-                    <Dropdown.Item {...bind("archive")}>
-                      <Archive />
-                      {closeTask}
-                    </Dropdown.Item>
-                  </>
-                )}
-                <Dropdown.Item {...bind("palette")}>
-                  <Command />
-                  {palette}
-                </Dropdown.Item>
-                <Dropdown.Item {...bind("help")}>
-                  <Keyboard />
-                  {help}
-                </Dropdown.Item>
-                <Dropdown.Item {...bind("settings")}>
-                  <Settings />
-                  {settings}
-                </Dropdown.Item>
-              </Dropdown.Content>
-            </Dropdown.Portal>
-          </Dropdown.Root>
-        </header>
+        </div>
+      </div>
+      <aside className="paSidebar" data-pa-sidebar="">
+        {renderSidebar(false)}
+      </aside>
+      <main tabIndex={-1}>
+        <button
+          type="button"
+          className={"floatingSidebarBtn" + (closed ? " alwaysShow" : "")}
+          data-sidebar-expand=""
+          aria-label={local("Expand sidebar", "展开侧栏")}
+          title={local("Expand sidebar", "展开侧栏") + " · " + hint("B")}
+          onClick={() =>
+            matchMedia("(max-width:1030px)").matches
+              ? show("sidebar")
+              : collapse(false)
+          }
+        >
+          <PanelLeft size={18} />
+        </button>
+        {!saved && (
+          <div className="saveErrorToast" role="alert" data-save-error="">
+            <TriangleAlert size={15} />
+            <span>
+              {storageNotice ||
+                local("Changes not saved locally", "更改暂未保存到本机")}
+            </span>
+          </div>
+        )}
         <div className="columns">
           <section className="board" aria-label={tr("当前任务")}>
             <div className="scroller" ref={scroller}>
               {!displayTask ? (
                 <div className="home">
-                  <img width="48" height="48" src="/mark.svg" alt="" />
+                  <img
+                    className="homeAvatar"
+                    width="56"
+                    height="56"
+                    src={meAvatar.src}
+                    alt={team.me.name}
+                  />
                   <h1>{local("What would you like to do?", "今天想做什么？")}</h1>
                   {composer()}
                   <PreparePanel queue={queue} mode={mode} />
-                  {hasMultiPa &&
-                    advisor &&
-                    mode === "codex" &&
-                    advisor.isTeamEnabled(team.directory.profiles, team.me.id) && (
-                      <button className="coordHint" onClick={openTeam}>
-                        {local(
-                          "Solo by default · Collaborate on request or when needed",
-                          "默认独立完成 · 按要求或确有需要时协作",
-                        )}
-                      </button>
-                    )}
                   <div className="suggestions">
                     {(
                       [
@@ -1289,6 +1402,15 @@ export function App() {
                         {x}
                       </button>
                     ))}
+                    <button
+                      type="button"
+                      className="showcaseChip"
+                      data-showcase-trigger=""
+                      onClick={command("showcase").run}
+                    >
+                      <Sparkles size={15} />
+                      <span>{local("Explore examples", "看看示例")}</span>
+                    </button>
                     <button {...bind("goal")}>
                       <Ellipsis />
                       {command("goal").label}
@@ -1305,6 +1427,64 @@ export function App() {
                 <div
                   className={displayTask.kind === "mini" ? "inner studioInner" : "inner"}
                 >
+                  {task && (
+                    <div className="surfaceActionStrip" data-surface-actions="">
+                      <IconButton
+                        data-surface-pin=""
+                        label={pinLabel}
+                        {...bind("pin")}
+                      >
+                        {task.pin || pinnedScene ? (
+                          <PinOff size={16} />
+                        ) : (
+                          <Pin size={16} />
+                        )}
+                      </IconButton>
+                      {plan && (
+                        <IconButton
+                          className="narrow"
+                          label={tr("查看日程")}
+                          onClick={() => show("timeline")}
+                        >
+                          <CalendarDays size={16} />
+                        </IconButton>
+                      )}
+                      <Dropdown.Root>
+                        <Dropdown.Trigger asChild>
+                          <button
+                            type="button"
+                            className="icon"
+                            data-surface-more=""
+                            aria-label={tr("更多选项")}
+                          >
+                            <Ellipsis size={16} />
+                          </button>
+                        </Dropdown.Trigger>
+                        <Dropdown.Portal>
+                          <Dropdown.Content
+                            align="end"
+                            sideOffset={6}
+                            className="drop"
+                          >
+                            <Dropdown.Item {...bind("pin")}>
+                              {task.pin || pinnedScene ? <PinOff /> : <Pin />}
+                              {task.pin || pinnedScene
+                                ? local("Unpin", "取消固定")
+                                : local("Pin to favorites", "固定到常用")}
+                            </Dropdown.Item>
+                            <Dropdown.Item {...bind("rename")}>
+                              <SquarePen />
+                              {command("rename").label}
+                            </Dropdown.Item>
+                            <Dropdown.Item {...bind("archive")}>
+                              <Archive />
+                              {closeTask}
+                            </Dropdown.Item>
+                          </Dropdown.Content>
+                        </Dropdown.Portal>
+                      </Dropdown.Root>
+                    </div>
+                  )}
                   {activeCrossAppReturn && (
                     <div
                       className="crossAppBanner"
@@ -1367,30 +1547,32 @@ export function App() {
                       />
                     </Lazy>
                   ) : displayTask.kind === "mini" ? (
-                    <Studio
-                      key={displayTask.id}
-                      task={displayTask}
-                      viewport={viewport}
-                      update={isStreamingSurface ? streamUpdate : update}
-                      progressive={queue.progressiveId === displayTask.id}
-                      streaming={isStreamingSurface}
-                      streamOpCount={
-                        isStreamingSurface ? queue.streaming?.opCount : undefined
-                      }
-                      onStopStream={isStreamingSurface ? queue.stop : undefined}
-                      formDraft={queue.formDraft}
-                      onDraftFieldChange={queue.markDraftField}
-                      onClearFormDraft={queue.clearFormDraft}
-                      onSelectedChange={queue.markSelected}
-                      onSurfaceStateChange={queue.reportSurfaceState}
-                      workspaceTargets={workspaceJumpTargets}
-                      onOpenWorkspaceTask={handleOpenWorkspaceTask}
-                      getScrollTop={() => scroller.current?.scrollTop ?? 0}
-                      setScrollTop={(top) => {
-                        if (scroller.current) scroller.current.scrollTop = top;
-                      }}
-                      windowAgentId={windowAgentState.effectiveAgentId}
-                    />
+                    <Lazy>
+                      <Studio
+                        key={displayTask.id}
+                        task={displayTask}
+                        viewport={viewport}
+                        update={isStreamingSurface ? streamUpdate : update}
+                        progressive={queue.progressiveId === displayTask.id}
+                        streaming={isStreamingSurface}
+                        streamOpCount={
+                          isStreamingSurface ? queue.streaming?.opCount : undefined
+                        }
+                        onStopStream={isStreamingSurface ? queue.stop : undefined}
+                        formDraft={queue.formDraft}
+                        onDraftFieldChange={queue.markDraftField}
+                        onClearFormDraft={queue.clearFormDraft}
+                        onSelectedChange={queue.markSelected}
+                        onSurfaceStateChange={queue.reportSurfaceState}
+                        workspaceTargets={workspaceJumpTargets}
+                        onOpenWorkspaceTask={handleOpenWorkspaceTask}
+                        getScrollTop={() => scroller.current?.scrollTop ?? 0}
+                        setScrollTop={(top) => {
+                          if (scroller.current) scroller.current.scrollTop = top;
+                        }}
+                        windowAgentId={windowAgentState.effectiveAgentId}
+                      />
+                    </Lazy>
                   ) : displayTask.kind === "flow" ? (
                     <Lazy>
                       <FlowBoard
@@ -1452,9 +1634,22 @@ export function App() {
           />
         </Lazy>
       )}
+      {(overlay === "paCreate" || overlay === "paEdit") && (
+        <Lazy>
+          <PaProfileModal
+            mode={overlay === "paCreate" ? "create" : "edit"}
+            profiles={team.directory.profiles}
+            currentProfile={team.me}
+            canSwitch={canSwitchPa}
+            hasMultiPa={hasMultiPa}
+            onOpenTeam={openTeam}
+            close={close}
+          />
+        </Lazy>
+      )}
       {overlay === "sidebar" && (
         <Modal title={tr("任务导航")} kind="drawer" close={close}>
-          {nav}
+          {renderSidebar(true)}
         </Modal>
       )}
       {overlay === "services" && (
@@ -1472,7 +1667,10 @@ export function App() {
             storageState={storageState}
             onEnableSqlite={async () => {
               const ok = await storageController.setServerMode(true, s);
-              if (ok) setStorageNotice(local("SQLite enabled", "已启用 SQLite"));
+              if (ok)
+                setStorageNotice(
+                  local("Local auto-save enabled", "已启用本地自动保存"),
+                );
               return ok;
             }}
             onRunPrompt={(prompt) => queue.submit(prompt, "", "queue", true)}
@@ -1534,12 +1732,18 @@ export function App() {
             close={close}
             onSignedOut={() => setAuthLocked(true)}
             onRuntimeUpdated={(snap: RuntimeSettingsSnapshot) => {
+              clearAgentModelCatalogCache();
+              setStatusTick((n) => n + 1);
               setAgentPool({
                 agents: snap.agents,
                 enabledAgentIds: snap.enabledAgentIds,
                 defaultAgentId: snap.defaultAgentId ?? snap.effectiveAgentId,
               });
             }}
+            currentProfile={team.me}
+            currentProfileIndex={meIndex}
+            workspace={s}
+            onEditProfile={() => show("paEdit")}
             policy={queue.policy}
             onSelectPolicy={queue.select}
             defaultPinRefresh={defaultPinRefresh}
@@ -1846,25 +2050,27 @@ export function App() {
         </Modal>
       )}
       {overlay === "about" && (
-        <ModePicker
-          mode={mode}
-          streamMode={streamMode}
-          chooseStream={(nextStream) => {
-            setStreamMode(nextStream);
-            saveStreamMode(nextStream);
-          }}
-          onOpenRuntimeSettings={() => openSettings("agents")}
-          close={close}
-          choose={(value) => {
-            setMode(value);
-            try {
-              localStorage.setItem(modeKey, value);
-            } catch {
-              setSaved(false);
-            }
-            close();
-          }}
-        />
+        <Lazy>
+          <ModePicker
+            mode={mode}
+            streamMode={streamMode}
+            chooseStream={(nextStream) => {
+              setStreamMode(nextStream);
+              saveStreamMode(nextStream);
+            }}
+            onOpenRuntimeSettings={() => openSettings("agents")}
+            close={close}
+            choose={(value) => {
+              setMode(value);
+              try {
+                localStorage.setItem(modeKey, value);
+              } catch {
+                setSaved(false);
+              }
+              close();
+            }}
+          />
+        </Lazy>
       )}
       {review && !overlay && (
         <Modal title={tr("确认待办改动")} close={() => queue.resolve(false)}>

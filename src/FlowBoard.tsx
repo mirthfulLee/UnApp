@@ -62,10 +62,10 @@ const names: Record<Service, string> = {
     return tr("驾车路线");
   },
   get "local-files"() {
-    return local("Local Workspace Files", "本地工作区文件");
+    return local("Local Folder", "本地文件夹");
   },
   get github() {
-    return local("GitHub Issues & PRs", "GitHub Issue / PR");
+    return local("GitHub Issues & PRs", "GitHub 问题与评审");
   },
 };
 const hosts: Record<Service, string> = {
@@ -82,18 +82,18 @@ const hosts: Record<Service, string> = {
     return tr("meeting.csv · 示例");
   },
   get road() {
-    return tr("OSRM · 公共地标坐标将发往外部");
+    return local("Public map routing", "公共地图路线服务");
   },
   get "local-files"() {
     return local(
-      "Allowed folder · confirm before saving",
-      "受控访问 · 允许文件夹 + 保存前确认",
+      "Reads files inside your chosen folder · asks before saving",
+      "读取你指定文件夹中的资料 · 保存前需你确认",
     );
   },
   get github() {
     return local(
-      "Local sample or live account · confirm before posting",
-      "受控访问 · 离线模拟或真实账号 + 提交前确认",
+      "Browse issues and pull requests · asks before posting",
+      "查看和整理项目 Issue 与代码评审 · 提交前需你确认",
     );
   },
 };
@@ -171,19 +171,19 @@ function Manager({
   );
   const launchers = [
     {
-      label: local("Open Workspace Files (Inbox)", "打开工作区文件（收件箱）"),
+      label: local("Open Local Folder", "打开本地文件夹"),
       launch: (m: typeof import("./connectors")) => m.launchLocalFilesInbox(update!),
     },
     {
       label: local(
-        "Open GitHub Issues (Inbox · Mock)",
-        "打开 GitHub Issues（收件箱 · 离线）",
+        "Open GitHub Issues (Sample)",
+        "打开 GitHub 问题列表（样例）",
       ),
       launch: (m: typeof import("./connectors")) =>
         m.launchGitHubIssuesInbox(update!, { mode: "mock" }),
     },
     {
-      label: local("Open GitHub PR Board (Board · Mock)", "打开 GitHub PR 看板（离线）"),
+      label: local("Open GitHub PR Board (Sample)", "打开 GitHub 评审看板（样例）"),
       launch: (m: typeof import("./connectors")) =>
         m.launchGitHubPrBoard(update!, { mode: "mock" }),
     },
@@ -192,10 +192,10 @@ function Manager({
     <div className="manage">
       <div className="providerTabs">
         <button aria-pressed={!google} onClick={() => setGoogle(false)}>
-          {tr("已注册服务")}{" "}
+          {local("Connected services", "已连接服务")}{" "}
         </button>
         <button aria-pressed={google} onClick={() => setGoogle(true)}>
-          Google Workspace
+          {local("Google Calendar & Mail", "Google 日历与邮件")}
         </button>
       </div>
       {google ? (
@@ -205,15 +205,16 @@ function Manager({
       ) : (
         <>
           <p>
-            {tr(
-              "服务授权限当前浏览器，空闲 10 分钟后失效。撤销或断开将立即清空对应受控数据集，已确认写入的回执不受影响。",
+            {local(
+              "Permissions stay on this device and expire after 10 minutes of inactivity. Disconnecting immediately clears loaded items.",
+              "授权仅保存在当前设备，空闲 10 分钟后自动失效。断开或撤销后会立即清空已加载的数据。",
             )}
           </p>
           {list.map(({ id, connected, names: tools, grant, external }) => (
             <div className="linkRow" key={id}>
               <div>
                 <strong>{external && id === "calendar" ? tr("日历") : names[id]}</strong>{" "}
-                · {external ? tr("外部 MCP · 只读") : hosts[id]}
+                · {external ? local("External · Read-only", "外部服务 · 只读") : hosts[id]}
               </div>
               <small>
                 {connected

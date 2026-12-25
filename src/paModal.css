@@ -1,0 +1,224 @@
+.paModal {
+  width: min(460px, calc(100% - 32px));
+}
+
+.paModalForm {
+  display: grid;
+  gap: 16px;
+}
+
+.paFieldLabel {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--sub);
+  margin-bottom: 6px;
+}
+
+.paPresetSection {
+  display: grid;
+}
+
+.paPresetChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.paPresetChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px 5px 6px;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background: white;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.paPresetChip:hover {
+  border-color: var(--accent);
+  background: var(--tint);
+  color: var(--dark);
+}
+
+.paPresetChip.active {
+  border-color: var(--accent);
+  background: var(--tint);
+  color: var(--dark);
+  font-weight: 600;
+}
+
+.paPresetThumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+}
+
+.paAvatarSection {
+  display: grid;
+  gap: 6px;
+}
+
+.paAvatarHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.paAvatarHeader .paFieldLabel {
+  margin-bottom: 0;
+}
+
+.paUploadBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--edge);
+  background: white;
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.paUploadBtn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--dark);
+  background: var(--tint);
+}
+
+.paAvatarGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.paAvatarTile {
+  position: relative;
+  aspect-ratio: 1;
+  width: 100%;
+  padding: 3px;
+  border-radius: 14px;
+  border: 2px solid transparent;
+  background: #f4f7f5;
+  overflow: hidden;
+  transition:
+    border-color 0.14s,
+    transform 0.14s,
+    box-shadow 0.14s;
+}
+
+.paAvatarTile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 10px;
+  display: block;
+}
+
+.paAvatarTile:hover {
+  border-color: #9bcac0;
+  background: #f4f7f5;
+}
+
+.paAvatarTile.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.paAvatarCheck {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: white;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+
+.paField {
+  display: grid;
+}
+
+.paModalError {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  color: #b91c1c;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+}
+
+.paModalFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.paModalBtns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.paTeamLink {
+  height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+.paDangerZone {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.paDeleteTrigger {
+  font-size: 12.5px;
+  color: #b44030;
+  padding: 6px 8px;
+  gap: 6px;
+}
+
+.paDeleteTrigger:hover:not(:disabled) {
+  background: #fef2f2;
+}
+
+.paDeleteConfirm {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+  color: #991b1b;
+}
+
+.paDeleteConfirm .secondary,
+.paDeleteConfirm .danger {
+  height: 34px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+
+@media (max-width: 480px) {
+  .paAvatarGrid {
+    gap: 8px;
+  }
+}

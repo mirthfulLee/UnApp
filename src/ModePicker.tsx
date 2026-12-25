@@ -1,11 +1,12 @@
-import { scoped } from "./identity.ts";
 import { local, tr } from "./i18n.ts";
 import { useEffect, useState } from "react";
 import { Check, Monitor, RefreshCw, Sparkles } from "lucide-react";
 import {
   isTestDemoUiEnabled,
   messages,
+  modeKey,
   post,
+  savedMode,
   statuses,
   type Access,
   type Mode,
@@ -14,16 +15,7 @@ import {
 } from "./protocol";
 import { IconButton, Modal } from "./ui";
 
-// A previous choice of subscription-only mode is not consent to the configured provider's rates.
-export const modeKey = scoped("personal-agent.model.2");
-export function savedMode(): Mode {
-  if (!isTestDemoUiEnabled()) return "codex";
-  try {
-    return localStorage.getItem(modeKey) === "codex" ? "codex" : "demo";
-  } catch {
-    return "demo";
-  }
-}
+export { modeKey, savedMode };
 
 export function ModePicker({
   mode,

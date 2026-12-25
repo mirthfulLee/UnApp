@@ -54,6 +54,12 @@ test("W10b Runtime Settings Panel: unified Antigravity subscription, standalone 
   }
   await expect(agRow).toHaveAttribute("data-agent-default", "true");
 
+  // Expand custom endpoints & overrides group
+  const customGroup = panel.locator("[data-runtime-custom-endpoints]");
+  if ((await customGroup.getAttribute("open")) === null) {
+    await customGroup.locator("> summary").click();
+  }
+
   // Save Antigravity model & reasoning effort options
   const subCfg = panel.locator("[data-runtime-subscription-config]");
   await subCfg.locator("summary").click();
@@ -62,7 +68,7 @@ test("W10b Runtime Settings Panel: unified Antigravity subscription, standalone 
   await subCfg.locator("[data-runtime-save-antigravity]").click();
   await expect(panel.locator("[data-runtime-notice]")).toContainText("Antigravity");
 
-  // Select standalone AG-UI Endpoint
+  // Select standalone Remote Assistant Endpoint (ag-ui)
   const agUiRow = panel.locator('[data-runtime-agent="ag-ui"]');
   await expect(agUiRow).toHaveCount(1);
   await panel.locator('[data-set-default-agent="ag-ui"]').click();
@@ -108,7 +114,7 @@ test("W10b Runtime Settings Panel: unified Antigravity subscription, standalone 
   await panel.locator('[data-runtime-lang="zh"]').click();
   await expect(p.locator("html")).toHaveAttribute("lang", "zh-CN");
   await panel.locator('[data-settings-tab-btn="agents"]').click();
-  await expect(agUiSection).toContainText("AG-UI");
+  await expect(agUiSection).toContainText("配置远程助手端点");
   expect(
     await p.evaluate(() => (window as unknown as Record<string, unknown>).__W10B_HOT_MARKER__),
   ).toBe("alive");
@@ -117,7 +123,7 @@ test("W10b Runtime Settings Panel: unified Antigravity subscription, standalone 
   await panel.locator('[data-runtime-lang="en"]').click();
   await expect(p.locator("html")).toHaveAttribute("lang", "en-US");
   await panel.locator('[data-settings-tab-btn="agents"]').click();
-  await expect(agUiSection).toContainText("AG-UI Endpoint");
+  await expect(agUiSection).toContainText("Configure Remote Assistant Endpoint");
 
   // Clear saved authToken and verify status returns to false
   await agUiSection.locator("summary").click();

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { TEST_ORIGIN } from "./testOrigin.ts";
+import { freshScope, TEST_ORIGIN } from "./testOrigin.ts";
 
 const origin = TEST_ORIGIN;
 test.use({ baseURL: origin, viewport: { width: 1420, height: 960 } });
@@ -30,7 +30,7 @@ test("Zero [CopilotKit] console warnings and healthy /api/workspace/status", asy
   page: p,
 }) => {
   const { consoleMessages } = await isolateOffline(p);
-  await p.goto("/");
+  await p.goto(`/?scope=${freshScope("core-status")}`);
   await expect(p.locator("[data-pa]")).toBeVisible();
 
   await send(p, "Build a reading tracker");
@@ -54,11 +54,11 @@ test("Pure Core mode (?extensions=none) boots without Soul/Multi-PA and supports
   page: p,
 }) => {
   const { consoleMessages } = await isolateOffline(p);
-  await p.goto("/?extensions=none&stream=demo-stream&delayMs=80");
+  await p.goto(`/?extensions=none&stream=demo-stream&delayMs=80&scope=${freshScope("core-pure")}`);
   await expect(p.locator("[data-pa]")).toBeVisible();
 
   await expect(p.locator(".shell")).toHaveAttribute("data-extensions", "none");
-  await expect(p.locator(".paSwitch")).toHaveCount(0);
+  await expect(p.locator("[data-pa-rail-add]")).toHaveCount(0);
   await expect(p.locator(".coordHint")).toHaveCount(0);
 
   await p.getByRole("button", { name: "Settings", exact: true }).click();
@@ -90,7 +90,7 @@ test("Pure Core mode (?extensions=none) boots without Soul/Multi-PA and supports
   );
 
   // Classic archetype creation in pure Core mode
-  await p.getByRole("button", { name: "New task", exact: true }).click();
+  await p.locator("[data-new-view]").click();
   await send(p, "Create a GitHub notifications inbox");
   await expect(p.locator(".studio")).toBeVisible();
 
@@ -226,10 +226,11 @@ test("Explicit migration imports legacy localStorage into SQLite, resets volatil
     );
   });
 
-  // Trigger explicit migration in Settings
+  // Trigger explicit migration in Settings (under collapsed Advanced options)
   await p.goto(`/?scope=${scope}`);
   await expect(p.locator(".studio")).toBeVisible();
   await p.getByRole("button", { name: "Settings", exact: true }).click();
+  await p.locator("[data-settings-advanced] summary").click();
   await expect(p.locator("[data-storage-migrate]")).toBeVisible();
   await p.locator("[data-storage-migrate]").click();
   await expect(p.locator("[data-storage-notice]")).toContainText(
@@ -314,7 +315,7 @@ test("Cross-PA data partition isolation in SQLite separates default PA and secon
 
   await p.goto(`/?storage=sqlite&scope=${scope}`);
   await expect(p.locator(".shell")).toHaveAttribute("data-storage", "server");
-  await expect(p.locator(".paSwitch")).toContainText("Atlas");
+  await expect(p.locator("[data-pa-sidebar] [data-pa-edit-trigger]")).toContainText("Atlas");
   await expect(p.locator(".home")).toBeVisible();
   await expect(p.locator("aside nav")).not.toContainText("Passport");
 
@@ -334,7 +335,7 @@ test("Cross-PA data partition isolation in SQLite separates default PA and secon
     localStorage.setItem("personal-agent.selected.1", "default");
   });
   await p.goto(`/?storage=sqlite&scope=${scope}`);
-  await expect(p.locator(".paSwitch")).toContainText("Personal");
+  await expect(p.locator("[data-pa-sidebar] [data-pa-edit-trigger]")).toContainText("Personal");
   await expect(p.locator(".checklist")).toBeVisible({ timeout: 10000 });
   await expect(p.locator(".checklist")).toContainText("Passport");
   await expect(p.locator("aside nav")).not.toContainText("Reading");

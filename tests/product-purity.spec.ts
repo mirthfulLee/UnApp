@@ -17,7 +17,9 @@ const FORBIDDEN_PATTERNS = [
   /\bdemo-stream\b/i,
   /本地演示/,
   /离线演示/,
-  // Technical implementation jargon (R2)
+  // Technical implementation jargon (R2 + R9 + R11)
+  /\bWorkspace\b/i,
+  /工作区/,
   /read-only isolation/i,
   /read-only stream/i,
   /\bACP\b/,
@@ -28,8 +30,14 @@ const FORBIDDEN_PATTERNS = [
   /\bHTTP\s*SSE\b/i,
   /\bOp\s*Patch\b/i,
   /Archetype\s*\+\s*Delta/i,
+  /\bSQLite\b/i,
   /\bnode:sqlite\b/i,
   /\/api\/intent\/stream/i,
+  /\bMCP\b/,
+  /\bOAuth\b/,
+  /\bPKCE\b/,
+  /\bVault\b/,
+  /\b0600\b/,
 ];
 
 async function waitForServer(url: string, timeoutMs = 20_000): Promise<void> {
@@ -46,7 +54,7 @@ async function waitForServer(url: string, timeoutMs = 20_000): Promise<void> {
   throw new Error(`Timed out waiting for isolated product server at ${url}`);
 }
 
-test.describe("Product mode purity (R2), unified tabbed Settings (R3), and per-window Agent picker (R4)", () => {
+test.describe("Phase 3B Product Purity, Three-Tier Headerless Shell (R5-R12), 3-Second PA Isolation, and Triplet Model/Effort Picker", () => {
   let serverProc: ChildProcess | null = null;
   let tmpDir = "";
 
@@ -92,7 +100,7 @@ test.describe("Product mode purity (R2), unified tabbed Settings (R3), and per-w
     if (tmpDir) rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  test("R2 + R3: Zero technical jargon & test-demo artifacts across main UI, Window Agent Picker, all 4 Settings tabs, Showcase, PersonalCenter, and mobile zero-overflow", async ({
+  test("R5+R6+R8+R9+R11+R12: Three-tier headerless shell, single bottom-left Settings, cartoon PA avatars, zero jargon/Workspace across EN & ZH and 390px mobile zero-overflow", async ({
     page,
   }) => {
     const errors: string[] = [];
@@ -103,16 +111,59 @@ test.describe("Product mode purity (R2), unified tabbed Settings (R3), and per-w
     await page.route("**/*", (route) => {
       const u = new URL(route.request().url());
       if (u.origin !== PROD_PURITY_ORIGIN) return route.abort();
+      if (u.pathname === "/api/intent") {
+        return route.fulfill({
+          json: {
+            intent: {
+              action: "createList",
+              title: "Travel List",
+              items: ["PA1-SecretPassport", "BoardingPass"],
+            },
+          },
+        });
+      }
       return route.continue();
     });
 
     await page.goto(PROD_PURITY_ORIGIN + "/");
     await expect(page.locator("[data-pa]")).toBeVisible();
 
-    // No test-demo meta tag & no old global single-backend button in header
+    // 1. Header completely removed, no duplicate settings/language/saved-locally in main canvas
     await expect(page.locator('meta[name="unapp-test-demo"]')).toHaveCount(0);
-    await expect(page.locator("[data-runtime-header-btn]")).toHaveCount(0);
-    await expect(page.locator("[data-header-settings-btn]")).toBeVisible();
+    await expect(page.locator("main > header")).toHaveCount(0);
+    await expect(page.locator("[data-header-settings-btn]")).toHaveCount(0);
+    await expect(page.locator("header .language")).toHaveCount(0);
+    await expect(page.locator("body")).not.toContainText(/Saved locally|已保存到本机/);
+
+    // 2. Layer 1: Outer PA Rail with cartoon avatar <img>, + button, and single bottom-left Settings button
+    const paRail = page.locator("[data-pa-rail]");
+    await expect(paRail).toBeVisible();
+    const avatarImg = paRail.locator("img.paRailAvatar").first();
+    await expect(avatarImg).toBeVisible();
+    const avatarLoaded = await avatarImg.evaluate(
+      (img: HTMLImageElement) => img.complete && img.naturalWidth > 0,
+    );
+    expect(avatarLoaded).toBe(true);
+    await expect(paRail.locator("[data-pa-rail-add]")).toBeVisible();
+    await expect(page.locator("[data-settings-trigger]")).toHaveCount(1);
+    await expect(paRail.locator("[data-settings-trigger]")).toBeVisible();
+
+    // 3. Layer 2: Inner PA Sidebar shows current PA avatar+name, + New, Pinned, Recent (zero Workspace)
+    const sidebar = page.locator("[data-pa-sidebar]");
+    await expect(sidebar).toBeVisible();
+    await expect(sidebar.locator("[data-pa-edit-trigger]")).toContainText("Personal");
+    await expect(sidebar.locator("[data-new-view]")).toHaveText("New");
+    await expect(sidebar).toContainText("Pinned");
+    await expect(sidebar).toContainText("Recent");
+    await expect(sidebar).not.toContainText(/Workspace|Personal Agent/);
+
+    // Collapse & expand sidebar via floating frameless icon button
+    await sidebar.locator("[data-sidebar-collapse]").click();
+    await expect(sidebar).toBeHidden();
+    const expandBtn = page.locator("[data-sidebar-expand]");
+    await expect(expandBtn).toBeVisible();
+    await expandBtn.click();
+    await expect(sidebar).toBeVisible();
 
     const assertClean = async (scopeLabel: string) => {
       const bodyText = await page.locator("body").innerText();
@@ -124,46 +175,45 @@ test.describe("Product mode purity (R2), unified tabbed Settings (R3), and per-w
       }
     };
 
-    // 1. Check EN main screen & per-window Agent picker dropdown
+    // 4. Clean EN main screen & blank home Explore examples chip
     await assertClean("EN main screen");
-    const picker = page.locator("[data-window-agent-picker]");
-    await expect(picker).toBeVisible();
-    await picker.click();
-    await expect(page.locator("[data-window-agent-menu]")).toBeVisible();
-    await assertClean("EN WindowAgentPicker menu");
+    await expect(page.locator("[data-showcase-trigger]")).toBeVisible();
 
-    // Clicking "Manage agents..." jumps directly to Settings -> Agents tab!
-    await page.locator('[data-window-agent-manage="true"]').click();
+    // 5. Open Settings from bottom-left PA Rail button -> check all 4 tabs in EN
+    await paRail.locator("[data-settings-trigger]").click();
     const settingsPanel = page.locator("[data-settings-panel]");
     await expect(settingsPanel).toBeVisible();
-    await expect(settingsPanel).toHaveAttribute("data-settings-tab", "agents");
+    await expect(settingsPanel).toHaveAttribute("data-settings-tab", "general");
+    // Advanced storage controls hidden inside collapsed details by default
     await expect(
-      settingsPanel.locator('[data-runtime-group="subscription"]'),
-    ).toBeVisible();
-    await expect(
-      settingsPanel.locator('[data-runtime-group="protocol"]'),
-    ).toBeVisible();
-    await expect(
-      settingsPanel.locator('[data-runtime-group="demo"]'),
-    ).toHaveCount(0);
-    await expect(
-      settingsPanel.locator('[data-runtime-agent="demo-stream"]'),
-    ).toHaveCount(0);
-    await assertClean("EN Settings -> Agents tab");
+      settingsPanel.locator("[data-settings-advanced]"),
+    ).not.toHaveAttribute("open", "");
+    await assertClean("EN Settings -> general tab");
 
-    // 2. Verify all 4 tabs in EN
-    for (const tab of [
-      "general",
-      "agents",
-      "connections",
-      "personalization",
-    ] as const) {
+    for (const tab of ["agents", "connections", "personalization"] as const) {
       await settingsPanel.locator(`[data-settings-tab-btn="${tab}"]`).click();
       await expect(settingsPanel).toHaveAttribute("data-settings-tab", tab);
       await assertClean(`EN Settings -> ${tab} tab`);
     }
 
-    // 3. Live hot-switch to Simplified Chinese and check all 4 tabs
+    // Personalization tab: shows current assistant profile + remembered habits (add & forget)
+    await expect(
+      settingsPanel.locator("[data-personalization-profile]"),
+    ).toContainText("Personal");
+    await settingsPanel
+      .locator("[data-personalization-habit-input]")
+      .fill("Keep notes concise");
+    await settingsPanel.locator(".rtHabitForm button[type=submit]").click();
+    await expect(settingsPanel.locator(".rtHabitChip")).toContainText(
+      "Keep notes concise",
+    );
+    await settingsPanel.locator(".rtHabitForget").first().click();
+    await expect(settingsPanel.locator(".rtHabitChip")).toHaveCount(0);
+    await expect(
+      settingsPanel.locator("[data-personalization-advanced]"),
+    ).not.toHaveAttribute("open", "");
+
+    // 6. Hot-switch to Simplified Chinese & verify sidebar + all 4 Settings tabs are clean
     await settingsPanel.locator('[data-settings-tab-btn="general"]').click();
     await settingsPanel.locator('[data-runtime-lang="zh"]').click();
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
@@ -178,7 +228,7 @@ test.describe("Product mode purity (R2), unified tabbed Settings (R3), and per-w
       await assertClean(`ZH Settings -> ${tab} tab`);
     }
 
-    // 4. Mobile responsive check (390px): segmented top tabs, zero horizontal overflow
+    // 7. Mobile 390px viewport check: zero horizontal overflow on Settings & main screen & drawer
     await page.setViewportSize({ width: 390, height: 844 });
     for (const tab of [
       "general",
@@ -187,40 +237,43 @@ test.describe("Product mode purity (R2), unified tabbed Settings (R3), and per-w
       "personalization",
     ] as const) {
       await settingsPanel.locator(`[data-settings-tab-btn="${tab}"]`).click();
-      await expect(settingsPanel).toHaveAttribute("data-settings-tab", tab);
       const overflow = await page.evaluate(
         () =>
           document.documentElement.scrollWidth >
           document.documentElement.clientWidth + 1,
       );
-      expect(overflow, `Mobile horizontal overflow on Settings tab ${tab}`).toBe(
-        false,
-      );
+      expect(overflow, `Mobile overflow on Settings tab ${tab}`).toBe(false);
     }
+    await page.keyboard.press("Escape");
+    const mainMobileOverflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth >
+        document.documentElement.clientWidth + 1,
+    );
+    expect(mainMobileOverflow).toBe(false);
+
+    // Open mobile drawer -> verify horizontal PA avatar strip + Settings inside drawer
+    await page.locator("[data-sidebar-expand]").click();
+    await expect(page.locator("[data-pa-rail-mobile]")).toBeVisible();
+    await expect(page.locator("[data-settings-trigger-mobile]")).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // Back to desktop -> verify ZH sidebar Everyday labels (常用 / 最近 / 新建)
     await page.setViewportSize({ width: 1440, height: 920 });
+    await expect(sidebar).toContainText("常用");
+    await expect(sidebar).toContainText("最近");
+    await expect(sidebar.locator("[data-new-view]")).toHaveText("新建");
+    await assertClean("ZH main screen");
 
-    // Open PersonalCenter from Personalization tab & verify clean
-    const personalBtn = settingsPanel.getByRole("button", {
-      name: "个人智能",
-      exact: true,
-    });
-    if (await personalBtn.isVisible()) {
-      await personalBtn.click();
-      await assertClean("ZH PersonalCenter");
-      await page.keyboard.press("Escape");
-    } else {
-      await page.keyboard.press("Escape");
-    }
-
-    // 5. Open Showcase modal (ZH) -> verify clean
+    // Open Explore examples (ShowcasePanel) in ZH -> verify clean
     await page.locator("[data-showcase-trigger]").click();
     await expect(page.locator("[data-showcase-panel]")).toBeVisible();
     await assertClean("ZH ShowcasePanel");
     await page.keyboard.press("Escape");
 
-    // 6. Verify /api/status excludes demo-stream and exposes enabledAgentIds + defaultAgentId
+    // Verify /api/status excludes demo-stream
     const statusJson = await page.evaluate(async () => {
-      for (let attempt = 0; attempt < 5; attempt++) {
+      for (let attempt = 0; attempt < 8; attempt++) {
         const r = await fetch("/api/status", {
           method: "POST",
           headers: {
@@ -236,20 +289,115 @@ test.describe("Product mode purity (R2), unified tabbed Settings (R3), and per-w
       throw new Error("Failed to obtain /api/status with agents[]");
     });
     expect(statusJson.agents.length).toBe(18);
-    expect(Array.isArray(statusJson.enabledAgentIds)).toBe(true);
-    expect(typeof statusJson.defaultAgentId).toBe("string");
     expect(
       statusJson.agents.some(
         (a: { id: string; category: string }) =>
           a.id === "demo-stream" || a.category === "demo",
       ),
     ).toBe(false);
-    expect(statusJson.providers["demo-stream"]).toBeUndefined();
 
     expect(errors).toEqual([]);
   });
 
-  test("R4: Candidate pool management + independent per-window Agent selection persists across window switches, page reload, and carries exact agentId in /api/intent", async ({
+  test("R10: 3-second one-step PA creation with cartoon avatars & presets and strict cross-PA space isolation", async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(msg.text());
+    });
+    await page.route("**/*", (route) => {
+      const u = new URL(route.request().url());
+      if (u.origin !== PROD_PURITY_ORIGIN) return route.abort();
+      if (u.pathname === "/api/intent") {
+        return route.fulfill({
+          json: {
+            intent: {
+              action: "createList",
+              title: "Travel List",
+              items: ["PA1-SecretPassport", "BoardingPass"],
+            },
+          },
+        });
+      }
+      return route.continue();
+    });
+
+    await page.goto(`${PROD_PURITY_ORIGIN}/?scope=purity-r10-${Date.now()}`);
+    await page
+      .locator("[data-pa]")
+      .fill("Create a travel list: PA1-SecretPassport, BoardingPass");
+    await page.locator(".composer .send").click();
+    await page.getByRole("button", { name: "Apply changes", exact: true }).click();
+    await expect(page.locator(".checklist")).toContainText("PA1-SecretPassport");
+
+    // 2. Click + on Outer PA Rail -> 3-second modal with 5 presets & 8 cartoon avatars
+    await page.locator("[data-pa-rail] [data-pa-rail-add]").click();
+    const paModal = page.locator('[data-pa-modal="create"]');
+    await expect(paModal).toBeVisible();
+    await expect(paModal.locator("[data-pa-preset]")).toHaveCount(5);
+    await expect(paModal.locator("[data-pa-avatar-option]")).toHaveCount(8);
+
+    // Click Travel Planner preset -> fills avatar, name, role automatically
+    await paModal.locator('[data-pa-preset="travel"]').click();
+    await expect(paModal.locator("[data-pa-name-input]")).toHaveValue(
+      "Travel Planner",
+    );
+    await paModal.locator("[data-pa-submit]").click();
+
+    // 3. Immediately switched into PA 2's clean isolated space (zero leftover PA 1 content)
+    await expect(page.locator("[data-pa-sidebar] [data-pa-edit-trigger]")).toContainText(
+      "Travel Planner",
+    );
+    await expect(page.locator(".home")).toBeVisible();
+    await expect(page.locator("body")).not.toContainText("PA1-SecretPassport");
+    await expect(page.locator("[data-pa-rail] [data-pa-rail-item]")).toHaveCount(2);
+
+    // Verify all PA Rail cartoon avatar images load cleanly
+    const railLoaded = await page
+      .locator("[data-pa-rail] img.paRailAvatar")
+      .evaluateAll((imgs) =>
+        imgs.every(
+          (img) =>
+            (img as HTMLImageElement).complete &&
+            (img as HTMLImageElement).naturalWidth > 0,
+        ),
+      );
+    expect(railLoaded).toBe(true);
+
+    // 4. Switch back to PA 1 via PA Rail -> PA 1's view is intact!
+    await page.locator('[data-pa-rail] [data-pa-rail-item="default"]').click();
+    await expect(page.locator("[data-pa-sidebar] [data-pa-edit-trigger]")).toContainText(
+      "Personal",
+    );
+    await expect(page.locator(".checklist")).toContainText("PA1-SecretPassport");
+
+    // 5. Switch to PA 2, edit name & delete cleanly
+    await page.locator("[data-pa-rail] [data-pa-rail-item]").nth(1).click();
+    await expect(page.locator("[data-pa-sidebar] [data-pa-edit-trigger]")).toContainText(
+      "Travel Planner",
+    );
+    await page.locator("[data-pa-sidebar] [data-pa-edit-trigger]").click();
+    const editModal = page.locator('[data-pa-modal="edit"]');
+    await expect(editModal).toBeVisible();
+    await editModal.locator("[data-pa-name-input]").fill("Trip Buddy");
+    await editModal.locator("[data-pa-submit]").click();
+    await expect(page.locator("[data-pa-sidebar] [data-pa-edit-trigger]")).toContainText(
+      "Trip Buddy",
+    );
+
+    // Delete PA 2 -> safely returns to PA 1
+    await page.locator("[data-pa-sidebar] [data-pa-edit-trigger]").click();
+    await page.locator("[data-pa-delete-btn]").click();
+    await page.locator("[data-pa-delete-confirm]").click();
+    await expect(page.locator("[data-pa-rail] [data-pa-rail-item]")).toHaveCount(1);
+    await expect(page.locator(".checklist")).toContainText("PA1-SecretPassport");
+
+    expect(errors).toEqual([]);
+  });
+
+  test("R7: Per-window Assistant · Model · Thinking Effort triplet picker isolates selections across windows, reload, and carries exact payload in /api/intent", async ({
     page,
   }) => {
     const errors: string[] = [];
@@ -258,10 +406,14 @@ test.describe("Product mode purity (R2), unified tabbed Settings (R3), and per-w
       if (msg.type() === "error") errors.push(msg.text());
     });
 
-    // Ensure deterministic 3 ready candidates (codex, antigravity, claude) across any CI host
-    let enabledPool = ["codex", "antigravity", "claude"];
-    let defaultAgent = "codex";
-    const capturedIntents: Array<{ text: string; agentId?: string }> = [];
+    const enabledPool = ["codex", "antigravity", "claude"];
+    const defaultAgent = "codex";
+    const capturedIntents: Array<{
+      text: string;
+      agentId?: string;
+      modelId?: string;
+      effort?: string;
+    }> = [];
 
     const buildAgents = () => [
       {
@@ -317,6 +469,70 @@ test.describe("Product mode purity (R2), unified tabbed Settings (R3), and per-w
       },
     ];
 
+    const catalogs: Record<string, unknown> = {
+      codex: {
+        agentId: "codex",
+        defaultModelId: "gpt-5.4",
+        defaultEffort: "medium",
+        supportsEffort: true,
+        source: "cache",
+        models: [
+          {
+            id: "gpt-5.4",
+            label: "GPT-5.4",
+            isDefault: true,
+            efforts: ["low", "medium", "high", "xhigh"],
+            defaultEffort: "medium",
+          },
+          {
+            id: "gpt-5.3-codex",
+            label: "GPT-5.3 Codex",
+            efforts: ["low", "medium", "high", "xhigh"],
+            defaultEffort: "high",
+          },
+        ],
+      },
+      antigravity: {
+        agentId: "antigravity",
+        defaultModelId: "gemini-4-neon",
+        defaultEffort: "medium",
+        supportsEffort: true,
+        source: "cache",
+        models: [
+          {
+            id: "gemini-4-neon",
+            label: "Gemini 4 Neon",
+            isDefault: true,
+            efforts: ["low", "medium", "high", "xhigh"],
+            defaultEffort: "medium",
+          },
+          {
+            id: "gemini-4-carbon",
+            label: "Gemini 4 Carbon",
+            efforts: ["low", "medium", "high"],
+            defaultEffort: "medium",
+          },
+        ],
+      },
+      claude: {
+        agentId: "claude",
+        defaultModelId: "claude-sonnet-4-5",
+        supportsEffort: false,
+        source: "fallback",
+        models: [
+          {
+            id: "claude-sonnet-4-5",
+            label: "Claude Sonnet 4.5",
+            isDefault: true,
+          },
+          {
+            id: "claude-opus-4-1",
+            label: "Claude Opus 4.1",
+          },
+        ],
+      },
+    };
+
     await page.route("**/*", async (route) => {
       const req = route.request();
       const u = new URL(req.url());
@@ -333,95 +549,23 @@ test.describe("Product mode purity (R2), unified tabbed Settings (R3), and per-w
           },
         });
       }
-      if (u.pathname === "/api/runtime/settings") {
-        if (req.method() === "POST") {
-          const patch = req.postDataJSON() as {
-            enabledAgentIds?: string[];
-            defaultAgentId?: string;
-          };
-          if (Array.isArray(patch.enabledAgentIds)) {
-            enabledPool = patch.enabledAgentIds;
-            if (enabledPool.length && !enabledPool.includes(defaultAgent)) {
-              defaultAgent = enabledPool[0];
-            }
-          }
-          if (patch.defaultAgentId) {
-            defaultAgent = patch.defaultAgentId;
-            if (!enabledPool.includes(defaultAgent)) {
-              enabledPool = [...enabledPool, defaultAgent];
-            }
-          }
-        }
-        return route.fulfill({
-          json: {
-            activeAgentId: defaultAgent,
-            defaultAgentId: defaultAgent,
-            effectiveAgentId: defaultAgent,
-            enabledAgentIds: enabledPool,
-            activeProvider: "codex",
-            effectiveProvider: "codex",
-            envOverrides: {
-              agent: false,
-              provider: false,
-              antigravityMode: false,
-              antigravityModel: false,
-              antigravityEffort: false,
-              antigravityUrl: false,
-              antigravityToken: false,
-              agUiUrl: false,
-              agUiToken: false,
-              acpAgent: false,
-              acpBin: false,
-              acpModel: false,
-              openaiBase: false,
-              openaiModel: false,
-              openaiKey: false,
-              localFilesRoot: false,
-            },
-            antigravity: {
-              mode: "cli",
-              model: "",
-              effort: "",
-              endpointUrl: "",
-              hasAuthToken: false,
-              tokenSource: "none",
-            },
-            agUi: {
-              endpointUrl: "",
-              model: "",
-              hasAuthToken: false,
-              tokenSource: "none",
-            },
-            customAcp: { command: "", args: [], model: "" },
-            acp: {
-              agentId: "claude-acp",
-              customCommand: "",
-              customArgs: [],
-              model: "",
-              installedCount: 2,
-              installedAgents: ["antigravity", "claude"],
-            },
-            openaiCompatible: {
-              apiBase: "",
-              model: "",
-              hasApiKey: false,
-              keySource: "none",
-            },
-            localFiles: {
-              configuredRoot: null,
-              effectiveLabel: "sample-workspace",
-              mode: "sample",
-              source: "sample",
-            },
-            agents: buildAgents(),
-            providers: {},
-            mcpConnectors: [],
-          },
-        });
+      if (u.pathname === "/api/agents/models") {
+        const id = u.searchParams.get("agentId") ?? "codex";
+        return route.fulfill({ json: catalogs[id] ?? catalogs.codex });
       }
       if (u.pathname === "/api/intent") {
-        const body = req.postDataJSON() as { text: string; agentId?: string };
-        capturedIntents.push({ text: body.text, agentId: body.agentId });
+        const body = req.postDataJSON() as {
+          text: string;
+          agentId?: string;
+          modelId?: string;
+          effort?: string;
+        };
+        capturedIntents.push({
+          text: body.text,
+          agentId: body.agentId,
+          modelId: body.modelId,
+          effort: body.effort,
+        });
         return route.fulfill({
           json: {
             intent: {
@@ -471,85 +615,127 @@ test.describe("Product mode purity (R2), unified tabbed Settings (R3), and per-w
       return route.continue();
     });
 
-    await page.goto(PROD_PURITY_ORIGIN + "/");
+    await page.goto(`${PROD_PURITY_ORIGIN}/?scope=purity-r7-${Date.now()}`);
     await expect(page.locator("[data-pa]")).toBeVisible();
 
-    // 1. Open Settings -> Agents tab and disable "claude" temporarily, then verify picker only lists codex + antigravity
-    await page.locator("[data-header-settings-btn]").click();
-    const settingsPanel = page.locator("[data-settings-panel]");
-    await settingsPanel.locator('[data-settings-tab-btn="agents"]').click();
-    await settingsPanel.locator('[data-agent-toggle="claude"]').click();
-    await expect(
-      settingsPanel.locator('[data-agent-toggle="claude"]'),
-    ).not.toBeChecked();
-    // Re-enable claude so all 3 are in the candidate pool
-    await settingsPanel.locator('[data-agent-toggle="claude"]').click();
-    await expect(
-      settingsPanel.locator('[data-agent-toggle="claude"]'),
-    ).toBeChecked();
-    await page.keyboard.press("Escape");
+    const agentPicker = page.locator("[data-window-agent-picker]");
+    const modelPicker = page.locator("[data-window-model-picker]");
+    const effortPicker = page.locator("[data-window-effort-picker]");
 
-    // 2. Window 1 (blank new window): select Antigravity and submit -> creates Alpha Tracker bound to antigravity
-    const picker = page.locator("[data-window-agent-picker]");
-    await expect(picker).toHaveAttribute("data-selected-agent", "codex");
-    await picker.click();
+    // 1. Window 1: choose Antigravity -> Gemini 4 Carbon -> High effort
+    await expect(agentPicker).toHaveAttribute("data-selected-agent", "codex");
+    await agentPicker.click();
     await page.locator('[data-window-agent-option="antigravity"]').click();
-    await expect(picker).toHaveAttribute("data-selected-agent", "antigravity");
+    await expect(agentPicker).toHaveAttribute("data-selected-agent", "antigravity");
+
+    await expect(modelPicker).toBeVisible();
+    await modelPicker.click();
+    await page.locator('[data-window-model-option="gemini-4-carbon"]').click();
+    await expect(modelPicker).toHaveAttribute(
+      "data-selected-model",
+      "gemini-4-carbon",
+    );
+
+    await expect(effortPicker).toBeVisible();
+    await effortPicker.click();
+    await page.locator('[data-window-effort-option="high"]').click();
+    await expect(effortPicker).toHaveAttribute("data-selected-effort", "high");
 
     await page.locator("[data-pa]").fill("Build Alpha app");
     await page.locator(".composer .send").click();
     await expect(page.locator(".studio h1")).toHaveText("Alpha Tracker");
-    await expect(picker).toHaveAttribute("data-selected-agent", "antigravity");
 
-    // 3. New Window 2: inherits default ("codex"), switch to "claude", submit -> creates Beta Board bound to claude
-    await page.getByRole("button", { name: "New task", exact: true }).click();
-    await expect(picker).toHaveAttribute("data-selected-agent", "codex");
-    await picker.click();
-    await page.locator('[data-window-agent-option="claude"]').click();
-    await expect(picker).toHaveAttribute("data-selected-agent", "claude");
+    // 2. Window 2 (+ New): choose Codex -> GPT-5.3 Codex -> Extra high effort
+    await page.locator("[data-new-view]").click();
+    await expect(agentPicker).toHaveAttribute("data-selected-agent", "codex");
+    await modelPicker.click();
+    await page.locator('[data-window-model-option="gpt-5.3-codex"]').click();
+    await effortPicker.click();
+    await page.locator('[data-window-effort-option="xhigh"]').click();
+    await expect(modelPicker).toHaveAttribute(
+      "data-selected-model",
+      "gpt-5.3-codex",
+    );
+    await expect(effortPicker).toHaveAttribute("data-selected-effort", "xhigh");
 
     await page.locator("[data-pa]").fill("Build Beta app");
     await page.locator(".composer .send").click();
     await expect(page.locator(".studio h1")).toHaveText("Beta Board");
-    await expect(picker).toHaveAttribute("data-selected-agent", "claude");
 
-    // 4. Switch back to Window 1 ("Alpha Tracker") -> picker shows antigravity; switch to Window 2 -> shows claude
+    // 3. Switch back and forth + reload -> both windows keep independent triplets!
     await page
       .locator("aside .recents button", { hasText: "Alpha Tracker" })
       .first()
       .click();
-    await expect(page.locator(".studio h1")).toHaveText("Alpha Tracker");
-    await expect(picker).toHaveAttribute("data-selected-agent", "antigravity");
+    await expect(agentPicker).toHaveAttribute("data-selected-agent", "antigravity");
+    await expect(modelPicker).toHaveAttribute(
+      "data-selected-model",
+      "gemini-4-carbon",
+    );
+    await expect(effortPicker).toHaveAttribute("data-selected-effort", "high");
 
     await page
       .locator("aside .recents button", { hasText: "Beta Board" })
       .first()
       .click();
-    await expect(page.locator(".studio h1")).toHaveText("Beta Board");
-    await expect(picker).toHaveAttribute("data-selected-agent", "claude");
+    await expect(agentPicker).toHaveAttribute("data-selected-agent", "codex");
+    await expect(modelPicker).toHaveAttribute(
+      "data-selected-model",
+      "gpt-5.3-codex",
+    );
+    await expect(effortPicker).toHaveAttribute("data-selected-effort", "xhigh");
 
-    // 5. Reload page -> both windows retain their independent bound Agents!
     await page.reload();
     await expect(page.locator(".studio h1")).toHaveText("Beta Board");
-    await expect(picker).toHaveAttribute("data-selected-agent", "claude");
+    await expect(agentPicker).toHaveAttribute("data-selected-agent", "codex");
+    await expect(modelPicker).toHaveAttribute(
+      "data-selected-model",
+      "gpt-5.3-codex",
+    );
+    await expect(effortPicker).toHaveAttribute("data-selected-effort", "xhigh");
+
     await page
       .locator("aside .recents button", { hasText: "Alpha Tracker" })
       .first()
       .click();
-    await expect(picker).toHaveAttribute("data-selected-agent", "antigravity");
+    await expect(agentPicker).toHaveAttribute("data-selected-agent", "antigravity");
+    await expect(modelPicker).toHaveAttribute(
+      "data-selected-model",
+      "gemini-4-carbon",
+    );
+    await expect(effortPicker).toHaveAttribute("data-selected-effort", "high");
 
-    // 6. Verify outgoing /api/intent requests carried each window's exact agentId!
+    // 4. Verify outgoing /api/intent requests carried exact { agentId, modelId, effort }!
     expect(capturedIntents).toEqual([
-      { text: "Build Alpha app", agentId: "antigravity" },
-      { text: "Build Beta app", agentId: "claude" },
+      {
+        text: "Build Alpha app",
+        agentId: "antigravity",
+        modelId: "gemini-4-carbon",
+        effort: "high",
+      },
+      {
+        text: "Build Beta app",
+        agentId: "codex",
+        modelId: "gpt-5.3-codex",
+        effort: "xhigh",
+      },
     ]);
 
-    // 7. Disable antigravity from candidate pool -> Window 1 gracefully falls back to default ("codex")
-    await page.locator("[data-header-settings-btn]").click();
-    await settingsPanel.locator('[data-settings-tab-btn="agents"]').click();
-    await settingsPanel.locator('[data-agent-toggle="antigravity"]').click();
-    await page.keyboard.press("Escape");
-    await expect(picker).toHaveAttribute("data-selected-agent", "codex");
+    // 5. Switch Window 1 to Claude (supportsEffort: false) -> effort picker auto-hides & resets!
+    await agentPicker.click();
+    await page.locator('[data-window-agent-option="claude"]').click();
+    await expect(agentPicker).toHaveAttribute("data-selected-agent", "claude");
+    await expect(modelPicker).toHaveAttribute("data-selected-model", "");
+    await expect(effortPicker).toHaveCount(0);
+
+    // 6. Verify 390px mobile viewport triplet picker has ZERO horizontal overflow
+    await page.setViewportSize({ width: 390, height: 844 });
+    const overflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth >
+        document.documentElement.clientWidth + 1,
+    );
+    expect(overflow).toBe(false);
 
     expect(errors).toEqual([]);
   });

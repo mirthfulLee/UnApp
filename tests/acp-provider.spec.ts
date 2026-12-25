@@ -44,7 +44,7 @@ test("Runtime Settings Panel: unified grouped agent catalog (zero duplicates), c
   await expect(panel).toBeVisible();
   await panel.locator('[data-settings-tab-btn="agents"]').click();
 
-  // Verify the 3 unified groups exist cleanly
+  // Verify the unified groups exist cleanly (custom endpoints collapsed by default)
   const subGroup = panel.locator('[data-runtime-group="subscription"]');
   const protoGroup = panel.locator('[data-runtime-group="protocol"]');
   const demoGroup = panel.locator('[data-runtime-group="demo"]');
@@ -71,12 +71,17 @@ test("Runtime Settings Panel: unified grouped agent catalog (zero duplicates), c
   await expect(
     panel.locator('[data-runtime-agent="claude"]'),
   ).toHaveAttribute("data-agent-default", "true");
-  const subCfg = subGroup.locator("[data-runtime-subscription-config]");
+
+  // Open custom endpoints group
+  if ((await protoGroup.getAttribute("open")) === null) {
+    await protoGroup.locator("> summary").click();
+  }
+  const subCfg = protoGroup.locator("[data-runtime-subscription-config]");
   await subCfg.locator("summary").click();
-  const modelInput = subGroup.locator("[data-runtime-acp-model]");
+  const modelInput = protoGroup.locator("[data-runtime-acp-model]");
   await expect(modelInput).toBeVisible();
   await modelInput.fill("sonnet");
-  await subGroup.locator("[data-runtime-save-acp-model]").click();
+  await protoGroup.locator("[data-runtime-save-acp-model]").click();
   await expect(panel.locator("[data-runtime-notice]")).toBeVisible();
 
   // Custom Agent section inside Remote & Custom Endpoints: reject shell injection & npx
@@ -107,8 +112,8 @@ test("Runtime Settings Panel: unified grouped agent catalog (zero duplicates), c
   await panel.locator('[data-runtime-lang="zh"]').click();
   await expect(p.locator("html")).toHaveAttribute("lang", "zh-CN");
   await panel.locator('[data-settings-tab-btn="agents"]').click();
-  await expect(subGroup).toContainText("本地 Agent");
-  await expect(protoGroup).toContainText("远程与自定义端点");
+  await expect(subGroup).toContainText("本机已就绪的助手");
+  await expect(protoGroup).toContainText("连接自定义接口与端点");
   expect(
     await p.evaluate(() => (window as unknown as Record<string, unknown>).__ACP_HOT_MARKER__),
   ).toBe("alive");
@@ -117,12 +122,15 @@ test("Runtime Settings Panel: unified grouped agent catalog (zero duplicates), c
   await panel.locator('[data-runtime-lang="en"]').click();
   await expect(p.locator("html")).toHaveAttribute("lang", "en-US");
   await panel.locator('[data-settings-tab-btn="agents"]').click();
-  await expect(subGroup).toContainText("Local Agents");
+  await expect(subGroup).toContainText("Ready on this device");
 
   // Restore clean state & codex defaultAgentId for subsequent suites
+  if ((await protoGroup.getAttribute("open")) === null) {
+    await protoGroup.locator("> summary").click();
+  }
   await subCfg.locator("summary").click();
   await modelInput.fill("");
-  await subGroup.locator("[data-runtime-save-acp-model]").click();
+  await protoGroup.locator("[data-runtime-save-acp-model]").click();
   await expect(panel.locator("[data-runtime-notice]")).toBeVisible();
 
   await customSection.locator("summary").click();

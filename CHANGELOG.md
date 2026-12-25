@@ -9,6 +9,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Three-Tier Headerless Spatial Shell & Everyday Copy**:
+  - Introduced the three-tier spatial layout: left outer PA rail (`56px` on desktop/tablet, horizontal drawer strip on mobile `<=720px`) displaying cartoon avatars, `+` assistant creation, and the single global bottom-left Settings trigger (`Cmd/Ctrl + ,`), collapsible per-PA inner sidebar (**Pinned / 常用** & **Recent / 最近**, `+ New / 新建`), and a full-height canvas with the legacy top header bar completely removed.
+  - Replaced technical wording (`Workspace / 工作区`, `SQLite`, `MCP`, `OAuth`, `PKCE`, `Vault`, `Agent 后端`) across default UI surfaces and Settings tabs with everyday language, folding advanced diagnostics and custom endpoint forms into collapsed `<details>` sections.
+- **3-Second Cartoon-Avatar PA Creation & Cross-PA Isolation (`src/avatars.ts`, `src/PaProfileModal.tsx`)**:
+  - Shipped 8 built-in `160×160` cartoon PA avatars (`public/avatars/pa-*.jpg`), 5 one-click everyday presets, client-side `<canvas>` center-crop image compression (`<= 24 KB`), lossless avatar resolution for legacy profiles, and safe PA editing/deletion (`deleteProfile`).
+- **Per-Window `Assistant · Model · Thinking Effort` Triplet & Zero-Inference Model Catalog**:
+  - Added `GET /api/agents/models?agentId=<id>` (`bridge/modelCatalog.ts`) with read-only zero-inference discovery and end-to-end `{ agentId, modelId, effort }` passthrough across Codex, ACP, Claude, OpenAI-Compatible, and AG-UI drivers.
+  - Extended `WindowAgentPicker` into a responsive triplet selector (`Assistant · Model · Thinking Effort`) that caches model catalogs, auto-hides effort when unsupported, and persists independent `{ agentId, modelId, effort }` per window (`setWindowAgent` / `setWindowModelSelection`).
+- **Silent Automatic Partitioned SQLite Persistence**:
+  - Enabled silent background SQLite persistence by default in `src/storage/index.ts`, strictly partitioned by `paId` with non-empty local-data protection and startup version-sync guards.
 - **Global Agent Candidate Pool & Per-Window Independent Agent Selection**:
   - Extended `bridge/runtimeConfig.ts`, `/api/status`, and `/api/runtime/settings` with `enabledAgentIds` and `defaultAgentId` (synced losslessly with legacy `activeAgentId`, zero-config auto-discovery of all locally ready agents on fresh start or migration).
   - Added independent per-window `agentId` persistence on `Task` and blank-window `draftAgentId` on `Workspace` (100% backwards-compatible with existing SQLite snapshots, with graceful fallback if a window's agent is disabled or unavailable).

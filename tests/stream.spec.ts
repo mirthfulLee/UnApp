@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { TEST_ORIGIN } from "./testOrigin.ts";
+import { freshScope, TEST_ORIGIN } from "./testOrigin.ts";
 
 const origin = TEST_ORIGIN;
 test.use({ baseURL: origin, viewport: { width: 1420, height: 960 } });
@@ -25,7 +25,7 @@ test("Progressive SSE stream grows frame-by-frame with stable DOM/nodeId identit
   page: p,
 }) => {
   await isolateOffline(p);
-  await p.goto("/?stream=demo-stream&delayMs=160");
+  await p.goto(`/?stream=demo-stream&delayMs=160&scope=${freshScope("stream-grow")}`);
   await p.locator("[data-pa]").waitFor();
   await p.evaluate(() => {
     localStorage.removeItem("personal-agent.ui-metrics.1");
@@ -92,6 +92,7 @@ test("Progressive SSE stream grows frame-by-frame with stable DOM/nodeId identit
   // Open Settings -> Personalization tab and verify progressive build metrics render
   await p.getByRole("button", { name: "Settings", exact: true }).click();
   await p.locator('[data-settings-tab-btn="personalization"]').click();
+  await p.locator("[data-personalization-advanced] summary").click();
   await expect(p.locator('[data-stream-metrics="1"]').first()).toBeVisible();
   await expect(p.locator('[data-stream-metrics="1"]').first()).toContainText(
     /First frame|First Op/,
@@ -105,7 +106,7 @@ test("Mid-stream user edits (dirty search, layout, and open form draft) survive 
   page: p,
 }) => {
   await isolateOffline(p);
-  await p.goto("/?stream=demo-stream&delayMs=240");
+  await p.goto(`/?stream=demo-stream&delayMs=240&scope=${freshScope("stream-dirty")}`);
   await p.locator("[data-pa]").waitFor();
 
   await send(p, "Create a Coffee Tasting tracker");
@@ -157,7 +158,7 @@ test("Stopping a stream mid-flight aborts cleanly and writes zero cache to templ
   page: p,
 }) => {
   await isolateOffline(p);
-  await p.goto("/?stream=demo-stream&delayMs=320");
+  await p.goto(`/?stream=demo-stream&delayMs=320&scope=${freshScope("stream-abort")}`);
   await p.locator("[data-pa]").waitFor();
   await p.evaluate(() => {
     localStorage.removeItem("personal-agent.templates.2");
@@ -195,7 +196,7 @@ test("Failed stream does not pollute caches, while out-of-order and malicious fr
   await isolateOffline(p);
 
   // 1. Error stream rolls back cleanly with zero cache pollution
-  await p.goto("/?stream=demo-stream&delayMs=60&fault=error");
+  await p.goto(`/?stream=demo-stream&delayMs=60&fault=error&scope=${freshScope("stream-err")}`);
   await p.locator("[data-pa]").waitFor();
   await p.evaluate(() => {
     localStorage.removeItem("personal-agent.templates.2");
@@ -214,7 +215,7 @@ test("Failed stream does not pollute caches, while out-of-order and malicious fr
   expect(afterError.semantic).toBeNull();
 
   // 2. Malicious frame (embedded rows + grant) is rejected without polluting the valid stream
-  await p.goto("/?stream=demo-stream&delayMs=30&fault=malicious");
+  await p.goto(`/?stream=demo-stream&delayMs=30&fault=malicious&scope=${freshScope("stream-mal")}`);
   await p.locator("[data-pa]").waitFor();
   await send(p, "Build a Bug Triage board");
   await expect(p.locator('.studio[data-streaming="false"]')).toBeVisible({
@@ -224,8 +225,8 @@ test("Failed stream does not pollute caches, while out-of-order and malicious fr
   await expect(p.locator(".studio")).not.toContainText("Injected");
 
   // 3. Out-of-order & duplicate seq frames are ignored cleanly
-  await p.goto("/?stream=demo-stream&delayMs=30&fault=out_of_order");
-  await p.getByRole("button", { name: "New task", exact: true }).click();
+  await p.goto(`/?stream=demo-stream&delayMs=30&fault=out_of_order&scope=${freshScope("stream-ooo")}`);
+  await p.locator("[data-new-view]").click();
   await p.locator("[data-pa]").waitFor();
   await send(p, "Build a Sprint Board");
   await expect(p.locator('.studio[data-streaming="false"]')).toBeVisible({
@@ -283,7 +284,7 @@ test("Client gracefully falls back to /api/intent when /api/intent/stream return
     });
   });
 
-  await p.goto("/");
+  await p.goto(`/?scope=${freshScope("stream-fb")}`);
   await p.locator("[data-pa]").waitFor();
   await p.evaluate(() => {
     localStorage.setItem("personal-agent.model.2", "codex");

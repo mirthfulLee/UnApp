@@ -62,7 +62,7 @@ export function AuthUnlockModal({
         <div className="authHead">
           <ShieldCheck size={20} />
           <h2 id="unapp-auth-title">
-            {local("Unlock Personal Workspace", "解锁个人工作区")}
+            {local("Unlock Personal Space", "解锁个人空间")}
           </h2>
         </div>
         <p className="authHint">
@@ -101,7 +101,7 @@ export function AuthUnlockModal({
           >
             {busy
               ? local("Verifying…", "正在校验…")
-              : local("Unlock workspace", "解锁工作区")}
+              : local("Unlock space", "解锁空间")}
           </button>
         </div>
       </form>
