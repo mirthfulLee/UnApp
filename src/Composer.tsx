@@ -1,4 +1,5 @@
 import { Progress } from "./CoordinationProgress";
+import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import {
   useEffect,
   useLayoutEffect,
@@ -10,9 +11,12 @@ import {
 } from "react";
 import {
   ArrowUp,
+  ChevronDown,
   CornerDownLeft,
   FileText,
+  FolderOpen,
   Paperclip,
+  Settings,
   Square,
   ListPlus,
   Pencil,
@@ -170,16 +174,31 @@ function Revision({
   );
 }
 
+export type WindowFolderPickerProps = {
+  allowedDirs: string[];
+  selectedDir?: string;
+  disabled?: boolean;
+  onSelectDir: (dir: string | null) => void;
+  onManageFolders: () => void;
+};
+
+function folderBaseName(dirPath: string): string {
+  const parts = dirPath.replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] || dirPath;
+}
+
 export function Composer({
   s,
   q,
   mode,
   agentPicker,
+  folderPicker,
 }: {
   s: Workspace;
   q: Requests;
   mode: Mode;
   agentPicker?: WindowAgentPickerProps;
+  folderPicker?: WindowFolderPickerProps;
 }) {
   const task = active(s);
   const value = task ? task.input : s.goal;
@@ -558,16 +577,132 @@ export function Composer({
       </form>
       <div className="composerAttachBar">
         {agentPicker && <WindowAgentPicker {...agentPicker} />}
-        <button
-          type="button"
-          className="attachBtn"
-          data-composer-attach-btn="true"
-          aria-label={local("Attach image or text file", "添加图片或文本/数据附件")}
-          onClick={() => fileInputRef.current?.click()}
-        >
-          <Paperclip size={13} />
-          <span>{local("Attach file / paste image", "添加文件 / 粘贴图片")}</span>
-        </button>
+        <div className="composerRightTools">
+          {folderPicker &&
+            (folderPicker.allowedDirs.length > 0 ? (
+              <Dropdown.Root>
+                <Dropdown.Trigger asChild>
+                  <button
+                    type="button"
+                    className={
+                      "composerFolderBtn" +
+                      (folderPicker.selectedDir ? " active" : "")
+                    }
+                    disabled={folderPicker.disabled}
+                    data-composer-folder-picker=""
+                    data-selected-local-dir={folderPicker.selectedDir ?? ""}
+                    aria-label={
+                      folderPicker.selectedDir
+                        ? local("Linked folder", "已关联文件夹") +
+                          ": " +
+                          folderBaseName(folderPicker.selectedDir)
+                        : local("Link local folder", "关联本地文件夹")
+                    }
+                    title={
+                      folderPicker.selectedDir ||
+                      local(
+                        "Attach an allowed local folder (read-only)",
+                        "关联已授权的本地文件夹（只读）",
+                      )
+                    }
+                  >
+                    <FolderOpen size={13} />
+                    <span className="composerFolderLabel">
+                      {folderPicker.selectedDir
+                        ? folderBaseName(folderPicker.selectedDir)
+                        : local("Folder", "关联文件夹")}
+                    </span>
+                    <ChevronDown size={12} />
+                  </button>
+                </Dropdown.Trigger>
+                <Dropdown.Portal>
+                  <Dropdown.Content
+                    align="end"
+                    sideOffset={6}
+                    className="drop windowAgentMenu composerFolderMenu"
+                    data-composer-folder-menu=""
+                  >
+                    <div className="windowAgentHead">
+                      {local("Read-only local folder", "关联本地文件夹（只读）")}
+                    </div>
+                    <Dropdown.Item
+                      className="windowAgentItem"
+                      data-composer-folder-option="none"
+                      data-selected={String(!folderPicker.selectedDir)}
+                      onSelect={() => folderPicker.onSelectDir(null)}
+                    >
+                      <span className="windowAgentOptionLabel">
+                        {local("No folder", "不关联文件夹")}
+                      </span>
+                      {!folderPicker.selectedDir && (
+                        <Check size={14} className="windowAgentCheck" />
+                      )}
+                    </Dropdown.Item>
+                    <Dropdown.Separator className="dropSep" />
+                    {folderPicker.allowedDirs.map((dir) => {
+                      const isActive = folderPicker.selectedDir === dir;
+                      return (
+                        <Dropdown.Item
+                          key={dir}
+                          className="windowAgentItem"
+                          data-composer-folder-option={dir}
+                          data-selected={String(isActive)}
+                          title={dir}
+                          onSelect={() => folderPicker.onSelectDir(dir)}
+                        >
+                          <FolderOpen size={13} />
+                          <span className="composerFolderItemText">
+                            <strong>{folderBaseName(dir)}</strong>
+                            <small>{dir}</small>
+                          </span>
+                          {isActive && (
+                            <Check size={14} className="windowAgentCheck" />
+                          )}
+                        </Dropdown.Item>
+                      );
+                    })}
+                    <Dropdown.Separator className="dropSep" />
+                    <Dropdown.Item
+                      className="windowAgentItem windowAgentManage"
+                      data-composer-folder-manage="true"
+                      onSelect={folderPicker.onManageFolders}
+                    >
+                      <Settings size={14} />
+                      <span>
+                        {local("Manage allowed folders…", "管理授权文件夹…")}
+                      </span>
+                    </Dropdown.Item>
+                  </Dropdown.Content>
+                </Dropdown.Portal>
+              </Dropdown.Root>
+            ) : (
+              <button
+                type="button"
+                className="attachBtn"
+                disabled={folderPicker.disabled}
+                data-composer-folder-setup="true"
+                aria-label={local("Link local folder", "关联本地文件夹")}
+                title={local(
+                  "Add an allowed folder in Settings",
+                  "前往设置添加允许访问的本地文件夹",
+                )}
+                onClick={folderPicker.onManageFolders}
+              >
+                <FolderOpen size={13} />
+                <span>{local("Link folder", "关联文件夹")}</span>
+              </button>
+            ))}
+          <button
+            type="button"
+            className="attachBtn"
+            data-composer-attach-btn="true"
+            aria-label={local("Attach image or text file", "添加图片或文本/数据附件")}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <Paperclip size={13} />
+            <span>{local("Attach file / paste image", "添加文件 / 粘贴图片")}</span>
+          </button>
+        </div>
       </div>
     </div>
   );

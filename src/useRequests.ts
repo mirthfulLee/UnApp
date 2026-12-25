@@ -188,6 +188,7 @@ export function useRequests(
     const windowAgentId = explicitAgentId ?? windowSelection.agentId;
     const windowModelId = explicitAgentId ? undefined : windowSelection.modelId;
     const windowEffort = explicitAgentId ? undefined : windowSelection.effort;
+    const windowLocalDir = windowSelection.localDir?.trim() || undefined;
     const job: Job = {
       id: uid(),
       text,
@@ -196,6 +197,7 @@ export function useRequests(
       ...(windowAgentId ? { agentId: windowAgentId } : {}),
       ...(windowModelId ? { modelId: windowModelId } : {}),
       ...(windowEffort ? { effort: windowEffort } : {}),
+      ...(windowLocalDir ? { localDir: windowLocalDir } : {}),
     };
     if (attachments?.length) {
       jobAttachmentsRef.current.set(job.id, attachments);
@@ -462,6 +464,7 @@ export function useRequests(
             ...(job.agentId ? { agentId: job.agentId } : {}),
             ...(job.modelId ? { modelId: job.modelId } : {}),
             ...(job.effort ? { effort: job.effort } : {}),
+            ...(job.localDir ? { localDir: job.localDir } : {}),
           },
         });
         if (current.current !== client) return;

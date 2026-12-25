@@ -36,6 +36,7 @@ import {
   ShoppingBag,
   Sparkles,
   SquarePen,
+  Store,
   TriangleAlert,
 } from "lucide-react";
 import { beginUi, markUi, finishUi } from "./uiMetrics";
@@ -73,6 +74,7 @@ import {
   openTask,
   seed,
   setWindowAgent,
+  setWindowLocalDir,
   setWindowModelSelection,
   type PinRefreshInterval,
   type Task,
@@ -165,6 +167,9 @@ const HarnessPanel = lazy(() =>
 const RuntimeSettingsPanel = lazy(() =>
   import("./RuntimeSettingsPanel").then((m) => ({ default: m.RuntimeSettingsPanel })),
 );
+const ServiceStoreModal = lazy(() =>
+  import("./ServiceStorePanel").then((m) => ({ default: m.ServiceStoreModal })),
+);
 const AuthUnlockModal = lazy(() =>
   import("./AuthUnlockModal").then((m) => ({ default: m.AuthUnlockModal })),
 );
@@ -189,6 +194,7 @@ type Overlay =
   | "transcript"
   | "sidebar"
   | "settings"
+  | "serviceStore"
   | "commands"
   | "help"
   | "pin"
@@ -316,6 +322,9 @@ export function App() {
   const [agentPool, setAgentPool] = useState<AgentPoolSnapshot | null>(null);
   const agentPoolRef = useRef<AgentPoolSnapshot | null>(null);
   agentPoolRef.current = agentPool;
+  const [allowedLocalDirs, setAllowedLocalDirs] = useState<string[]>([]);
+  const allowedLocalDirsRef = useRef<string[]>([]);
+  allowedLocalDirsRef.current = allowedLocalDirs;
   const [epoch, reopen] = useState(0);
   const [rename, setRename] = useState("");
   const [steps, chooseSteps] = useState<Step[]>([]);
@@ -373,10 +382,16 @@ export function App() {
       : target
         ? target.effort
         : curState.draftEffort;
+    const storedLocalDir = target ? target.localDir : curState.draftLocalDir;
+    const localDir =
+      storedLocalDir && allowedLocalDirsRef.current.includes(storedLocalDir)
+        ? storedLocalDir
+        : undefined;
     return {
       ...(resolved.effectiveAgentId ? { agentId: resolved.effectiveAgentId } : {}),
       ...(modelId ? { modelId } : {}),
       ...(effort ? { effort } : {}),
+      ...(localDir ? { localDir } : {}),
     };
   };
   const queue = useRequests(
@@ -628,6 +643,9 @@ export function App() {
           enabledAgentIds: enabled,
           defaultAgentId: effDefault,
         });
+        if (Array.isArray(parsed.allowedLocalDirs)) {
+          setAllowedLocalDirs(parsed.allowedLocalDirs);
+        }
       })
       .catch(() => {
         /* ignore offline/unauthenticated background probe */
@@ -786,6 +804,17 @@ export function App() {
       setWindowModelSelection(n, cur?.id, { effort: nextEffort });
     });
   };
+  const currentStoredLocalDir = task ? task.localDir : s.draftLocalDir;
+  const effectiveLocalDir =
+    currentStoredLocalDir && allowedLocalDirs.includes(currentStoredLocalDir)
+      ? currentStoredLocalDir
+      : undefined;
+  const selectWindowLocalDir = (nextDir: string | null) => {
+    update((n) => {
+      const cur = active(n);
+      setWindowLocalDir(n, cur?.id, nextDir);
+    });
+  };
   const composer = () => (
     <Composer
       s={s}
@@ -822,6 +851,13 @@ export function App() {
             }
           : undefined
       }
+      folderPicker={{
+        allowedDirs: allowedLocalDirs,
+        selectedDir: effectiveLocalDir,
+        disabled: busy,
+        onSelectDir: selectWindowLocalDir,
+        onManageFolders: () => openSettings("general"),
+      }}
     />
   );
 
@@ -1015,8 +1051,8 @@ export function App() {
       : []),
     {
       id: "services",
-      label: local("Connected services", "已连接服务"),
-      run: () => openSettings("connections"),
+      label: local("Service Market", "服务市场"),
+      run: () => show("serviceStore"),
     },
     ...(testDemoUi ? [openAction("about", tr("模型设置"), { disabled: busy })] : []),
     openAction("showcase", local("Explore examples", "看看示例")),
@@ -1139,16 +1175,28 @@ export function App() {
               </button>
             )}
           </div>
-          <button
-            type="button"
-            className="paRailSettings"
-            data-settings-trigger-mobile=""
-            aria-label={settings}
-            title={settings}
-            onClick={() => openSettings("general")}
-          >
-            <Settings size={17} />
-          </button>
+          <div className="paRailMobileActions">
+            <button
+              type="button"
+              className="paRailService"
+              data-services-trigger-mobile=""
+              aria-label={local("Service Market", "服务市场")}
+              title={local("Service Market", "服务市场")}
+              onClick={() => show("serviceStore")}
+            >
+              <Store size={17} />
+            </button>
+            <button
+              type="button"
+              className="paRailSettings"
+              data-settings-trigger-mobile=""
+              aria-label={settings}
+              title={settings}
+              onClick={() => openSettings("general")}
+            >
+              <Settings size={17} />
+            </button>
+          </div>
         </div>
       )}
       <div className="paSidebarHead">
@@ -1310,6 +1358,18 @@ export function App() {
           )}
         </div>
         <div className="paRailBottom">
+          <button
+            type="button"
+            className={
+              "paRailService" + (overlay === "serviceStore" ? " active" : "")
+            }
+            data-services-trigger=""
+            aria-label={local("Service Market", "服务市场")}
+            title={local("Service Market", "服务市场")}
+            onClick={() => show("serviceStore")}
+          >
+            <Store size={18} />
+          </button>
           <button
             type="button"
             className="paRailSettings"
@@ -1725,6 +1785,11 @@ export function App() {
           </div>
         </Modal>
       )}
+      {overlay === "serviceStore" && (
+        <Lazy>
+          <ServiceStoreModal close={close} />
+        </Lazy>
+      )}
       {overlay === "settings" && (
         <Lazy>
           <RuntimeSettingsPanel
@@ -1739,6 +1804,7 @@ export function App() {
                 enabledAgentIds: snap.enabledAgentIds,
                 defaultAgentId: snap.defaultAgentId ?? snap.effectiveAgentId,
               });
+              setAllowedLocalDirs(snap.localFiles.allowedDirs ?? []);
             }}
             currentProfile={team.me}
             currentProfileIndex={meIndex}

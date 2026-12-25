@@ -243,6 +243,7 @@ export const statuses = z.strictObject({
   activeAgentId: z.string().max(48).optional(),
   defaultAgentId: z.string().max(48).optional(),
   enabledAgentIds: z.array(z.string().max(48)).max(64).optional(),
+  allowedLocalDirs: z.array(z.string().max(1024)).max(16).optional(),
   agents: z.array(unifiedAgentStatusSchema).max(64).optional(),
   codex: accessSchema,
   antigravity: accessSchema.optional(),

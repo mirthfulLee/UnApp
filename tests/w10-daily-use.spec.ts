@@ -116,12 +116,12 @@ test("W10 Runtime Settings Panel: provider switching, write-only API key redacti
     await panel.locator("[data-runtime-clear-key]").click();
     await expect(panel.locator('[data-runtime-has-api-key="false"]')).toBeVisible();
 
-    // Switch to Connections tab for local-files folder settings
-    await panel.locator('[data-settings-tab-btn="connections"]').click();
-    // Sensitive root (/) MUST be rejected with error banner
+    // Switch to General tab for Allowed local folders settings (R13)
+    await panel.locator('[data-settings-tab-btn="general"]').click();
+    // Sensitive root (/) MUST be rejected with friendly error banner
     await panel.locator("[data-runtime-local-files-root]").fill("/");
     await panel.locator("[data-runtime-save-root]").click();
-    await expect(panel.locator("[data-runtime-error]")).toContainText(/Blocked|root/i);
+    await expect(panel.locator("[data-runtime-error]")).toContainText(/Blocked|safety|安全/i);
 
     // Valid temporary directory succeeds and resets cleanly
     await panel.locator("[data-runtime-local-files-root]").fill(tempRoot);
@@ -129,7 +129,7 @@ test("W10 Runtime Settings Panel: provider switching, write-only API key redacti
     await expect(panel.locator("[data-runtime-notice]")).toBeVisible();
 
     await panel.locator("[data-runtime-reset-root]").click();
-    await expect(panel.locator("[data-runtime-notice]")).toContainText(/sample/i);
+    await expect(panel.locator("[data-runtime-notice]")).toContainText(/sample|清空/i);
 
     // Close modal and confirm our uncommitted composer draft survived the entire session!
     await p.keyboard.press("Escape");
@@ -164,7 +164,7 @@ test("W10 local-files & github two-phase controlled write UI: append_note, creat
       // Configure runtime settings to point to isolated temp root when env override is absent
       await p.getByRole("button", { name: "Settings", exact: true }).click();
       const panel = p.locator("[data-runtime-settings-panel]");
-      await panel.locator('[data-settings-tab-btn="connections"]').click();
+      await panel.locator('[data-settings-tab-btn="general"]').click();
       await panel.locator("[data-runtime-local-files-root]").fill(createdTempRoot);
       await panel.locator("[data-runtime-save-root]").click();
       await expect(panel.locator("[data-runtime-notice]")).toBeVisible();

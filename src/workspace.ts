@@ -55,6 +55,7 @@ export function openHome(s: Workspace) {
   delete s.draftAgentId;
   delete s.draftModelId;
   delete s.draftEffort;
+  delete s.draftLocalDir;
 }
 
 export function namedApp(s: Workspace, text: string) {

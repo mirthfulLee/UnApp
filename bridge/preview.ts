@@ -722,7 +722,12 @@ export const privateBridge: Plugin = {
           if (req.url === "/api/status") {
             if (raw !== "{}") return send(res, { error: "input" });
             const info = await allProviderStatuses(controller.signal);
-            return send(res, controller.signal.aborted ? { error: "timeout" } : info);
+            return send(
+              res,
+              controller.signal.aborted
+                ? { error: "timeout" }
+                : { ...info, allowedLocalDirs: effectiveAllowedLocalDirs() },
+            );
           }
           if (streamingIntent) {
             const parsed = streamCommand.safeParse(JSON.parse(raw));

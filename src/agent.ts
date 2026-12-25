@@ -191,6 +191,11 @@ export class LocalAgent extends AbstractAgent {
         ? input.forwardedProps.effort
         : undefined,
     );
+    const windowLocalDir =
+      typeof input.forwardedProps?.localDir === "string" &&
+      input.forwardedProps.localDir.trim()
+        ? input.forwardedProps.localDir.trim()
+        : undefined;
     const effectiveStreamMode: StreamMode =
       this.streamMode ??
       (input.forwardedProps?.streamMode as StreamMode | undefined) ??
@@ -264,6 +269,7 @@ export class LocalAgent extends AbstractAgent {
                   agentId: windowAgentId,
                   modelId: windowModelId,
                   effort: windowEffort,
+                  localDir: windowLocalDir,
                 },
               );
               const created = active(draft.next);
@@ -339,6 +345,7 @@ export class LocalAgent extends AbstractAgent {
             agentId: windowAgentId,
             modelId: windowModelId,
             effort: windowEffort,
+            localDir: windowLocalDir,
           });
           const created = active(draft.next);
           if (
@@ -385,6 +392,7 @@ export class LocalAgent extends AbstractAgent {
               agentId: windowAgentId,
               modelId: windowModelId,
               effort: windowEffort,
+              localDir: windowLocalDir,
             },
           );
           data.routing =
@@ -730,6 +738,7 @@ export class LocalAgent extends AbstractAgent {
             ...(windowAgentId ? { agentId: windowAgentId } : {}),
             ...(windowModelId ? { modelId: windowModelId } : {}),
             ...(windowEffort ? { effort: windowEffort } : {}),
+            ...(windowLocalDir ? { localDir: windowLocalDir } : {}),
           });
           openTask(next, decision.id);
           next.goal = "";
@@ -737,6 +746,7 @@ export class LocalAgent extends AbstractAgent {
           delete next.draftAgentId;
           delete next.draftModelId;
           delete next.draftEffort;
+          delete next.draftLocalDir;
           return finish({}, next);
         }
         if (this.flight) markUi(this.flight.id, "apply");

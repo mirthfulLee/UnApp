@@ -282,6 +282,7 @@ p {
   display: block;
 }
 .paRailAdd,
+.paRailService,
 .paRailSettings {
   width: 38px;
   height: 38px;
@@ -306,9 +307,20 @@ p {
   align-items: center;
   gap: 6px;
 }
+.paRailService:hover:not(:disabled),
 .paRailSettings:hover:not(:disabled) {
   background: #dfe8e4;
   color: var(--ink);
+}
+.paRailService.active {
+  background: var(--tint);
+  color: var(--dark);
+}
+.paRailMobileActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
 }
 .paRailMobile {
   display: flex;
@@ -336,6 +348,7 @@ p {
   display: none;
 }
 .paRailMobile .paRailAdd,
+.paRailMobile .paRailService,
 .paRailMobile .paRailSettings {
   width: 34px;
   height: 34px;

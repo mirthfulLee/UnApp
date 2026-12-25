@@ -30,6 +30,7 @@ const jobSchema = z.strictObject({
   agentId: z.string().max(48).optional(),
   modelId: z.string().regex(SAFE_MODEL_ID_RE).optional(),
   effort: z.enum(reasoningEfforts).optional(),
+  localDir: z.string().trim().min(1).max(1024).optional(),
 });
 export type Job = z.infer<typeof jobSchema>;
 export const queueKey = scoped("personal-agent.outbox.1");
@@ -83,6 +84,7 @@ function content({
   agentId,
   modelId,
   effort,
+  localDir,
   ...rest
 }: Task) {
   return rest;
@@ -136,6 +138,7 @@ export function commitRun(
         ...(now.agentId ? { agentId: now.agentId } : {}),
         ...(now.modelId ? { modelId: now.modelId } : {}),
         ...(now.effort ? { effort: now.effort } : {}),
+        ...(now.localDir ? { localDir: now.localDir } : {}),
       };
     }
     if (before.note !== changed.note) next.tasks[index].note = changed.note;

@@ -221,6 +221,67 @@
 .windowAgentManage {
   color: var(--sub);
 }
+.composerRightTools {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.composerFolderBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  max-width: min(176px, 100%);
+  padding: 0 8px;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background: white;
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  min-width: 0;
+}
+.composerFolderBtn:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--tint);
+  color: var(--dark);
+}
+.composerFolderBtn.active {
+  border-color: var(--accent);
+  background: var(--tint);
+  color: var(--dark);
+}
+.composerFolderLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composerFolderMenu {
+  max-width: min(320px, calc(100vw - 24px));
+}
+.composerFolderItemText {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.25;
+}
+.composerFolderItemText strong {
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composerFolderItemText small {
+  font-size: 11px;
+  color: var(--sub);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .attachBtn {
   display: inline-flex;
   align-items: center;

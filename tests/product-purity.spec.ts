@@ -36,7 +36,11 @@ const FORBIDDEN_PATTERNS = [
   /\bMCP\b/,
   /\bOAuth\b/,
   /\bPKCE\b/,
+  /\bAES-256-GCM\b/i,
   /\bVault\b/,
+  /\bSSRF\b/,
+  /\bEXAMINE\s+INBOX\b/i,
+  /\bJXA\b/,
   /\b0600\b/,
 ];
 
@@ -140,10 +144,13 @@ test.describe("Phase 3B Product Purity, Three-Tier Headerless Shell (R5-R12), 3-
     await expect(paRail).toBeVisible();
     const avatarImg = paRail.locator("img.paRailAvatar").first();
     await expect(avatarImg).toBeVisible();
-    const avatarLoaded = await avatarImg.evaluate(
-      (img: HTMLImageElement) => img.complete && img.naturalWidth > 0,
-    );
-    expect(avatarLoaded).toBe(true);
+    await expect
+      .poll(() =>
+        avatarImg.evaluate(
+          (img: HTMLImageElement) => img.complete && img.naturalWidth > 0,
+        ),
+      )
+      .toBe(true);
     await expect(paRail.locator("[data-pa-rail-add]")).toBeVisible();
     await expect(page.locator("[data-settings-trigger]")).toHaveCount(1);
     await expect(paRail.locator("[data-settings-trigger]")).toBeVisible();
@@ -355,16 +362,19 @@ test.describe("Phase 3B Product Purity, Three-Tier Headerless Shell (R5-R12), 3-
     await expect(page.locator("[data-pa-rail] [data-pa-rail-item]")).toHaveCount(2);
 
     // Verify all PA Rail cartoon avatar images load cleanly
-    const railLoaded = await page
-      .locator("[data-pa-rail] img.paRailAvatar")
-      .evaluateAll((imgs) =>
-        imgs.every(
-          (img) =>
-            (img as HTMLImageElement).complete &&
-            (img as HTMLImageElement).naturalWidth > 0,
-        ),
-      );
-    expect(railLoaded).toBe(true);
+    await expect
+      .poll(() =>
+        page
+          .locator("[data-pa-rail] img.paRailAvatar")
+          .evaluateAll((imgs) =>
+            imgs.every(
+              (img) =>
+                (img as HTMLImageElement).complete &&
+                (img as HTMLImageElement).naturalWidth > 0,
+            ),
+          ),
+      )
+      .toBe(true);
 
     // 4. Switch back to PA 1 via PA Rail -> PA 1's view is intact!
     await page.locator('[data-pa-rail] [data-pa-rail-item="default"]').click();
@@ -738,5 +748,233 @@ test.describe("Phase 3B Product Purity, Three-Tier Headerless Shell (R5-R12), 3-
     expect(overflow).toBe(false);
 
     expect(errors).toEqual([]);
+  });
+
+  test("Phase 4B (R13 + R16): Lazy Service Market dual entry, 7 categories / 26 plugins, offline icons, QQ IMAP & custom plugin persistence, allowed local folders & Composer localDir payload, zero jargon, 390px zero-overflow", async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(msg.text());
+    });
+
+    const tempLocalFolder = mkdtempSync(join(tmpdir(), "unapp-4b-local-dir-"));
+    const capturedIntents: Array<{ text: string; localDir?: string }> = [];
+
+    try {
+      await page.route("**/*", async (route) => {
+        const req = route.request();
+        const u = new URL(req.url());
+        if (u.origin !== PROD_PURITY_ORIGIN) return route.abort();
+        if (u.pathname === "/api/intent") {
+          const body = req.postDataJSON() as { text: string; localDir?: string };
+          capturedIntents.push({ text: body.text, localDir: body.localDir });
+          return route.fulfill({
+            json: {
+              intent: {
+                action: "createList",
+                title: "Folder Notes",
+                items: ["Read local summary"],
+              },
+            },
+          });
+        }
+        return route.continue();
+      });
+
+      const assertClean = async (label: string) => {
+        const text = await page.locator("body").innerText();
+        for (const re of FORBIDDEN_PATTERNS) {
+          expect(text, `Forbidden jargon ${re} found in ${label}`).not.toMatch(re);
+        }
+      };
+
+      await page.goto(`${PROD_PURITY_ORIGIN}/?scope=phase4b-${Date.now()}`);
+      await expect(page.locator("[data-pa]")).toBeVisible();
+
+      // 1. Entry A: PA Rail Service Market button directly above Settings
+      const serviceBtn = page.locator("[data-pa-rail] [data-services-trigger]");
+      await expect(serviceBtn).toBeVisible();
+      await serviceBtn.click();
+
+      const store = page.locator("[data-service-store]");
+      await expect(store).toBeVisible();
+      await expect(store.locator("[data-plugin-card]")).toHaveCount(26);
+      // 7 categories + All + Enabled = 9 pills
+      await expect(store.locator("[data-service-cat]")).toHaveCount(9);
+      // Local folder access must NOT appear as a service plugin
+      await expect(store.locator('[data-plugin-card="local-files"]')).toHaveCount(0);
+
+      // Verify all 26 brand icons load cleanly offline with zero broken images
+      const allIconsLoaded = await store
+        .locator("img[data-plugin-icon]")
+        .evaluateAll((imgs) =>
+          imgs.length === 26 &&
+          imgs.every(
+            (img) =>
+              (img as HTMLImageElement).complete &&
+              (img as HTMLImageElement).naturalWidth > 0,
+          ),
+        );
+      expect(allIconsLoaded).toBe(true);
+
+      // Simulate onError on first icon -> seamlessly falls back to SVG monogram badge
+      await store
+        .locator("img[data-plugin-icon]")
+        .first()
+        .evaluate((img) => img.dispatchEvent(new Event("error")));
+      await expect(store.locator("[data-plugin-icon-fallback]").first()).toBeVisible();
+
+      await assertClean("EN ServiceStoreModal all 26 cards");
+
+      // 2. Category filter & keyword search ("高德", "QQ", "Bilibili")
+      await store.locator('[data-service-cat="travel-lifestyle"]').click();
+      await expect(store.locator('[data-plugin-card="amap"]')).toBeVisible();
+      await expect(store.locator('[data-plugin-card="weather"]')).toBeVisible();
+      await store.locator('[data-service-cat="all"]').click();
+
+      const searchInput = store.locator("[data-service-search]");
+      await searchInput.fill("高德");
+      await expect(store.locator('[data-plugin-card="amap"]')).toBeVisible();
+      await searchInput.fill("QQ");
+      await expect(store.locator('[data-plugin-card="imap-mail"]')).toBeVisible();
+      await searchInput.fill("Bilibili");
+      await expect(store.locator('[data-plugin-card="bilibili"]')).toBeVisible();
+      await searchInput.fill("");
+
+      // 3. One-click toggle persistence for zero-config plugin (bilibili)
+      const biliToggle = store.locator('[data-plugin-toggle="bilibili"]');
+      await expect(biliToggle).not.toBeChecked();
+      await biliToggle.click();
+      await expect(biliToggle).toBeChecked();
+
+      // 4. Universal Email (imap-mail): select QQ preset, save email + auth code, reopen verifies configured & zero plaintext echo
+      await store.locator('[data-plugin-configure-btn="imap-mail"]').click();
+      const imapCfg = store.locator('[data-plugin-config="imap-mail"]');
+      await expect(imapCfg).toBeVisible();
+      await imapCfg.locator('[data-imap-preset="qq"]').click();
+      await imapCfg.locator('[data-plugin-field="imapUser"]').fill("alice@qq.com");
+      const imapSecret = "qq-auth-secret-9988";
+      await imapCfg.locator('[data-plugin-field="password"]').fill(imapSecret);
+      await imapCfg.locator('[data-plugin-save="imap-mail"]').click();
+      await expect(imapCfg.locator('[data-plugin-feedback="imap-mail"]')).toBeVisible();
+      // Password field cleared & never echoes plaintext
+      await expect(imapCfg.locator('[data-plugin-field="password"]')).toHaveValue("");
+      await expect(imapCfg.locator('[data-plugin-secret-saved="password"]')).toBeVisible();
+
+      // Inspect expanded configs for GitHub, Feishu, Weather, AMap, Google -> zero jargon
+      for (const pid of ["github", "feishu", "weather", "amap", "google-workspace"]) {
+        await store.locator(`[data-plugin-configure-btn="${pid}"]`).click();
+        await expect(store.locator(`[data-plugin-config="${pid}"]`)).toBeVisible();
+        await assertClean(`EN ServiceStore config ${pid}`);
+      }
+
+      // 5. Add custom service plugin -> persists -> remove cleanly
+      await store.locator("[data-toggle-add-custom]").click();
+      await store.locator("[data-custom-plugin-name]").fill("Team Daily Feed");
+      await store.locator("[data-custom-plugin-url]").fill("https://api.example.com/daily.json");
+      await store.locator("[data-custom-plugin-submit]").click();
+      await expect(store.locator('[data-plugin-card^="custom:"]')).toHaveCount(1);
+      await expect(store.locator('[data-plugin-card^="custom:"]')).toContainText("Team Daily Feed");
+
+      // Close modal & reload -> Entry B via Settings -> Service Market tab verifies persistence!
+      await page.keyboard.press("Escape");
+      await page.reload();
+      await expect(page.locator("[data-pa]")).toBeVisible();
+
+      await page.locator("[data-pa-rail] [data-settings-trigger]").click();
+      const settingsPanel = page.locator("[data-settings-panel]");
+      await expect(settingsPanel).toBeVisible();
+
+      // Switch to ZH and verify Settings -> Service Market + General are clean
+      await settingsPanel.locator('[data-runtime-lang="zh"]').click();
+      await settingsPanel.locator('[data-settings-tab-btn="connections"]').click();
+      const embeddedStore = settingsPanel.locator("[data-service-store]");
+      await expect(embeddedStore).toBeVisible();
+      await expect(embeddedStore.locator('[data-plugin-toggle="bilibili"]')).toBeChecked();
+      await expect(embeddedStore.locator('[data-plugin-card="imap-mail"]')).toHaveAttribute(
+        "data-plugin-configured",
+        "true",
+      );
+      await embeddedStore.locator('[data-plugin-configure-btn="imap-mail"]').click();
+      const reopenedImap = embeddedStore.locator('[data-plugin-config="imap-mail"]');
+      await expect(reopenedImap.locator('[data-plugin-field="imapUser"]')).toHaveValue("alice@qq.com");
+      await expect(reopenedImap.locator('[data-plugin-field="password"]')).toHaveValue("");
+      await expect(reopenedImap.locator('[data-plugin-secret-saved="password"]')).toBeVisible();
+      expect(await page.locator("body").innerText()).not.toContain(imapSecret);
+
+      // Remove custom plugin
+      const customCard = embeddedStore.locator('[data-plugin-card^="custom:"]').first();
+      await expect(customCard).toBeVisible();
+      await customCard.locator('[data-plugin-configure-btn^="custom:"]').click();
+      await customCard.locator('[data-plugin-remove^="custom:"]').click();
+      await expect(embeddedStore.locator('[data-plugin-card^="custom:"]')).toHaveCount(0);
+
+      await assertClean("ZH Settings -> Service Market");
+
+      // 6. R13: Settings -> General -> Allowed local folders (reject /, add temp dir) -> Composer folder chip carries localDir in /api/intent
+      await settingsPanel.locator('[data-settings-tab-btn="general"]').click();
+      const folderSection = settingsPanel.locator("[data-allowed-local-dirs]");
+      await expect(folderSection).toBeVisible();
+      await assertClean("ZH Settings -> General with local folders");
+
+      // Sensitive root "/" rejected with friendly message
+      await folderSection.locator("[data-allowed-dir-input]").fill("/");
+      await folderSection.locator("[data-allowed-dir-add]").click();
+      await expect(settingsPanel.locator("[data-runtime-error]")).toContainText(/安全|普通文件夹/);
+
+      // Valid isolated folder added cleanly
+      await folderSection.locator("[data-allowed-dir-input]").fill(tempLocalFolder);
+      await folderSection.locator("[data-allowed-dir-add]").click();
+      await expect(folderSection.locator("[data-allowed-dir-item]")).toHaveCount(1);
+      await page.keyboard.press("Escape");
+
+      // Composer shows folder picker dropdown -> pick authorized folder -> send request -> verify localDir carried!
+      const folderBtn = page.locator("[data-composer-folder-picker]");
+      await expect(folderBtn).toBeVisible();
+      await folderBtn.click();
+      await page
+        .locator("[data-composer-folder-menu] [data-composer-folder-option]")
+        .nth(1)
+        .click();
+      const selectedDirAttr = await folderBtn.getAttribute("data-selected-local-dir");
+      expect(selectedDirAttr).toBeTruthy();
+
+      await page.locator("[data-pa]").fill("整理这个文件夹里的笔记");
+      await page.locator(".composer .send").click();
+      await page.getByRole("button", { name: "确认改动", exact: true }).click();
+      await expect(page.locator(".checklist")).toContainText("Read local summary");
+      expect(capturedIntents.length).toBe(1);
+      expect(capturedIntents[0].localDir).toBe(selectedDirAttr);
+
+      // 7. 390px mobile zero horizontal overflow on main screen + ServiceStoreModal
+      await page.setViewportSize({ width: 390, height: 844 });
+      const mainOverflow = await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth >
+          document.documentElement.clientWidth + 1,
+      );
+      expect(mainOverflow).toBe(false);
+
+      // Open ServiceStoreModal from mobile drawer
+      await page.locator("[data-sidebar-expand]").click();
+      await page.locator("[data-services-trigger-mobile]").click();
+      await expect(page.locator("[data-service-store]")).toBeVisible();
+      const storeOverflow = await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth >
+          document.documentElement.clientWidth + 1,
+      );
+      expect(storeOverflow).toBe(false);
+
+      // Filter out only the intentional 400 from testing "/" sensitive directory rejection
+      const unexpectedErrors = errors.filter(
+        (e) => !/status of 400 \(Bad Request\)/.test(e),
+      );
+      expect(unexpectedErrors).toEqual([]);
+    } finally {
+      rmSync(tempLocalFolder, { recursive: true, force: true });
+    }
   });
 });

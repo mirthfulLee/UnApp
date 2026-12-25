@@ -13,13 +13,13 @@ import {
   LogOut,
   Monitor,
   Pencil,
-  Plug,
   Plus,
   RefreshCw,
   RotateCcw,
   Settings,
   SlidersHorizontal,
   Sparkles,
+  Store,
   Trash2,
   X,
 } from "lucide-react";
@@ -53,6 +53,9 @@ import "./runtimeSettings.css";
 
 const ConnectionsContent = lazy(() =>
   import("./FlowBoard").then((m) => ({ default: m.ConnectionsContent })),
+);
+const ServiceStorePanel = lazy(() =>
+  import("./ServiceStorePanel").then((m) => ({ default: m.ServiceStorePanel })),
 );
 const UiMetricsPanel = lazy(() =>
   import("./UiMetricsPanel").then((m) => ({ default: m.UiMetricsPanel })),
@@ -132,6 +135,7 @@ export type RuntimeSettingsSnapshot = {
   };
   localFiles: {
     configuredRoot: string | null;
+    allowedDirs?: string[];
     effectiveLabel: string;
     mode: "custom" | "sample";
     source: "env" | "config" | "sample";
@@ -308,7 +312,7 @@ export function RuntimeSettingsPanel({
   const [customArgsText, setCustomArgsText] = useState("");
   const [customModel, setCustomModel] = useState("");
 
-  // Connections: Local files folder
+  // General: Allowed local folders
   const [localFilesRoot, setLocalFilesRoot] = useState("");
 
   useEffect(() => {
@@ -329,7 +333,7 @@ export function RuntimeSettingsPanel({
     setCustomCmd(snap.customAcp.command);
     setCustomArgsText(snap.customAcp.args.join(" "));
     setCustomModel(snap.customAcp.model);
-    setLocalFilesRoot(snap.localFiles.configuredRoot ?? "");
+    setLocalFilesRoot("");
   };
 
   const onRuntimeUpdatedRef = useRef(onRuntimeUpdated);
@@ -500,6 +504,71 @@ export function RuntimeSettingsPanel({
     );
   };
 
+  const formatLocalFolderError = (rawMsg: string): string => {
+    if (
+      /system directory|credential|configuration|cannot be exposed|home directory|blocked/i.test(
+        rawMsg,
+      )
+    ) {
+      return local(
+        "Blocked for safety: system or private folders cannot be added. Please choose a regular folder (e.g. ~/Documents/notes).",
+        "出于安全保护，不能添加系统或私密目录，请换一个普通文件夹（例如 ~/Documents/notes）。",
+      );
+    }
+    if (/does not exist|not a directory|not found|ENOENT/i.test(rawMsg)) {
+      return local(
+        "Folder not found. Please check that the path exists and is a directory.",
+        "找不到这个文件夹，请确认路径存在且是一个文件夹。",
+      );
+    }
+    return rawMsg;
+  };
+
+  const allowedLocalDirs = data?.localFiles.allowedDirs ?? [];
+
+  const handleAddLocalFolder = async () => {
+    const candidate = localFilesRoot.trim();
+    if (!candidate) return;
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      const nextDirs = Array.from(new Set([...allowedLocalDirs, candidate]));
+      const updated = await postRuntimeSettings({ allowedLocalDirs: nextDirs });
+      syncForm(updated);
+      onRuntimeUpdatedRef.current?.(updated);
+      setNotice(
+        local(
+          "Local folder added. You can now attach it from any window's input bar.",
+          "已添加本地文件夹，现在可在任意窗口输入栏一键关联只读访问。",
+        ),
+      );
+    } catch (err) {
+      setError(
+        formatLocalFolderError(
+          err instanceof Error
+            ? err.message
+            : local("Failed to add folder.", "添加文件夹失败。"),
+        ),
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRemoveLocalFolder = async (dirToRemove: string) => {
+    const nextDirs = allowedLocalDirs.filter((d) => d !== dirToRemove);
+    await submitPatch(
+      { allowedLocalDirs: nextDirs },
+      local("Removed local folder access.", "已移除该本地文件夹访问权限。"),
+    );
+  };
+
+  const folderShortName = (dirPath: string) => {
+    const parts = dirPath.replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean);
+    return parts[parts.length - 1] || dirPath;
+  };
+
   const tabs: Array<{
     id: SettingsTab;
     label: string;
@@ -517,8 +586,8 @@ export function RuntimeSettingsPanel({
     },
     {
       id: "connections",
-      label: local("Connections", "已连接服务"),
-      icon: Plug,
+      label: local("Service Market", "服务市场"),
+      icon: Store,
     },
     {
       id: "personalization",
@@ -687,6 +756,127 @@ export function RuntimeSettingsPanel({
 
               <div className="rtSection">
                 <ChoiceSettings />
+              </div>
+
+              <div className="rtSection" data-allowed-local-dirs="">
+                <div className="rtSectionHead">
+                  <h3>
+                    <FolderOpen size={15} />
+                    {local("Allowed local folders", "允许助手读取的本地文件夹")}
+                  </h3>
+                  <span
+                    className={"rtBadge" + (allowedLocalDirs.length > 0 ? " ok" : "")}
+                    data-runtime-local-files-mode={
+                      allowedLocalDirs.length > 0 ? "custom" : "sample"
+                    }
+                  >
+                    {allowedLocalDirs.length > 0
+                      ? local(
+                          `${allowedLocalDirs.length} folder${allowedLocalDirs.length > 1 ? "s" : ""}`,
+                          `已授权 ${allowedLocalDirs.length} 个文件夹`,
+                        )
+                      : local("None yet", "暂未添加")}
+                  </span>
+                </div>
+                <p className="rtHint">
+                  {local(
+                    "Grant read-only access to specific folders on this device. System and private folders stay protected automatically.",
+                    "添加本机文件夹后，可在任意窗口输入栏一键关联，让助手直接只读查看其中文件（系统与私密目录自动拦截保护）。",
+                  )}
+                </p>
+
+                {allowedLocalDirs.length > 0 && (
+                  <div className="rtFolderList" data-allowed-dir-list="">
+                    {allowedLocalDirs.map((dir) => (
+                      <div
+                        key={dir}
+                        className="rtFolderRow"
+                        data-allowed-dir-item={dir}
+                      >
+                        <FolderOpen size={14} className="rtFolderIcon" />
+                        <div className="rtFolderMeta">
+                          <strong>{folderShortName(dir)}</strong>
+                          <small title={dir}>{dir}</small>
+                        </div>
+                        <button
+                          type="button"
+                          className="rtHabitForget"
+                          disabled={saving}
+                          data-allowed-dir-remove={dir}
+                          aria-label={local("Remove folder", "移除文件夹") + ": " + dir}
+                          title={local("Remove", "移除")}
+                          onClick={() => void handleRemoveLocalFolder(dir)}
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <form
+                  className="rtFolderForm"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleAddLocalFolder();
+                  }}
+                >
+                  <input
+                    className="field"
+                    type="text"
+                    placeholder={local(
+                      "e.g. ~/Documents/notes",
+                      "输入文件夹路径，例如 ~/Documents/notes",
+                    )}
+                    value={localFilesRoot}
+                    disabled={saving}
+                    data-allowed-dir-input=""
+                    data-runtime-local-files-root=""
+                    aria-label={local(
+                      "Local folder path",
+                      "本地文件夹路径",
+                    )}
+                    onChange={(e) => setLocalFilesRoot(e.target.value)}
+                  />
+                  <button
+                    type="submit"
+                    className="primary"
+                    disabled={saving || !localFilesRoot.trim()}
+                    data-allowed-dir-add=""
+                    data-runtime-save-root=""
+                  >
+                    <Plus size={14} />
+                    <span>{local("Add folder", "添加文件夹")}</span>
+                  </button>
+                  {allowedLocalDirs.length > 0 && (
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={saving}
+                      data-runtime-reset-root=""
+                      onClick={() =>
+                        void submitPatch(
+                          { allowedLocalDirs: [] },
+                          local(
+                            "Cleared allowed local folders (back to sample folder).",
+                            "已清空授权本地文件夹（恢复内置样例）。",
+                          ),
+                        )
+                      }
+                    >
+                      {local("Clear all", "清空全部")}
+                    </button>
+                  )}
+                </form>
+
+                {data?.envOverrides.localFilesRoot && (
+                  <p className="rtHint">
+                    {local(
+                      "A folder path is currently pinned by environment configuration.",
+                      "当前本地文件夹路径由环境变量优先指定。",
+                    )}
+                  </p>
+                )}
               </div>
 
               <div className="rtSection">
@@ -1486,132 +1676,9 @@ export function RuntimeSettingsPanel({
 
           {tab === "connections" && (
             <div className="rtPanel">
-              <div className="rtServiceOverview" data-connections-cards="">
-                <div className="rtServiceCard">
-                  <strong>{local("Local Folders", "本地文件夹")}</strong>
-                  <small>
-                    {local(
-                      "Read and organize notes or tables inside a folder you pick.",
-                      "读取和整理你指定文件夹里的笔记、文档或表格。",
-                    )}
-                  </small>
-                </div>
-                <div className="rtServiceCard">
-                  <strong>GitHub</strong>
-                  <small>
-                    {local(
-                      "Track issues and pull requests in clean visual views.",
-                      "在清晰的界面中查看和跟进项目问题与代码评审。",
-                    )}
-                  </small>
-                </div>
-                <div className="rtServiceCard">
-                  <strong>
-                    {local("Google Calendar & Mail", "Google 日历与邮件")}
-                  </strong>
-                  <small>
-                    {local(
-                      "Check your schedule, invitations, and spreadsheets.",
-                      "随时查看日程安排、会议邮件和在线表格。",
-                    )}
-                  </small>
-                </div>
-              </div>
-
               <div className="rtSection">
-                <div className="rtSectionHead">
-                  <h3>
-                    <FolderOpen size={15} />
-                    {local("Local Folders", "本地文件夹")}
-                  </h3>
-                  {data && (
-                    <span
-                      className="rtBadge ok"
-                      data-runtime-local-files-mode={data.localFiles.mode}
-                    >
-                      {data.localFiles.mode === "custom"
-                        ? `${local("Folder", "已指定")}: ${data.localFiles.effectiveLabel}`
-                        : local("Sample folder", "内置样例文件夹")}
-                    </span>
-                  )}
-                </div>
-                <div className="rtFormGrid">
-                  <label>
-                    <span>
-                      {local(
-                        "Pick a folder your assistant can read (system and private folders stay protected)",
-                        "指定允许读取的本地文件夹（系统目录与私密目录自动隔离保护）",
-                      )}
-                    </span>
-                    <input
-                      className="field"
-                      type="text"
-                      placeholder={local(
-                        "e.g. ~/Documents/notes (leave blank for sample folder)",
-                        "例如 ~/Documents/notes（留空使用内置样例文件夹）",
-                      )}
-                      value={localFilesRoot}
-                      disabled={saving}
-                      data-runtime-local-files-root=""
-                      onChange={(e) => setLocalFilesRoot(e.target.value)}
-                    />
-                  </label>
-                  <div className="rtInline">
-                    <button
-                      type="button"
-                      className="primary"
-                      disabled={saving}
-                      data-runtime-save-root=""
-                      onClick={() =>
-                        void submitPatch(
-                          { localFilesRoot: localFilesRoot.trim() || null },
-                          local(
-                            "Local folder updated and active immediately.",
-                            "本地文件夹设置已保存并立即生效。",
-                          ),
-                        )
-                      }
-                    >
-                      {local("Apply folder", "应用目录")}
-                    </button>
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={saving}
-                      data-runtime-reset-root=""
-                      onClick={() =>
-                        void submitPatch(
-                          { localFilesRoot: null },
-                          local(
-                            "Switched back to built-in sample folder.",
-                            "已恢复为内置样例文件夹。",
-                          ),
-                        )
-                      }
-                    >
-                      {local("Use sample folder", "恢复样例文件夹")}
-                    </button>
-                  </div>
-                  {data?.envOverrides.localFilesRoot && (
-                    <p className="rtHint">
-                      {local(
-                        "A folder path is currently pinned by environment configuration.",
-                        "当前本地文件夹路径由环境变量优先指定。",
-                      )}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              <div className="rtSection">
-                <div className="rtSectionHead">
-                  <h3>
-                    <Plug size={15} />
-                    {local("Connected Services", "已连接服务")}
-                  </h3>
-                </div>
                 <Suspense fallback={null}>
-                  <ConnectionsContent update={update} onLaunched={close} />
+                  <ServiceStorePanel compact />
                 </Suspense>
               </div>
 
@@ -1742,6 +1809,18 @@ export function RuntimeSettingsPanel({
                   </div>
                 </div>
               )}
+
+              <details className="rtDetails" data-runtime-legacy-views="">
+                <summary>
+                  <span>
+                    {local("Active view permissions", "已授权的实时视图")}
+                  </span>
+                  <ChevronDown size={14} />
+                </summary>
+                <Suspense fallback={null}>
+                  <ConnectionsContent update={update} onLaunched={close} />
+                </Suspense>
+              </details>
             </div>
           )}
 

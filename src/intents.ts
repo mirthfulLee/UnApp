@@ -70,6 +70,7 @@ export function context(
     agentId?: string;
     modelId?: string;
     effort?: ReasoningEffort;
+    localDir?: string;
   },
 ) {
   const { lists, ids } = references(s);
@@ -125,6 +126,7 @@ export function context(
     ...(extras?.agentId ? { agentId: extras.agentId } : {}),
     ...(safeModelId ? { modelId: safeModelId } : {}),
     ...(safeEffort ? { effort: safeEffort } : {}),
+    ...(extras?.localDir?.trim() ? { localDir: extras.localDir.trim() } : {}),
     text,
     today: iso(),
     activePlan: fresh ? null : ids.indexOf(s.active) + 1 || null,
@@ -180,6 +182,7 @@ export function preview(
     agentId?: string;
     modelId?: string;
     effort?: ReasoningEffort;
+    localDir?: string;
   },
 ) {
   const reg = opts?.registry ?? extensions;
@@ -402,6 +405,7 @@ export function preview(
     delete s.draftAgentId;
     delete s.draftModelId;
     delete s.draftEffort;
+    delete s.draftLocalDir;
     const created = active(s);
     if (created) {
       if (opts?.agentId) created.agentId = opts.agentId;
@@ -409,6 +413,7 @@ export function preview(
       const safeEffort = normalizeEffortOverride(opts?.effort);
       if (safeModelId) created.modelId = safeModelId;
       if (safeEffort) created.effort = safeEffort;
+      if (opts?.localDir?.trim()) created.localDir = opts.localDir.trim();
     }
   } else current.input = "";
   s.question = "";

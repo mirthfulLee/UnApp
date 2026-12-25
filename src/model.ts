@@ -13,6 +13,7 @@ type Base = {
   agentId?: string;
   modelId?: string;
   effort?: ReasoningEffort;
+  localDir?: string;
 };
 export type Plan = Base & {
   kind: "plan";
@@ -50,6 +51,7 @@ export type Task = (
   agentId?: string;
   modelId?: string;
   effort?: ReasoningEffort;
+  localDir?: string;
   pin?: { kind: "app" | "task" | "view"; read?: string; refresh?: PinRefreshMeta };
   turns?: import("./transcript.ts").Turn[];
   intentKey?: string;
@@ -67,12 +69,14 @@ export type Workspace = {
   draftAgentId?: string;
   draftModelId?: string;
   draftEffort?: ReasoningEffort;
+  draftLocalDir?: string;
 };
 
 export type WindowModelSelection = {
   agentId?: string;
   modelId?: string;
   effort?: ReasoningEffort;
+  localDir?: string;
 };
 
 /**
@@ -145,6 +149,28 @@ export function setWindowModelSelection(
     if (!patch.effort) delete s.draftEffort;
     else s.draftEffort = patch.effort;
   }
+}
+
+/**
+ * Updates the authorized read-only `localDir` associated with a specific task
+ * window (or blank draft window when `taskId` is empty). Passing `null` or `""`
+ * detaches the folder from that window.
+ */
+export function setWindowLocalDir(
+  s: Workspace,
+  taskId: string | undefined,
+  nextLocalDir: string | null | undefined,
+): void {
+  const normalized = nextLocalDir?.trim() || undefined;
+  if (taskId) {
+    const task = s.tasks.find((t) => t.id === taskId);
+    if (!task) return;
+    if (normalized) task.localDir = normalized;
+    else delete task.localDir;
+    return;
+  }
+  if (normalized) s.draftLocalDir = normalized;
+  else delete s.draftLocalDir;
 }
 
 export const uid = () => crypto.randomUUID();

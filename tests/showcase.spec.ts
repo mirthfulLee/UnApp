@@ -156,9 +156,10 @@ test("GitHub Issues (Inbox · Offline Mock) hydrates via MCP Services panel and 
   await p.goto(`/?extensions=none&scope=${freshScope("showcase-gh")}`);
   await expect(p.locator(".shell")).toHaveAttribute("data-extensions", "none");
 
-  // Open Connections tab via Settings and launch GitHub Issues (Inbox · Mock)
+  // Open Service Market tab via Settings and expand Active view permissions to launch GitHub Issues (Sample)
   await p.getByRole("button", { name: "Settings", exact: true }).click();
   await p.locator('[data-settings-tab-btn="connections"]').click();
+  await p.locator("[data-runtime-legacy-views] summary").click();
   await expect(p.locator("[data-connector-guides]")).toBeVisible();
   await p
     .getByRole("button", { name: "Open GitHub Issues (Sample)" })
@@ -172,9 +173,10 @@ test("GitHub Issues (Inbox · Offline Mock) hydrates via MCP Services panel and 
   await expect(ghInbox).toHaveAttribute("data-dataset-status", "ready");
   expect(await ghInbox.locator(".stRow").count()).toBeGreaterThan(0);
 
-  // Revoke from Connections tab in Settings -> clears the Inbox dataset immediately
+  // Revoke from Service Market -> Active view permissions -> clears the Inbox dataset immediately
   await p.getByRole("button", { name: "Settings", exact: true }).click();
   await p.locator('[data-settings-tab-btn="connections"]').click();
+  await p.locator("[data-runtime-legacy-views] summary").click();
   const ghRow = p.locator(".linkRow").filter({ hasText: "GitHub Issues & PRs" });
   await ghRow.getByRole("button", { name: "Revoke" }).click();
   await p.keyboard.press("Escape");

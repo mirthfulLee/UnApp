@@ -61,7 +61,7 @@ test("W11 Schedule, Doc (zero XSS + controlled local-files export), and Chart (p
     if (createdTempRoot) {
       await p.getByRole("button", { name: "Settings", exact: true }).click();
       const panel = p.locator("[data-runtime-settings-panel]");
-      await panel.locator('[data-settings-tab-btn="connections"]').click();
+      await panel.locator('[data-settings-tab-btn="general"]').click();
       await panel.locator("[data-runtime-local-files-root]").fill(createdTempRoot);
       await panel.locator("[data-runtime-save-root]").click();
       await expect(panel.locator("[data-runtime-notice]")).toBeVisible();
