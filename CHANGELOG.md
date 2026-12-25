@@ -9,6 +9,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Named Bookmarks, Bounded Checkpoints & Multi-Granularity Fork (`src/checkpoints.ts`, `src/BookmarkHistoryModal.tsx`)**:
+  - Automatically captures up to 12 rolling lightweight snapshots per view while permanently protecting every user-named bookmark from eviction.
+  - Added lossless bookmark preview banners (with one-click return to latest, fork from bookmark, and split-view compare), a compact bookmark capsule strip, `Cmd/Ctrl + K` global cross-window bookmark search, and a lazy-loaded **Bookmarks & History** manager.
+  - Added multi-granularity deep-clone **Fork** (from current view, any history step, or any named bookmark — plus **Fork in split view**) preserving datasets, UI filters/sorts, sliced turns, and per-window `{ agentId, modelId, effort, localDir }` with anti-collision branch naming and clickable provenance links.
+- **Main Canvas Side-by-Side Split View**:
+  - Added dual-pane **Split View** on desktop/tablet (`> 720px`) with independent per-pane interaction (including multi-level drill-down), focus tracking so the bottom composer follows the active pane, a draggable width resizer, swap/close controls, and graceful degradation to a compact **Left / Right** tab switcher on narrow mobile viewports (`<= 720px`, zero horizontal overflow at `390px`).
+- **One-Click Sanitized Standalone Interactive `.html` Share (`src/shareSnapshot.ts`)**:
+  - Added a lazy-loaded single-file `.html` snapshot exporter with zero external dependencies and full offline interactivity (live keyword search, category filtering, sorting, card/table switch, and Level-2 detail view with `< Back to list`).
+  - Strictly strips local filesystem paths, `localDir`, agent/model settings, conversation prompts, tokens/cookies, internal connector configs, and unsafe URI schemes while escaping embedded JSON against script breakout / XSS.
+- **Native Multi-Level Drill-Down Views & Zero-Token Enrichment (`src/AppDrilldownViews.tsx`, `src/Navigation.tsx`, `src/pluginClient.ts`)**:
+  - Added zero-token multi-level drill-down across Shopping (cards wall → specs/pros-cons detail → 2–4 item comparison matrix), Interactive Maps (persistent Leaflet map pins → place details & live weather → same-map driving/cycling/walking route polylines), ad-free Article Reader, read-only IMAP Mail Reader, and universal `StudioView` row drill-down.
+- **7-Category Service Market (26+ Plugins), Authorized Local Folder Sandboxes & Prefix-Stable Prompt Optimizer**:
+  - Added the lazy-loaded **Service Market** (`src/ServiceStorePanel.tsx`, `bridge/plugins/*`) spanning 7 categories and 26+ built-in global/regional plugins (including pure TLS read-only IMAP mail and custom service plugins) with dual entry points on the PA rail and Settings.
+  - Added authorized multi-folder read-only `localDir` management and per-window composer folder picker so local agents can read whitelisted directories natively inside read-only sandboxes.
+  - Added prefix-stable prompt optimization (`bridge/promptOptimizer.ts`) reducing multi-turn repeated system-prompt token overhead by up to `91.6%`.
 - **Three-Tier Headerless Spatial Shell & Everyday Copy**:
   - Introduced the three-tier spatial layout: left outer PA rail (`56px` on desktop/tablet, horizontal drawer strip on mobile `<=720px`) displaying cartoon avatars, `+` assistant creation, and the single global bottom-left Settings trigger (`Cmd/Ctrl + ,`), collapsible per-PA inner sidebar (**Pinned / 常用** & **Recent / 最近**, `+ New / 新建`), and a full-height canvas with the legacy top header bar completely removed.
   - Replaced technical wording (`Workspace / 工作区`, `SQLite`, `MCP`, `OAuth`, `PKCE`, `Vault`, `Agent 后端`) across default UI surfaces and Settings tabs with everyday language, folding advanced diagnostics and custom endpoint forms into collapsed `<details>` sections.

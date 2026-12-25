@@ -11,6 +11,8 @@ import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import {
   Archive,
   ArrowLeft,
+  ArrowLeftRight,
+  Bookmark,
   CalendarClock,
   CalendarDays,
   ChevronDown,
@@ -18,7 +20,9 @@ import {
   ChevronUp,
   CirclePlus,
   ClipboardList,
+  Columns2,
   Ellipsis,
+  GitBranch,
   GitFork,
   History,
   Library,
@@ -34,11 +38,13 @@ import {
   Route,
   Search,
   Settings,
+  Share2,
   ShoppingBag,
   Sparkles,
   SquarePen,
   Store,
   TriangleAlert,
+  X,
 } from "lucide-react";
 import { beginUi, markUi, finishUi } from "./uiMetrics";
 import { PreparePanel } from "./Preparation";
@@ -57,6 +63,15 @@ import {
   openHome,
   readKey,
 } from "./workspace";
+import {
+  bookmarkTaskState,
+  forkTaskFromWorkspace,
+  getTaskBookmarks,
+  getTaskCheckpoints,
+  materializeCheckpointTask,
+  removeTaskBookmark,
+  renameTaskBookmark,
+} from "./checkpoints";
 import { clearTemplates } from "./templates";
 import {
   getLanguage,
@@ -183,9 +198,19 @@ const Studio = lazy(() =>
 const PaProfileModal = lazy(() =>
   import("./PaProfileModal").then((m) => ({ default: m.PaProfileModal })),
 );
+const BookmarkHistoryModal = lazy(() =>
+  import("./BookmarkHistoryModal").then((m) => ({
+    default: m.BookmarkHistoryModal,
+  })),
+);
+const loadShareSnapshot = () => import("./shareSnapshot");
 const Lazy = ({ children }: { children: ReactNode }) => (
   <Suspense fallback={null}>{children}</Suspense>
 );
+
+type SplitPaneTarget =
+  | { kind: "task"; taskId: string }
+  | { kind: "bookmark"; taskId: string; checkpointId: string };
 
 type Overlay =
   | "team"
@@ -199,6 +224,7 @@ type Overlay =
   | "commands"
   | "help"
   | "pin"
+  | "bookmarks"
   | "history"
   | "goal"
   | "about"
@@ -336,6 +362,17 @@ export function App() {
   const [rename, setRename] = useState("");
   const [steps, chooseSteps] = useState<Step[]>([]);
   const scroller = useRef<HTMLDivElement>(null);
+  const rightScroller = useRef<HTMLDivElement>(null);
+  const splitContainerRef = useRef<HTMLDivElement>(null);
+  const [leftPreview, setLeftPreview] = useState<{
+    taskId: string;
+    checkpointId: string;
+  } | null>(null);
+  const [splitRight, setSplitRight] = useState<SplitPaneTarget | null>(null);
+  const [focusedPane, setFocusedPane] = useState<"left" | "right">("left");
+  const [splitRatio, setSplitRatio] = useState(0.5);
+  const [mobileSplitTab, setMobileSplitTab] = useState<"left" | "right">("left");
+  const [shareNotice, setShareNotice] = useState("");
   const [crossAppStack, setCrossAppStack] = useState<CrossAppEntry[]>([]);
   const pendingCrossAppScroll = useRef<number | null>(null);
   const s = agent.state as Workspace;
@@ -679,6 +716,38 @@ export function App() {
   const isStreamingSurface =
     !!queue.streaming && (!task || task.id === queue.streaming.task.id);
   const displayTask = isStreamingSurface ? queue.streaming!.task : task;
+  const taskBookmarks = task ? getTaskBookmarks(task) : [];
+  const activeLeftCheckpoint =
+    task && leftPreview && leftPreview.taskId === task.id
+      ? getTaskCheckpoints(task).find((cp) => cp.id === leftPreview.checkpointId)
+      : undefined;
+  const leftRenderedTask =
+    activeLeftCheckpoint && task
+      ? materializeCheckpointTask(task, activeLeftCheckpoint)
+      : displayTask;
+  const rightLiveTask = splitRight
+    ? s.tasks.find((t) => t.id === splitRight.taskId && !t.archived)
+    : undefined;
+  const rightCheckpoint =
+    splitRight?.kind === "bookmark" && rightLiveTask
+      ? getTaskCheckpoints(rightLiveTask).find(
+          (cp) => cp.id === splitRight.checkpointId,
+        )
+      : undefined;
+  const rightRenderedTask =
+    splitRight?.kind === "bookmark"
+      ? rightLiveTask && rightCheckpoint
+        ? materializeCheckpointTask(rightLiveTask, rightCheckpoint)
+        : undefined
+      : rightLiveTask;
+  const isSplitOpen = Boolean(leftRenderedTask && rightRenderedTask);
+  const effectiveFocusedPane: "left" | "right" =
+    isSplitOpen && focusedPane === "right" ? "right" : "left";
+  const focusedLiveTask =
+    effectiveFocusedPane === "right" ? rightLiveTask : task;
+  const focusedPreviewCheckpoint =
+    effectiveFocusedPane === "right" ? rightCheckpoint : activeLeftCheckpoint;
+
   const viewedTask = s.tasks.find((t) => t.id === viewed?.id);
   const readConversation = (t: Task, past = false) => {
     view({ id: t.id, past });
@@ -688,11 +757,30 @@ export function App() {
   const update: Update = queue.edit;
   const close = () => show(null);
 
-  function go(id: string) {
+  const makeTaskUpdate = (
+    targetTaskId: string,
+    readOnlyPreview = false,
+  ): Update => (fn) => {
+    if (readOnlyPreview) return;
+    update((next) => {
+      const prevActive = next.active;
+      next.active = targetTaskId;
+      try {
+        fn(next);
+      } finally {
+        if (next.active === targetTaskId) next.active = prevActive;
+      }
+    });
+  };
+
+  function go(id: string, preservePreview = false) {
     const op = crypto.randomUUID();
     beginUi(op);
     markUi(op, "render");
     requestAnimationFrame(() => finishUi(op, "reopen"));
+    if (!preservePreview) setLeftPreview(null);
+    setFocusedPane("left");
+    setMobileSplitTab("left");
     if (id === s.active) reopen((n) => n + 1);
     if (pinUnread[id]) {
       setPinUnread((prev) => {
@@ -715,6 +803,109 @@ export function App() {
       });
     }
     close();
+  }
+
+  function handleOpenBookmark(taskId: string, checkpointId: string) {
+    setLeftPreview({ taskId, checkpointId });
+    go(taskId, true);
+  }
+
+  function handleForkTask(
+    sourceTaskId: string,
+    opts?: { checkpointId?: string; openInSplit?: boolean },
+  ) {
+    let forkedId = "";
+    update((next) => {
+      const forked = forkTaskFromWorkspace(next, sourceTaskId, {
+        checkpointId: opts?.checkpointId,
+        open: !opts?.openInSplit,
+      });
+      if (forked) forkedId = forked.id;
+    });
+    if (!forkedId) return;
+    if (opts?.openInSplit) {
+      setSplitRight({ kind: "task", taskId: forkedId });
+      setFocusedPane("right");
+      setMobileSplitTab("right");
+    } else {
+      setLeftPreview(null);
+      setFocusedPane("left");
+      setMobileSplitTab("left");
+    }
+    close();
+  }
+
+  function handleOpenInSplit(target: SplitPaneTarget) {
+    setSplitRight(target);
+    setFocusedPane("right");
+    setMobileSplitTab("right");
+    close();
+  }
+
+  function handleSwapSplit() {
+    if (!splitRight || !task) return;
+    if (splitRight.kind === "task") {
+      const rightId = splitRight.taskId;
+      const leftId = task.id;
+      const prevLeftPreview = activeLeftCheckpoint
+        ? {
+            kind: "bookmark" as const,
+            taskId: leftId,
+            checkpointId: activeLeftCheckpoint.id,
+          }
+        : { kind: "task" as const, taskId: leftId };
+      setLeftPreview(null);
+      setSplitRight(prevLeftPreview);
+      update((next) => openTask(next, rightId));
+      setFocusedPane((p) => (p === "left" ? "right" : "left"));
+    } else if (splitRight.kind === "bookmark") {
+      const prevRightCp = splitRight.checkpointId;
+      const prevRightTask = splitRight.taskId;
+      const prevLeftTask = task.id;
+      setLeftPreview({ taskId: prevRightTask, checkpointId: prevRightCp });
+      setSplitRight({ kind: "task", taskId: prevLeftTask });
+      if (prevRightTask !== prevLeftTask) {
+        update((next) => openTask(next, prevRightTask));
+      }
+      setFocusedPane((p) => (p === "left" ? "right" : "left"));
+    }
+  }
+
+  function handleCloseSplit() {
+    setSplitRight(null);
+    setFocusedPane("left");
+    setMobileSplitTab("left");
+  }
+
+  function handleStartSplitResize(e: React.PointerEvent<HTMLDivElement>) {
+    const container = splitContainerRef.current;
+    if (!container) return;
+    e.preventDefault();
+    const rect = container.getBoundingClientRect();
+    const onMove = (ev: PointerEvent) => {
+      if (rect.width <= 0) return;
+      const ratio = (ev.clientX - rect.left) / rect.width;
+      setSplitRatio(Math.min(0.72, Math.max(0.28, ratio)));
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
+  async function handleShareTask(targetTask: Task, bookmarkName?: string) {
+    const mod = await loadShareSnapshot();
+    const { filename } = mod.downloadShareSnapshotHtml(targetTask, {
+      bookmarkName,
+    });
+    setShareNotice(
+      local(`Exported ${filename}`, `已导出独立网页：${filename}`),
+    );
+    setTimeout(() => {
+      setShareNotice((cur) => (cur.includes(filename) ? "" : cur));
+    }, 3200);
   }
 
   function handleOpenWorkspaceTask(
@@ -778,53 +969,89 @@ export function App() {
     .filter((x) => !x.archived && x.id !== displayTask?.id)
     .map((x) => ({ id: x.id, title: displayName(x), pinned: Boolean(x.pin) }));
 
-  const currentStoredWindowAgentId = task ? task.agentId : s.draftAgentId;
+  const currentStoredWindowAgentId = focusedLiveTask
+    ? focusedLiveTask.agentId
+    : s.draftAgentId;
   const windowAgentState = resolveWindowAgentState(
     currentStoredWindowAgentId,
     agentPool,
   );
   const currentWindowModelId = windowAgentState.fellBack
     ? undefined
-    : task
-      ? task.modelId
+    : focusedLiveTask
+      ? focusedLiveTask.modelId
       : s.draftModelId;
   const currentWindowEffort = windowAgentState.fellBack
     ? undefined
-    : task
-      ? task.effort
+    : focusedLiveTask
+      ? focusedLiveTask.effort
       : s.draftEffort;
   const selectWindowAgent = (nextAgentId: string) => {
+    const targetId = focusedLiveTask?.id;
     update((n) => {
-      const cur = active(n);
-      setWindowAgent(n, cur?.id, nextAgentId);
+      setWindowAgent(n, targetId, nextAgentId);
     });
   };
   const selectWindowModel = (nextModelId: string | null) => {
+    const targetId = focusedLiveTask?.id;
     update((n) => {
-      const cur = active(n);
-      setWindowModelSelection(n, cur?.id, { modelId: nextModelId });
+      setWindowModelSelection(n, targetId, { modelId: nextModelId });
     });
   };
   const selectWindowEffort = (nextEffort: ReasoningEffort | null) => {
+    const targetId = focusedLiveTask?.id;
     update((n) => {
-      const cur = active(n);
-      setWindowModelSelection(n, cur?.id, { effort: nextEffort });
+      setWindowModelSelection(n, targetId, { effort: nextEffort });
     });
   };
-  const currentStoredLocalDir = task ? task.localDir : s.draftLocalDir;
+  const currentStoredLocalDir = focusedLiveTask
+    ? focusedLiveTask.localDir
+    : s.draftLocalDir;
   const effectiveLocalDir =
     currentStoredLocalDir && allowedLocalDirs.includes(currentStoredLocalDir)
       ? currentStoredLocalDir
       : undefined;
   const selectWindowLocalDir = (nextDir: string | null) => {
+    const targetId = focusedLiveTask?.id;
     update((n) => {
-      const cur = active(n);
-      setWindowLocalDir(n, cur?.id, nextDir);
+      setWindowLocalDir(n, targetId, nextDir);
     });
   };
   const composer = () => (
     <Composer
       s={s}
+      targetTaskId={isSplitOpen ? focusedLiveTask?.id : undefined}
+      focusTargetLabel={
+        isSplitOpen && focusedLiveTask
+          ? (effectiveFocusedPane === "right"
+              ? local("Right pane", "右侧窗格")
+              : local("Left pane", "左侧窗格")) +
+            " · " +
+            displayName(focusedLiveTask)
+          : undefined
+      }
+      readOnlyNotice={
+        focusedPreviewCheckpoint && focusedLiveTask
+          ? {
+              label: local(
+                `Viewing bookmark "${focusedPreviewCheckpoint.bookmarkName || focusedPreviewCheckpoint.summary}" (read-only). Return to latest or fork to edit.`,
+                `正在预览书签「${focusedPreviewCheckpoint.bookmarkName || focusedPreviewCheckpoint.summary}」（只读），请返回最新状态或分叉后修改。`,
+              ),
+              onBackToLatest: () => {
+                if (effectiveFocusedPane === "right" && rightLiveTask) {
+                  setSplitRight({ kind: "task", taskId: rightLiveTask.id });
+                } else {
+                  setLeftPreview(null);
+                }
+              },
+              onForkToEdit: () =>
+                handleForkTask(focusedLiveTask.id, {
+                  checkpointId: focusedPreviewCheckpoint.id,
+                  openInSplit: effectiveFocusedPane === "right",
+                }),
+            }
+          : undefined
+      }
       q={{
         ...queue,
         submit: (text, source, ...rest) => {
@@ -1013,6 +1240,55 @@ export function App() {
         show("rename");
       },
     },
+    {
+      id: "bookmarks",
+      label: local("Bookmarks & history", "书签与历史节点"),
+      disabled: !task,
+      run: () => show("bookmarks"),
+    },
+    {
+      id: "fork",
+      label: local("Fork current view", "分叉当前界面"),
+      disabled: !task,
+      run: () =>
+        task &&
+        handleForkTask(task.id, {
+          checkpointId: activeLeftCheckpoint?.id,
+        }),
+    },
+    {
+      id: "forkSplit",
+      label: local("Fork in split view", "分叉并在分屏中打开"),
+      disabled: !task,
+      run: () =>
+        task &&
+        handleForkTask(task.id, {
+          checkpointId: activeLeftCheckpoint?.id,
+          openInSplit: true,
+        }),
+    },
+    {
+      id: "share",
+      label: local("Share standalone HTML", "分享独立交互网页 (.html)"),
+      disabled: !leftRenderedTask,
+      run: () => {
+        if (leftRenderedTask) {
+          void handleShareTask(
+            leftRenderedTask,
+            activeLeftCheckpoint?.bookmarkName,
+          );
+        }
+      },
+    },
+    ...(isSplitOpen
+      ? [
+          {
+            id: "closeSplit",
+            label: local("Close split view", "关闭左右分屏"),
+            run: handleCloseSplit,
+          },
+        ]
+      : []),
     ...(hasMultiPa
       ? [
           {
@@ -1080,6 +1356,14 @@ export function App() {
       disabled: !s.tasks.some((t) => t.id === x.original),
       run: () => go(x.original),
     })),
+    ...s.tasks.flatMap((t) =>
+      getTaskBookmarks(t).map((cp) => ({
+        id: `bookmark:${t.id}:${cp.id}`,
+        label: `${cp.bookmarkName} · ${displayName(t)}`,
+        group: local("Bookmarks", "书签"),
+        run: () => handleOpenBookmark(t.id, cp.id),
+      })),
+    ),
   ];
   const registry = new Map(actions.map((a) => [a.id, a]));
   const command = (id: string) => registry.get(id)!;
@@ -1109,9 +1393,9 @@ export function App() {
     const rowTitle = lastRefreshed
       ? `${displayName(t)} · ${local("Last refreshed", "最近刷新")}: ${new Date(lastRefreshed).toLocaleTimeString()}`
       : displayName(t);
-    return (
+    const mainButton = (
       <button
-        key={t.id}
+        key={t.archived && !isPin ? t.id : undefined}
         title={rowTitle}
         data-current={s.active === t.id}
         data-pinned-item={isPin ? t.id : undefined}
@@ -1133,6 +1417,50 @@ export function App() {
         )}
         {t.kind === "plan" && t.status === "draft" && <i title={tr("待确认")} />}
       </button>
+    );
+    if (t.archived && !isPin) return mainButton;
+    return (
+      <div key={t.id} className="sidebarRow" data-sidebar-row={t.id}>
+        {mainButton}
+        <Dropdown.Root>
+          <Dropdown.Trigger asChild>
+            <button
+              type="button"
+              className="sidebarRowMore"
+              data-sidebar-item-menu={t.id}
+              aria-label={local("More actions", "更多操作") + " · " + displayName(t)}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <Ellipsis size={14} />
+            </button>
+          </Dropdown.Trigger>
+          <Dropdown.Portal>
+            <Dropdown.Content align="end" sideOffset={4} className="drop">
+              <Dropdown.Item
+                data-sidebar-split={t.id}
+                onSelect={() => handleOpenInSplit({ kind: "task", taskId: t.id })}
+              >
+                <Columns2 size={15} />
+                {local("Open in split view", "在分屏中打开")}
+              </Dropdown.Item>
+              <Dropdown.Item
+                data-sidebar-fork={t.id}
+                onSelect={() => handleForkTask(t.id)}
+              >
+                <GitBranch size={15} />
+                {local("Fork view", "分叉为新分支")}
+              </Dropdown.Item>
+              <Dropdown.Item
+                data-sidebar-fork-split={t.id}
+                onSelect={() => handleForkTask(t.id, { openInSplit: true })}
+              >
+                <Columns2 size={15} />
+                {local("Fork in split view", "分叉并在右侧对比")}
+              </Dropdown.Item>
+            </Dropdown.Content>
+          </Dropdown.Portal>
+        </Dropdown.Root>
+      </div>
     );
   }
 
@@ -1306,6 +1634,95 @@ export function App() {
       if (updated?.kind === "mini") Object.assign(draftMini, updated);
     });
 
+  const renderSurfaceBody = (
+    surfaceTask: Task,
+    surfaceUpdate: Update,
+    panePrefix: string,
+    paneScrollerRef: React.RefObject<HTMLDivElement | null>,
+    isPaneStreaming: boolean,
+  ) =>
+    surfaceTask.kind === "decision" ? (
+      hasMultiPa ? (
+        <Lazy>
+          <DecisionBoard task={surfaceTask} update={surfaceUpdate} />
+        </Lazy>
+      ) : (
+        <div className="empty">
+          {local("Multi-PA extension is disabled.", "多 PA 扩展已关闭。")}
+        </div>
+      )
+    ) : surfaceTask.kind === "plan" ? (
+      <Lazy>
+        <Schedule
+          s={s}
+          p={surfaceTask}
+          update={surfaceUpdate}
+          open={() => show("timeline")}
+        />
+      </Lazy>
+    ) : surfaceTask.kind === "discover" ? (
+      <Lazy>
+        <Explorer
+          key={panePrefix + surfaceTask.id + epoch}
+          task={surfaceTask}
+          update={surfaceUpdate}
+        />
+      </Lazy>
+    ) : surfaceTask.kind === "mini" ? (
+      <Lazy>
+        <Studio
+          key={panePrefix + surfaceTask.id}
+          task={surfaceTask}
+          viewport={viewport}
+          update={isPaneStreaming ? streamUpdate : surfaceUpdate}
+          progressive={queue.progressiveId === surfaceTask.id}
+          streaming={isPaneStreaming}
+          streamOpCount={
+            isPaneStreaming ? queue.streaming?.opCount : undefined
+          }
+          onStopStream={isPaneStreaming ? queue.stop : undefined}
+          formDraft={panePrefix === "left:" ? queue.formDraft : undefined}
+          onDraftFieldChange={
+            panePrefix === "left:" ? queue.markDraftField : undefined
+          }
+          onClearFormDraft={
+            panePrefix === "left:" ? queue.clearFormDraft : undefined
+          }
+          onSelectedChange={
+            panePrefix === "left:" ? queue.markSelected : undefined
+          }
+          onSurfaceStateChange={
+            panePrefix === "left:" ? queue.reportSurfaceState : undefined
+          }
+          workspaceTargets={workspaceJumpTargets}
+          onOpenWorkspaceTask={handleOpenWorkspaceTask}
+          getScrollTop={() => paneScrollerRef.current?.scrollTop ?? 0}
+          setScrollTop={(top) => {
+            if (paneScrollerRef.current) paneScrollerRef.current.scrollTop = top;
+          }}
+          windowAgentId={windowAgentState.effectiveAgentId}
+        />
+      </Lazy>
+    ) : surfaceTask.kind === "flow" ? (
+      <Lazy>
+        <FlowBoard
+          key={panePrefix + surfaceTask.id}
+          task={surfaceTask}
+          update={surfaceUpdate}
+        />
+      </Lazy>
+    ) : (
+      <Lazy>
+        <Checklist
+          key={panePrefix + surfaceTask.id}
+          list={surfaceTask}
+          update={surfaceUpdate}
+        />
+      </Lazy>
+    );
+
+  const otherSplitCandidates = opened.filter((x) => x.id !== task?.id);
+
   return (
     <div
       className={"shell" + (closed ? " collapsed" : "")}
@@ -1416,260 +1833,708 @@ export function App() {
             </span>
           </div>
         )}
+        {shareNotice && (
+          <div className="shareToast" role="status" data-share-toast="">
+            <Share2 size={14} />
+            <span>{shareNotice}</span>
+          </div>
+        )}
         <div className="columns">
           <section className="board" aria-label={tr("当前任务")}>
-            <div className="scroller" ref={scroller}>
-              {!displayTask ? (
-                <div className="home">
-                  <img
-                    className="homeAvatar"
-                    width="56"
-                    height="56"
-                    src={meAvatar.src}
-                    alt={team.me.name}
-                  />
-                  <h1>{local("What would you like to do?", "今天想做什么？")}</h1>
-                  {composer()}
-                  <PreparePanel queue={queue} mode={mode} />
-                  <div className="suggestions">
-                    {(
-                      [
-                        [
-                          local(
-                            "Track popular AI agent projects on GitHub",
-                            "关注 GitHub 热门 Agent 项目",
-                          ),
-                          GitFork,
-                        ],
-                        [
-                          local("Build a reading tracker", "做一个阅读进度应用"),
-                          PanelsTopLeft,
-                        ],
-                        [
-                          local(
-                            "Create a travel list: Passport, Tickets",
-                            "新建旅行清单：机票、护照",
-                          ),
-                          ListChecks,
-                        ],
-                      ] as const
-                    ).map(([x, Icon]) => (
-                      <button
-                        key={x}
-                        disabled={busy}
-                        onClick={() => {
-                          update((n) => {
-                            n.goal = x;
-                            n.question = "";
-                          });
-                          focus();
-                        }}
-                      >
-                        <Icon />
-                        {x}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      className="showcaseChip"
-                      data-showcase-trigger=""
-                      onClick={command("showcase").run}
-                    >
-                      <Sparkles size={15} />
-                      <span>{local("Explore examples", "看看示例")}</span>
-                    </button>
-                    <button {...bind("goal")}>
-                      <Ellipsis />
-                      {command("goal").label}
-                    </button>
-                  </div>
-                  {opened.length > 0 && (
-                    <button className="homeBack" onClick={() => go(opened[0].id)}>
-                      <ArrowLeft />
-                      {displayName(opened[0])}
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <div
-                  className={displayTask.kind === "mini" ? "inner studioInner" : "inner"}
+            {isSplitOpen && leftRenderedTask && rightRenderedTask && (
+              <div className="splitMobileTabs" data-split-mobile-tabs="">
+                <button
+                  type="button"
+                  data-split-mobile-tab="left"
+                  aria-pressed={mobileSplitTab === "left"}
+                  onClick={() => {
+                    setMobileSplitTab("left");
+                    setFocusedPane("left");
+                  }}
                 >
-                  {task && (
-                    <div className="surfaceActionStrip" data-surface-actions="">
-                      <IconButton
-                        data-surface-pin=""
-                        label={pinLabel}
-                        {...bind("pin")}
-                      >
-                        {task.pin || pinnedScene ? (
-                          <PinOff size={16} />
-                        ) : (
-                          <Pin size={16} />
-                        )}
-                      </IconButton>
-                      {plan && (
-                        <IconButton
-                          className="narrow"
-                          label={tr("查看日程")}
-                          onClick={() => show("timeline")}
+                  {local("Left", "左")} · {displayName(leftRenderedTask)}
+                </button>
+                <button
+                  type="button"
+                  data-split-mobile-tab="right"
+                  aria-pressed={mobileSplitTab === "right"}
+                  onClick={() => {
+                    setMobileSplitTab("right");
+                    setFocusedPane("right");
+                  }}
+                >
+                  {local("Right", "右")} ·{" "}
+                  {rightCheckpoint?.bookmarkName || displayName(rightRenderedTask)}
+                </button>
+                <button
+                  type="button"
+                  className="icon splitMobileClose"
+                  aria-label={local("Close split view", "关闭分屏")}
+                  onClick={handleCloseSplit}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            )}
+            <div
+              ref={splitContainerRef}
+              className={isSplitOpen ? "splitWorkspace" : "singleWorkspace"}
+              data-split-view={isSplitOpen ? "true" : "false"}
+              data-focused-pane={effectiveFocusedPane}
+            >
+              <div
+                className={
+                  "splitPane splitPaneLeft" +
+                  (isSplitOpen && effectiveFocusedPane === "left"
+                    ? " focused"
+                    : "") +
+                  (isSplitOpen && mobileSplitTab !== "left"
+                    ? " mobileHidden"
+                    : "")
+                }
+                data-split-pane="left"
+                data-pane-focused={String(effectiveFocusedPane === "left")}
+                style={
+                  isSplitOpen
+                    ? { flexBasis: `${(splitRatio * 100).toFixed(2)}%` }
+                    : undefined
+                }
+                onMouseDown={() => {
+                  if (isSplitOpen && focusedPane !== "left") {
+                    setFocusedPane("left");
+                  }
+                }}
+              >
+                <div className="scroller" ref={scroller}>
+                  {!leftRenderedTask ? (
+                    <div className="home">
+                      <img
+                        className="homeAvatar"
+                        width="56"
+                        height="56"
+                        src={meAvatar.src}
+                        alt={team.me.name}
+                      />
+                      <h1>{local("What would you like to do?", "今天想做什么？")}</h1>
+                      {composer()}
+                      <PreparePanel queue={queue} mode={mode} />
+                      <div className="suggestions">
+                        {(
+                          [
+                            [
+                              local(
+                                "Track popular AI agent projects on GitHub",
+                                "关注 GitHub 热门 Agent 项目",
+                              ),
+                              GitFork,
+                            ],
+                            [
+                              local("Build a reading tracker", "做一个阅读进度应用"),
+                              PanelsTopLeft,
+                            ],
+                            [
+                              local(
+                                "Create a travel list: Passport, Tickets",
+                                "新建旅行清单：机票、护照",
+                              ),
+                              ListChecks,
+                            ],
+                          ] as const
+                        ).map(([x, Icon]) => (
+                          <button
+                            key={x}
+                            disabled={busy}
+                            onClick={() => {
+                              update((n) => {
+                                n.goal = x;
+                                n.question = "";
+                              });
+                              focus();
+                            }}
+                          >
+                            <Icon />
+                            {x}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          className="showcaseChip"
+                          data-showcase-trigger=""
+                          onClick={command("showcase").run}
                         >
-                          <CalendarDays size={16} />
-                        </IconButton>
+                          <Sparkles size={15} />
+                          <span>{local("Explore examples", "看看示例")}</span>
+                        </button>
+                        <button {...bind("goal")}>
+                          <Ellipsis />
+                          {command("goal").label}
+                        </button>
+                      </div>
+                      {opened.length > 0 && (
+                        <button className="homeBack" onClick={() => go(opened[0].id)}>
+                          <ArrowLeft />
+                          {displayName(opened[0])}
+                        </button>
                       )}
-                      <Dropdown.Root>
-                        <Dropdown.Trigger asChild>
+                    </div>
+                  ) : (
+                    <div
+                      className={
+                        leftRenderedTask.kind === "mini"
+                          ? "inner studioInner"
+                          : "inner"
+                      }
+                    >
+                      {task && (
+                        <div className="surfaceActionStrip" data-surface-actions="">
                           <button
                             type="button"
-                            className="icon"
-                            data-surface-more=""
-                            aria-label={tr("更多选项")}
+                            className={
+                              "surfacePillBtn" +
+                              (taskBookmarks.length ? " active" : "")
+                            }
+                            data-surface-bookmark=""
+                            aria-label={local("Bookmarks", "书签")}
+                            title={local("Bookmarks & history", "书签与历史节点")}
+                            onClick={() => show("bookmarks")}
                           >
-                            <Ellipsis size={16} />
+                            <Bookmark size={14} />
+                            <span>{local("Bookmark", "书签")}</span>
+                            {taskBookmarks.length > 0 && (
+                              <b className="surfacePillCount">
+                                {taskBookmarks.length}
+                              </b>
+                            )}
                           </button>
-                        </Dropdown.Trigger>
-                        <Dropdown.Portal>
-                          <Dropdown.Content
-                            align="end"
-                            sideOffset={6}
-                            className="drop"
+                          <button
+                            type="button"
+                            className="surfacePillBtn"
+                            data-surface-fork=""
+                            aria-label={local("Fork view", "分叉")}
+                            title={local("Fork into an independent branch", "分叉为独立新窗口")}
+                            onClick={() =>
+                              handleForkTask(task.id, {
+                                checkpointId: activeLeftCheckpoint?.id,
+                              })
+                            }
                           >
-                            <Dropdown.Item {...bind("pin")}>
-                              {task.pin || pinnedScene ? <PinOff /> : <Pin />}
-                              {task.pin || pinnedScene
-                                ? local("Unpin", "取消固定")
-                                : local("Pin to favorites", "固定到常用")}
-                            </Dropdown.Item>
-                            <Dropdown.Item {...bind("rename")}>
-                              <SquarePen />
-                              {command("rename").label}
-                            </Dropdown.Item>
-                            <Dropdown.Item {...bind("archive")}>
-                              <Archive />
-                              {closeTask}
-                            </Dropdown.Item>
-                          </Dropdown.Content>
-                        </Dropdown.Portal>
-                      </Dropdown.Root>
-                    </div>
-                  )}
-                  {activeCrossAppReturn && (
-                    <div
-                      className="crossAppBanner"
-                      data-cross-app-return="true"
-                      data-from-task-id={activeCrossAppReturn.fromTaskId}
-                      role="region"
-                      aria-label={local("Cross-app navigation", "跨应用返回路径")}
-                    >
-                      <button
-                        type="button"
-                        className="secondary crossAppBackBtn"
-                        onClick={handleCrossAppBack}
-                      >
-                        <ArrowLeft size={15} />
-                        {local(
-                          `Back to ${activeCrossAppReturn.fromTitle}`,
-                          `返回上一应用：${activeCrossAppReturn.fromTitle}`,
-                        )}
-                      </button>
-                      <span className="crossAppMeta">
-                        {local(
-                          `Opened from ${activeCrossAppReturn.fromTitle}`,
-                          `由「${activeCrossAppReturn.fromTitle}」跳转而来`,
-                        )}
-                        {typeof activeCrossAppReturn.params?.search === "string" &&
-                          activeCrossAppReturn.params.search && (
-                            <span className="stBadge">
-                              {local("Filter:", "预设筛选：")}{" "}
-                              {activeCrossAppReturn.params.search}
+                            <GitBranch size={14} />
+                            <span>{local("Fork", "分叉")}</span>
+                          </button>
+                          <Dropdown.Root>
+                            <Dropdown.Trigger asChild>
+                              <button
+                                type="button"
+                                className={
+                                  "surfacePillBtn" + (isSplitOpen ? " active" : "")
+                                }
+                                data-surface-split=""
+                                aria-label={local("Split view", "分屏")}
+                                title={local("Side-by-side split view", "左右分屏对比")}
+                              >
+                                <Columns2 size={14} />
+                                <span>{local("Split", "分屏")}</span>
+                              </button>
+                            </Dropdown.Trigger>
+                            <Dropdown.Portal>
+                              <Dropdown.Content
+                                align="end"
+                                sideOffset={6}
+                                className="drop splitMenu"
+                                data-split-menu=""
+                              >
+                                {isSplitOpen && (
+                                  <>
+                                    <Dropdown.Item
+                                      data-split-menu-close=""
+                                      onSelect={handleCloseSplit}
+                                    >
+                                      <X size={15} />
+                                      {local("Close split view", "关闭左右分屏")}
+                                    </Dropdown.Item>
+                                    <Dropdown.Separator className="dropSep" />
+                                  </>
+                                )}
+                                <Dropdown.Item
+                                  data-split-option-fork=""
+                                  onSelect={() =>
+                                    handleForkTask(task.id, {
+                                      checkpointId: activeLeftCheckpoint?.id,
+                                      openInSplit: true,
+                                    })
+                                  }
+                                >
+                                  <GitBranch size={15} />
+                                  {local(
+                                    "Fork & open on right",
+                                    "分叉并在右侧分屏打开",
+                                  )}
+                                </Dropdown.Item>
+                                {taskBookmarks.length > 0 && (
+                                  <>
+                                    <Dropdown.Separator className="dropSep" />
+                                    <div className="splitMenuHead">
+                                      {local(
+                                        "Compare with bookmark",
+                                        "与本窗口书签对比",
+                                      )}
+                                    </div>
+                                    {taskBookmarks.map((cp) => (
+                                      <Dropdown.Item
+                                        key={cp.id}
+                                        data-split-option-bookmark={cp.id}
+                                        onSelect={() =>
+                                          handleOpenInSplit({
+                                            kind: "bookmark",
+                                            taskId: task.id,
+                                            checkpointId: cp.id,
+                                          })
+                                        }
+                                      >
+                                        <Bookmark size={14} />
+                                        {cp.bookmarkName}
+                                      </Dropdown.Item>
+                                    ))}
+                                  </>
+                                )}
+                                {otherSplitCandidates.length > 0 && (
+                                  <>
+                                    <Dropdown.Separator className="dropSep" />
+                                    <div className="splitMenuHead">
+                                      {local(
+                                        "Open another view on right",
+                                        "在右侧打开其他界面",
+                                      )}
+                                    </div>
+                                    {otherSplitCandidates.slice(0, 8).map((cand) => (
+                                      <Dropdown.Item
+                                        key={cand.id}
+                                        data-split-option-task={cand.id}
+                                        onSelect={() =>
+                                          handleOpenInSplit({
+                                            kind: "task",
+                                            taskId: cand.id,
+                                          })
+                                        }
+                                      >
+                                        <PanelsTopLeft size={14} />
+                                        {displayName(cand)}
+                                      </Dropdown.Item>
+                                    ))}
+                                  </>
+                                )}
+                              </Dropdown.Content>
+                            </Dropdown.Portal>
+                          </Dropdown.Root>
+                          <button
+                            type="button"
+                            className="surfacePillBtn"
+                            data-surface-share=""
+                            aria-label={local("Share", "分享")}
+                            title={local(
+                              "Download standalone interactive .html page",
+                              "一键脱敏导出独立可交互 .html 小网页",
+                            )}
+                            onClick={() =>
+                              void handleShareTask(
+                                leftRenderedTask,
+                                activeLeftCheckpoint?.bookmarkName,
+                              )
+                            }
+                          >
+                            <Share2 size={14} />
+                            <span>{local("Share", "分享")}</span>
+                          </button>
+                          <IconButton
+                            data-surface-pin=""
+                            label={pinLabel}
+                            {...bind("pin")}
+                          >
+                            {task.pin || pinnedScene ? (
+                              <PinOff size={16} />
+                            ) : (
+                              <Pin size={16} />
+                            )}
+                          </IconButton>
+                          {plan && (
+                            <IconButton
+                              className="narrow"
+                              label={tr("查看日程")}
+                              onClick={() => show("timeline")}
+                            >
+                              <CalendarDays size={16} />
+                            </IconButton>
+                          )}
+                          <Dropdown.Root>
+                            <Dropdown.Trigger asChild>
+                              <button
+                                type="button"
+                                className="icon"
+                                data-surface-more=""
+                                aria-label={tr("更多选项")}
+                              >
+                                <Ellipsis size={16} />
+                              </button>
+                            </Dropdown.Trigger>
+                            <Dropdown.Portal>
+                              <Dropdown.Content
+                                align="end"
+                                sideOffset={6}
+                                className="drop"
+                              >
+                                <Dropdown.Item
+                                  onSelect={() => show("bookmarks")}
+                                >
+                                  <Bookmark />
+                                  {local("Bookmarks & history", "书签与历史节点")}
+                                </Dropdown.Item>
+                                <Dropdown.Item
+                                  onSelect={() =>
+                                    handleForkTask(task.id, {
+                                      checkpointId: activeLeftCheckpoint?.id,
+                                    })
+                                  }
+                                >
+                                  <GitBranch />
+                                  {local("Fork view", "分叉当前界面")}
+                                </Dropdown.Item>
+                                <Dropdown.Item
+                                  onSelect={() =>
+                                    void handleShareTask(
+                                      leftRenderedTask,
+                                      activeLeftCheckpoint?.bookmarkName,
+                                    )
+                                  }
+                                >
+                                  <Share2 />
+                                  {local("Share standalone HTML", "分享独立网页 (.html)")}
+                                </Dropdown.Item>
+                                <Dropdown.Separator className="dropSep" />
+                                <Dropdown.Item {...bind("pin")}>
+                                  {task.pin || pinnedScene ? <PinOff /> : <Pin />}
+                                  {task.pin || pinnedScene
+                                    ? local("Unpin", "取消固定")
+                                    : local("Pin to favorites", "固定到常用")}
+                                </Dropdown.Item>
+                                <Dropdown.Item {...bind("rename")}>
+                                  <SquarePen />
+                                  {command("rename").label}
+                                </Dropdown.Item>
+                                <Dropdown.Item {...bind("archive")}>
+                                  <Archive />
+                                  {closeTask}
+                                </Dropdown.Item>
+                              </Dropdown.Content>
+                            </Dropdown.Portal>
+                          </Dropdown.Root>
+                        </div>
+                      )}
+                      {task?.forkedFrom && (
+                        <div
+                          className="forkOriginBar"
+                          data-forked-from={task.forkedFrom.taskId}
+                        >
+                          <GitBranch size={13} />
+                          {s.tasks.some((x) => x.id === task.forkedFrom!.taskId) ? (
+                            <button
+                              type="button"
+                              className="forkOriginLink"
+                              data-forked-from-link={task.forkedFrom.taskId}
+                              onClick={() => go(task.forkedFrom!.taskId)}
+                            >
+                              {local("Forked from: ", "分叉自：")}
+                              {task.forkedFrom.title}
+                              {task.forkedFrom.label
+                                ? ` · ${task.forkedFrom.label}`
+                                : ""}
+                            </button>
+                          ) : (
+                            <span
+                              className="forkOriginDeleted"
+                              data-forked-from-deleted="true"
+                            >
+                              {local("Forked from: ", "分叉自：")}
+                              {task.forkedFrom.title}
+                              {task.forkedFrom.label
+                                ? ` · ${task.forkedFrom.label}`
+                                : ""}
                             </span>
                           )}
-                      </span>
+                        </div>
+                      )}
+                      {task && taskBookmarks.length > 0 && (
+                        <div
+                          className="bookmarkCapsuleStrip"
+                          data-bookmark-strip=""
+                          aria-label={local("Named bookmarks", "命名书签")}
+                        >
+                          <span className="bmStripLabel">
+                            <Bookmark size={12} />
+                            {local("Bookmarks", "书签")}
+                          </span>
+                          {taskBookmarks.map((cp) => {
+                            const isSelected = activeLeftCheckpoint?.id === cp.id;
+                            return (
+                              <button
+                                key={cp.id}
+                                type="button"
+                                className={
+                                  "bmCapsule" + (isSelected ? " active" : "")
+                                }
+                                data-bookmark-pill={cp.id}
+                                aria-pressed={isSelected}
+                                onClick={() =>
+                                  isSelected
+                                    ? setLeftPreview(null)
+                                    : setLeftPreview({
+                                        taskId: task.id,
+                                        checkpointId: cp.id,
+                                      })
+                                }
+                              >
+                                {cp.bookmarkName}
+                              </button>
+                            );
+                          })}
+                          <button
+                            type="button"
+                            className="bmCapsuleManage"
+                            data-bookmark-manage=""
+                            onClick={() => show("bookmarks")}
+                          >
+                            <Plus size={12} />
+                            {local("Manage", "管理")}
+                          </button>
+                        </div>
+                      )}
+                      {task && activeLeftCheckpoint && (
+                        <div
+                          className="bookmarkPreviewBanner"
+                          role="status"
+                          data-bookmark-preview-banner=""
+                        >
+                          <div className="bmPreviewText">
+                            <Bookmark size={15} />
+                            <span>
+                              {activeLeftCheckpoint.bookmarkName
+                                ? local(
+                                    `Viewing bookmark: ${activeLeftCheckpoint.bookmarkName}`,
+                                    `正在查看书签：${activeLeftCheckpoint.bookmarkName}`,
+                                  )
+                                : local(
+                                    `Viewing snapshot: ${activeLeftCheckpoint.summary}`,
+                                    `正在查看历史快照：${activeLeftCheckpoint.summary}`,
+                                  )}
+                            </span>
+                          </div>
+                          <div className="bmPreviewActions">
+                            <button
+                              type="button"
+                              className="primary bmPreviewBtn"
+                              data-bookmark-exit-preview=""
+                              onClick={() => setLeftPreview(null)}
+                            >
+                              {local("Back to latest", "返回最新状态")}
+                            </button>
+                            <button
+                              type="button"
+                              className="secondary bmPreviewBtn"
+                              data-bookmark-fork=""
+                              onClick={() =>
+                                handleForkTask(task.id, {
+                                  checkpointId: activeLeftCheckpoint.id,
+                                })
+                              }
+                            >
+                              <GitBranch size={13} />
+                              {local("Fork from bookmark", "从此书签分叉")}
+                            </button>
+                            <button
+                              type="button"
+                              className="secondary bmPreviewBtn"
+                              data-bookmark-split-compare=""
+                              onClick={() => {
+                                const cpId = activeLeftCheckpoint.id;
+                                setLeftPreview(null);
+                                handleOpenInSplit({
+                                  kind: "bookmark",
+                                  taskId: task.id,
+                                  checkpointId: cpId,
+                                });
+                              }}
+                            >
+                              <Columns2 size={13} />
+                              {local("Compare in split", "在分屏中对比")}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      {activeCrossAppReturn && (
+                        <div
+                          className="crossAppBanner"
+                          data-cross-app-return="true"
+                          data-from-task-id={activeCrossAppReturn.fromTaskId}
+                          role="region"
+                          aria-label={local("Cross-app navigation", "跨应用返回路径")}
+                        >
+                          <button
+                            type="button"
+                            className="secondary crossAppBackBtn"
+                            onClick={handleCrossAppBack}
+                          >
+                            <ArrowLeft size={15} />
+                            {local(
+                              `Back to ${activeCrossAppReturn.fromTitle}`,
+                              `返回上一应用：${activeCrossAppReturn.fromTitle}`,
+                            )}
+                          </button>
+                          <span className="crossAppMeta">
+                            {local(
+                              `Opened from ${activeCrossAppReturn.fromTitle}`,
+                              `由「${activeCrossAppReturn.fromTitle}」跳转而来`,
+                            )}
+                            {typeof activeCrossAppReturn.params?.search ===
+                              "string" &&
+                              activeCrossAppReturn.params.search && (
+                                <span className="stBadge">
+                                  {local("Filter:", "预设筛选：")}{" "}
+                                  {activeCrossAppReturn.params.search}
+                                </span>
+                              )}
+                          </span>
+                        </div>
+                      )}
+                      {renderSurfaceBody(
+                        leftRenderedTask,
+                        makeTaskUpdate(
+                          leftRenderedTask.id,
+                          Boolean(activeLeftCheckpoint),
+                        ),
+                        activeLeftCheckpoint
+                          ? `left-bm:${activeLeftCheckpoint.id}:`
+                          : "left:",
+                        scroller,
+                        isStreamingSurface && !activeLeftCheckpoint,
+                      )}
                     </div>
                   )}
-                  {displayTask.kind === "decision" ? (
-                    hasMultiPa ? (
-                      <Lazy>
-                        <DecisionBoard task={displayTask} update={update} />
-                      </Lazy>
-                    ) : (
-                      <div className="empty">
-                        {local("Multi-PA extension is disabled.", "多 PA 扩展已关闭。")}
-                      </div>
-                    )
-                  ) : displayTask.kind === "plan" ? (
-                    <Lazy>
-                      <Schedule
-                        s={s}
-                        p={displayTask}
-                        update={update}
-                        open={() => show("timeline")}
-                      />
-                    </Lazy>
-                  ) : displayTask.kind === "discover" ? (
-                    <Lazy>
-                      <Explorer
-                        key={displayTask.id + epoch}
-                        task={displayTask}
-                        update={update}
-                      />
-                    </Lazy>
-                  ) : displayTask.kind === "mini" ? (
-                    <Lazy>
-                      <Studio
-                        key={displayTask.id}
-                        task={displayTask}
-                        viewport={viewport}
-                        update={isStreamingSurface ? streamUpdate : update}
-                        progressive={queue.progressiveId === displayTask.id}
-                        streaming={isStreamingSurface}
-                        streamOpCount={
-                          isStreamingSurface ? queue.streaming?.opCount : undefined
-                        }
-                        onStopStream={isStreamingSurface ? queue.stop : undefined}
-                        formDraft={queue.formDraft}
-                        onDraftFieldChange={queue.markDraftField}
-                        onClearFormDraft={queue.clearFormDraft}
-                        onSelectedChange={queue.markSelected}
-                        onSurfaceStateChange={queue.reportSurfaceState}
-                        workspaceTargets={workspaceJumpTargets}
-                        onOpenWorkspaceTask={handleOpenWorkspaceTask}
-                        getScrollTop={() => scroller.current?.scrollTop ?? 0}
-                        setScrollTop={(top) => {
-                          if (scroller.current) scroller.current.scrollTop = top;
-                        }}
-                        windowAgentId={windowAgentState.effectiveAgentId}
-                      />
-                    </Lazy>
-                  ) : displayTask.kind === "flow" ? (
-                    <Lazy>
-                      <FlowBoard
-                        key={displayTask.id}
-                        task={displayTask}
-                        update={update}
-                      />
-                    </Lazy>
-                  ) : (
-                    <Lazy>
-                      <Checklist
-                        key={displayTask.id}
-                        list={displayTask}
-                        update={update}
-                      />
-                    </Lazy>
-                  )}
                 </div>
+              </div>
+              {isSplitOpen && rightRenderedTask && rightLiveTask && (
+                <>
+                  <div
+                    className="splitResizer"
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label={local("Resize split panes", "拖拽调整分屏宽度")}
+                    data-split-resizer=""
+                    onPointerDown={handleStartSplitResize}
+                    onDoubleClick={() => setSplitRatio(0.5)}
+                  />
+                  <div
+                    className={
+                      "splitPane splitPaneRight" +
+                      (effectiveFocusedPane === "right" ? " focused" : "") +
+                      (mobileSplitTab !== "right" ? " mobileHidden" : "")
+                    }
+                    data-split-pane="right"
+                    data-pane-focused={String(effectiveFocusedPane === "right")}
+                    style={{
+                      flexBasis: `${((1 - splitRatio) * 100).toFixed(2)}%`,
+                    }}
+                    onMouseDown={() => {
+                      if (focusedPane !== "right") setFocusedPane("right");
+                    }}
+                  >
+                    <div
+                      className="splitPaneHeader"
+                      data-split-pane-header="right"
+                    >
+                      <div className="splitPaneTitle">
+                        {rightCheckpoint && <Bookmark size={13} />}
+                        <strong>
+                          {rightCheckpoint?.bookmarkName
+                            ? `${displayName(rightLiveTask)} · ${rightCheckpoint.bookmarkName}`
+                            : displayName(rightRenderedTask)}
+                        </strong>
+                        {rightCheckpoint && (
+                          <span className="splitBookmarkTag">
+                            {local("Bookmark", "书签对比")}
+                          </span>
+                        )}
+                      </div>
+                      <div className="splitPaneControls">
+                        {rightCheckpoint && (
+                          <button
+                            type="button"
+                            className="secondary bmMiniBtn"
+                            data-split-right-fork=""
+                            onClick={() =>
+                              handleForkTask(rightLiveTask.id, {
+                                checkpointId: rightCheckpoint.id,
+                                openInSplit: true,
+                              })
+                            }
+                          >
+                            <GitBranch size={13} />
+                            {local("Fork", "分叉")}
+                          </button>
+                        )}
+                        <IconButton
+                          data-split-swap=""
+                          label={local("Swap left and right", "交换左右")}
+                          onClick={handleSwapSplit}
+                        >
+                          <ArrowLeftRight size={15} />
+                        </IconButton>
+                        <IconButton
+                          data-split-close=""
+                          label={local("Close split view", "关闭分屏")}
+                          onClick={handleCloseSplit}
+                        >
+                          <X size={15} />
+                        </IconButton>
+                      </div>
+                    </div>
+                    <div className="scroller" ref={rightScroller}>
+                      <div
+                        className={
+                          rightRenderedTask.kind === "mini"
+                            ? "inner studioInner"
+                            : "inner"
+                        }
+                      >
+                        {renderSurfaceBody(
+                          rightRenderedTask,
+                          makeTaskUpdate(
+                            rightLiveTask.id,
+                            Boolean(rightCheckpoint),
+                          ),
+                          rightCheckpoint
+                            ? `right-bm:${rightCheckpoint.id}:`
+                            : "right:",
+                          rightScroller,
+                          false,
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </>
               )}
             </div>
-            {displayTask && (
+            {leftRenderedTask && (
               <footer>
-                {task && (
-                  <ConversationButton task={task} open={() => readConversation(task)} />
+                {focusedLiveTask && (
+                  <ConversationButton
+                    task={focusedLiveTask}
+                    open={() => readConversation(focusedLiveTask)}
+                  />
                 )}
                 {composer()}
               </footer>
             )}
           </section>
-          {task?.kind === "plan" && (
+          {!isSplitOpen && task?.kind === "plan" && (
             <div className="rail">
               <Lazy>
                 <Timeline s={s} p={task} update={update} close={close} />
@@ -1774,6 +2639,63 @@ export function App() {
           task={viewedTask}
           close={() => show(viewed?.past ? "history" : null)}
         />
+      )}
+      {overlay === "bookmarks" && task && (
+        <Lazy>
+          <BookmarkHistoryModal
+            task={task}
+            activePreviewId={activeLeftCheckpoint?.id}
+            onSaveBookmark={(name) => {
+              update((n) => {
+                const cur = n.tasks.find((x) => x.id === task.id);
+                if (cur) bookmarkTaskState(cur, name);
+              });
+            }}
+            onBookmarkStep={(checkpointId, name) => {
+              update((n) => {
+                const cur = n.tasks.find((x) => x.id === task.id);
+                if (cur) bookmarkTaskState(cur, name, checkpointId);
+              });
+            }}
+            onRenameBookmark={(checkpointId, nextName) => {
+              update((n) => {
+                const cur = n.tasks.find((x) => x.id === task.id);
+                if (cur) renameTaskBookmark(cur, checkpointId, nextName);
+              });
+            }}
+            onRemoveBookmark={(checkpointId) => {
+              if (leftPreview?.checkpointId === checkpointId) {
+                setLeftPreview(null);
+              }
+              if (
+                splitRight?.kind === "bookmark" &&
+                splitRight.checkpointId === checkpointId
+              ) {
+                handleCloseSplit();
+              }
+              update((n) => {
+                const cur = n.tasks.find((x) => x.id === task.id);
+                if (cur) removeTaskBookmark(cur, checkpointId);
+              });
+            }}
+            onPreviewCheckpoint={(checkpointId) => {
+              setLeftPreview({ taskId: task.id, checkpointId });
+              setFocusedPane("left");
+              setMobileSplitTab("left");
+            }}
+            onForkCheckpoint={(checkpointId) => {
+              handleForkTask(task.id, { checkpointId });
+            }}
+            onCompareCheckpoint={(checkpointId) => {
+              handleOpenInSplit({
+                kind: "bookmark",
+                taskId: task.id,
+                checkpointId,
+              });
+            }}
+            close={close}
+          />
+        </Lazy>
       )}
       {overlay === "history" && (
         <Modal title={history} close={close}>

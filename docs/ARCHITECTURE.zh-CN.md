@@ -84,8 +84,8 @@ UnApp 通过四级渐进阶梯响应用户意图——能本地瞬时完成绝�
 
 位于 `bridge/` 的服务端模块统一受回环边界与可选多端个人鉴权（`bridge/accessAuth.ts`）保护：
 
-- **统一后端目录、模型发现与流式桥接（`bridge/providers/catalog.ts`、`bridge/modelCatalog.ts`、`bridge/sandboxRunner.ts`）**：以单一去重注册表收口全部 18 个正式产品后端，划分为**本地订阅 Agent**（15 个独立条目：Antigravity 以 `agy acp` 为主力、Codex 走原生 `codex app-server` 真增量流式、Claude Code 支持 ACP 与只读 `claude` CLI 回退，外加 12 个精选 ACP Agent）与**协议端点**（`openai-compatible`、基于 MIT `@ag-ui/antigravity` 的独立 `ag-ui` 端点、`acp-custom`），并配套零推理只读模型与思考强度目录接口（`GET /api/agents/models?agentId=<id>`）及全驱动 `{ agentId, modelId, effort }` 透传；底层共享只读子进程沙箱（`bridge/sandboxRunner.ts`）与 `AcpLaunchSpec` + `AcpDialect` 方言层（`bridge/acpDialect.ts`）。内部 `demo-stream` 测试桩仅在设置 `UNAPP_ENABLE_TEST_DEMO=1` 的自动化测试环境中启用，正式产品界面默认隐藏。通过 `/api/runtime/settings` 实时配置并写入 `~/.config/unapp/runtime.json`（权限 `0600`），自动无损迁移旧版配置。详见 [STREAMING.zh-CN.md](STREAMING.zh-CN.md)。
-- **受管 MCP Host（`bridge/host.ts`）**：统一承载 stdio 连接器（`local-files`、`github` 及流程示例服务）、Google OAuth + PKCE（`/api/google`）、离线 Mock（`/api/mock-google`）及部署端外部只读 HTTPS MCP 覆盖。所有写操作强制经由两阶段确认（`write_preview` → `confirm`）。详见 [MCP_CONNECTORS.zh-CN.md](MCP_CONNECTORS.zh-CN.md)。
+- **统一后端目录、模型发现、Prefix-Stable 省 Token 引擎与流式桥接（`bridge/providers/catalog.ts`、`bridge/modelCatalog.ts`、`bridge/promptOptimizer.ts`、`bridge/sandboxRunner.ts`）**：以单一去重注册表收口全部 18 个正式产品后端，划分为**本地订阅 Agent**（15 个独立条目：Antigravity 以 `agy acp` 为主力、Codex 走原生 `codex app-server` 真增量流式、Claude Code 支持 ACP 与只读 `claude` CLI 回退，外加 12 个精选 ACP Agent）与**协议端点**（`openai-compatible`、基于 MIT `@ag-ui/antigravity` 的独立 `ag-ui` 端点、`acp-custom`），并配套零推理只读模型与思考强度目录接口（`GET /api/agents/models?agentId=<id>`）、前缀稳定化提示词缓存（多轮重复系统提示开销降低 `-91.6%`）、授权目录只读沙箱与全驱动 `{ agentId, modelId, effort, localDir }` 透传；底层共享只读子进程沙箱（`bridge/sandboxRunner.ts`）与 `AcpLaunchSpec` + `AcpDialect` 方言层（`bridge/acpDialect.ts`）。内部 `demo-stream` 测试桩仅在设置 `UNAPP_ENABLE_TEST_DEMO=1` 的自动化测试环境中启用，正式产品界面默认隐藏。通过 `/api/runtime/settings` 实时配置并写入 `~/.config/unapp/runtime.json`（权限 `0600`），自动无损迁移旧版配置。详见 [STREAMING.zh-CN.md](STREAMING.zh-CN.md)。
+- **服务插件宿主与受管 MCP Host（`bridge/plugins/*`、`bridge/host.ts`）**：承载 7 大类 26+ 国内外内置服务插件（检索、购物比价、地图出行、新闻知识、纯 TLS 只读 IMAP 邮箱、效率协作与自定义插件），内建统一 SSRF 防护与 0-Token 详情/路线富化驱动，并与 stdio 连接器（`local-files`、`github` 及流程示例服务）、Google OAuth + PKCE（`/api/google`）、离线 Mock（`/api/mock-google`）及部署端外部只读 HTTPS MCP 覆盖统一收口。所有写操作强制经由两阶段确认（`write_preview` → `confirm`）。详见 [MCP_CONNECTORS.zh-CN.md](MCP_CONNECTORS.zh-CN.md)。
 - **加密授权库（`bridge/sessionVault.ts`）**：使用 Node.js 原生 AES-256-GCM 将已授权 MCP 能力与 Google OAuth 令牌加密落盘至 `~/.config/unapp/vault.enc.json`（权限 `0600`）；一次性写确认令牌绝不持久化。详见 [DEPLOYMENT.zh-CN.md](DEPLOYMENT.zh-CN.md)。
 
 ---
@@ -129,8 +129,10 @@ UnApp 通过四级渐进阶梯响应用户意图——能本地瞬时完成绝�
 | `src/storage/` | 异步 `StorageAdapter` 契约、浏览器/服务端适配器与显式迁移逻辑。 |
 | `src/extensions/` | `ExtensionRegistry` 与三大内置扩展（`soul`、`multi-pa`、`harness-evolution`）。 |
 | `src/harness/` | 声明式 L1/L2 `HarnessSurfaceSpec`、不可变安全内核、结构轨迹缓冲与离线 Shadow Replay 账本。 |
-| `src/StudioView.tsx`、`src/StudioDailyViews.tsx`、`src/StudioOverlays.tsx` | 核心可塑性微应用渲染器、懒加载高频骨架（`schedule`/`doc`/`chart`）与 Radix 受控覆盖层。 |
+| `src/StudioView.tsx`、`src/StudioDailyViews.tsx`、`src/StudioOverlays.tsx`、`src/AppDrilldownViews.tsx` | 核心可塑性微应用渲染器、懒加载高频骨架（`schedule`/`doc`/`chart`）、Radix 受控覆盖层与 0-Token 多级页面下钻视图（商品/资讯/邮件）。 |
+| `src/checkpoints.ts`、`src/BookmarkHistoryModal.tsx`、`src/shareSnapshot.ts`、`src/ServiceStorePanel.tsx` | 有界检查点与永久可命名书签、多粒度分叉（Fork）、懒加载独立可交互 `.html` 分享导出与懒加载 7 大类服务市场界面。 |
 | `src/attachments.ts`、`src/surfaceContext.ts`、`src/pinnedRefresh.ts` | 纯内存多模态附件、有界活跃界面上下文与可见性门控 Pinned 后台刷新。 |
+| `bridge/plugins/`、`bridge/promptOptimizer.ts` | 7 大类 26+ 服务插件宿主、双层详情/路线富化驱动、纯 TLS 只读 IMAP 客户端与 Prefix-Stable 省 Token 引擎。 |
 | `bridge/providers/`、`bridge/sandboxRunner.ts`、`bridge/codexAppServer.ts`、`bridge/acp*.ts` | 统一 Agent 注册表（`catalog.ts`）、共享只读子进程沙箱（`sandboxRunner.ts`）、原生 `codex app-server` 流式客户端（`codexAppServer.ts`）、`AcpLaunchSpec` + `AcpDialect`（`acpDialect.ts`、`acpRegistry.ts`、`acp.ts`）、独立 `ag-ui`（`agUi.ts`）、`openaiCompatible.ts`、`demoStream.ts` 与 `streamOps.ts`。 |
 | `bridge/host.ts`、`bridge/localFiles.ts`、`bridge/githubMcp.ts` | 受管 MCP Host、两阶段写确认门禁与 `local-files` / `github` 连接器。 |
 | `bridge/workspaceDb.ts`、`bridge/sessionVault.ts`、`bridge/accessAuth.ts`、`bridge/runtimeConfig.ts` | SQLite 持久化、AES-256-GCM 加密库、Fail-Closed 多端鉴权与 `0600` 运行时配置。 |

@@ -131,7 +131,10 @@ export function Commands({
           <input
             autoFocus
             role="combobox"
-            placeholder={local("Search commands and tasks", "搜索命令和任务")}
+            placeholder={local(
+              "Search commands, views, and bookmarks",
+              "搜索命令、界面和书签",
+            )}
             aria-expanded="true"
             aria-label={local("Search commands and tasks", "搜索命令和任务")}
             aria-controls="actions"

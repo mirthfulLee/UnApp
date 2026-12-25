@@ -27,7 +27,7 @@ import {
   CircleHelp,
 } from "lucide-react";
 import { local, tr } from "./i18n";
-import { active, type Workspace } from "./model";
+import { type Workspace } from "./model";
 import { displayName } from "./workspace";
 import { labels, type Mode } from "./protocol";
 import {
@@ -193,14 +193,27 @@ export function Composer({
   mode,
   agentPicker,
   folderPicker,
+  targetTaskId,
+  focusTargetLabel,
+  readOnlyNotice,
 }: {
   s: Workspace;
   q: Requests;
   mode: Mode;
   agentPicker?: WindowAgentPickerProps;
   folderPicker?: WindowFolderPickerProps;
+  targetTaskId?: string;
+  focusTargetLabel?: string;
+  readOnlyNotice?: {
+    label: string;
+    onBackToLatest: () => void;
+    onForkToEdit: () => void;
+  };
 }) {
-  const task = active(s);
+  const effectiveTaskId = targetTaskId !== undefined ? targetTaskId : s.active;
+  const task = effectiveTaskId
+    ? s.tasks.find((t) => t.id === effectiveTaskId)
+    : undefined;
   const value = task ? task.input : s.goal;
   const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
   const [attachError, setAttachError] = useState("");
@@ -332,9 +345,12 @@ export function Composer({
               : tr("例如：添加待办，整理会议纪要");
   function set(value: string) {
     q.edit((n) => {
-      if (task) {
-        active(n).input = value;
-        active(n).note = "";
+      if (effectiveTaskId) {
+        const target = n.tasks.find((t) => t.id === effectiveTaskId);
+        if (target) {
+          target.input = value;
+          target.note = "";
+        }
       } else {
         n.goal = value;
         n.question = "";
@@ -353,7 +369,8 @@ export function Composer({
     : pending.length
       ? queue
       : tr("发送指令");
-  const canSend = Boolean(value.trim() || attachments.length > 0);
+  const canSend =
+    !readOnlyNotice && Boolean(value.trim() || attachments.length > 0);
   function dispatchSubmit(once?: "queue" | "interrupt") {
     if (!canSend) return;
     const currentAtts = attachmentsRef.current;
@@ -370,7 +387,14 @@ export function Composer({
     if (currentAtts.length) {
       clearAttachments();
     }
-    q.submit(effectiveText, s.active, once, false, undefined, memoryAtts);
+    q.submit(
+      effectiveText,
+      effectiveTaskId,
+      once,
+      false,
+      undefined,
+      memoryAtts,
+    );
   }
   function submit() {
     dispatchSubmit();
@@ -378,6 +402,36 @@ export function Composer({
   const other = q.policy === "queue" ? "interrupt" : "queue";
   return (
     <div className="composerWrap">
+      {focusTargetLabel && (
+        <div className="composerFocusBar" data-composer-focus-target="">
+          <span>{focusTargetLabel}</span>
+        </div>
+      )}
+      {readOnlyNotice && (
+        <div
+          className="composerReadOnlyNotice"
+          role="status"
+          data-composer-readonly-notice=""
+        >
+          <span>{readOnlyNotice.label}</span>
+          <div className="composerReadOnlyActions">
+            <button
+              type="button"
+              className="secondary"
+              onClick={readOnlyNotice.onBackToLatest}
+            >
+              {local("Back to latest", "返回最新")}
+            </button>
+            <button
+              type="button"
+              className="primary"
+              onClick={readOnlyNotice.onForkToEdit}
+            >
+              {local("Fork to edit", "分叉后修改")}
+            </button>
+          </div>
+        </div>
+      )}
       {msg && (
         <div role="status" className="response">
           <CircleHelp size={16} />

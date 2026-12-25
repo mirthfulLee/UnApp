@@ -77,7 +77,9 @@ GITHUB_TOKEN=ghp_your_readonly_token npm run preview
 
 ---
 
-## 4. Compatibility: Google Workspace & External HTTPS MCP
+## 4. Service Market (7 Categories · 26+ Plugins), Authorized Local Folders & Compatibility
 
-- **Google Workspace OAuth + PKCE & Offline Mock**: Fully preserved under **MCP Services → Google Workspace** (`/api/google` and `/api/mock-google`). See [GOOGLE.md](GOOGLE.md) and [GOOGLE-MOCK.md](GOOGLE-MOCK.md).
+- **Built-In Service Market (`bridge/plugins/*`, `src/ServiceStorePanel.tsx`)**: Lazy-loaded Service Market accessible from both the PA rail and **Settings → Connections**, organizing 26+ global and regional plugins across 7 categories (Search, Shopping, Maps & Travel, News & Knowledge, Email, Productivity, and Custom plugins). Includes zero-token dual-layer product/place/article detail enrichment, pure TLS read-only IMAP email connectors (QQ Mail, 163 Mail, Gmail, iCloud, Outlook; strictly read-only `EXAMINE`), custom HTTP service registration, and shared SSRF guards.
+- **Multi-Folder Read-Only Local Access (`allowedLocalDirs` / `localDir`)**: Whitelist multiple local folders in **Settings → General** (same `realpath` containment and sensitive-directory denylist as `local-files`) and attach a specific folder per window directly from the composer so supported local agents inspect real project folders read-only.
+- **Google Workspace OAuth + PKCE & Offline Mock**: Fully preserved under **Connections → Google Workspace** (`/api/google` and `/api/mock-google`). See [GOOGLE.md](GOOGLE.md) and [GOOGLE-MOCK.md](GOOGLE-MOCK.md).
 - **External Read-Only HTTPS MCP Overrides**: Deployment owners can still override any managed service ID in `~/.config/unapp/services.json` (`chmod 600`) with a Streamable HTTP HTTPS endpoint and optional server-only Bearer token. See [MCP.md](MCP.md).

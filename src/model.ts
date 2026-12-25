@@ -37,6 +37,25 @@ export type PinRefreshMeta = {
   baselineRowHashes?: Record<string, string>;
   lastRefreshedAt?: string;
 };
+export type TaskForkOrigin = {
+  taskId: string;
+  title: string;
+  label?: string;
+  checkpointId?: string;
+  at?: number;
+};
+
+export type TaskCheckpoint = {
+  id: string;
+  createdAt: number;
+  turnCount: number;
+  summary: string;
+  bookmarkName?: string;
+  bookmarkedAt?: number;
+  uiChoices?: Record<string, unknown>;
+  snapshot: Record<string, unknown>;
+};
+
 export type Task = (
   | import("./collaboration.ts").Decision
   | Plan
@@ -58,6 +77,8 @@ export type Task = (
   intentSignature?: string;
   datasets?: import("./ui/datasets.ts").DatasetMap;
   bindings?: import("./ui/datasets.ts").DataBinding[];
+  checkpoints?: TaskCheckpoint[];
+  forkedFrom?: TaskForkOrigin;
 };
 export type Workspace = {
   personal: import("./scenes.ts").Personal;

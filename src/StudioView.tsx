@@ -1445,7 +1445,7 @@ export function Studio({
         )}
         <div className="stTop">
           <div>
-            <h1>{s.title}</h1>
+            <h1>{(t as Mini & { alias?: string }).alias || s.title}</h1>
             <small>
               {tr(t.source)} · {allRows.length} {tr("条记录")}{" "}
             </small>

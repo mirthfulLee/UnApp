@@ -1,0 +1,1330 @@
+import { getLanguage } from "./i18n.ts";
+import type { Task } from "./model.ts";
+import { measure, tree, type Mini } from "./studio.ts";
+
+export type ShareFieldEntry = {
+  label: string;
+  value: string;
+};
+
+export type ShareItem = {
+  id: string;
+  title: string;
+  subtitle?: string;
+  badge?: string;
+  category?: string;
+  highlight?: string;
+  numericValue?: number;
+  done?: boolean;
+  important?: boolean;
+  summary?: string;
+  href?: string;
+  fields: ShareFieldEntry[];
+};
+
+export type ShareMetric = {
+  label: string;
+  value: string;
+};
+
+export type ShareBarPoint = {
+  label: string;
+  value: number;
+  display: string;
+};
+
+export type ShareSnapshotPayload = {
+  version: 1;
+  lang: "zh" | "en";
+  title: string;
+  subtitle?: string;
+  bookmarkName?: string;
+  exportedAt: string;
+  kindLabel: string;
+  layout: "cards" | "table";
+  filterLabel?: string;
+  filterOptions: string[];
+  metrics: ShareMetric[];
+  chartTitle?: string;
+  chart?: ShareBarPoint[];
+  items: ShareItem[];
+};
+
+const SENSITIVE_PATH_RE =
+  /(?:file:\/\/[^\s"'<>|;,)}\]]+|\/(?:Users|home|private\/var|var\/folders|Volumes|root|etc|tmp)\/[^\s"'<>|;,)}\]]+|[A-Za-z]:\\[^\s"'<>|;,)}\]]+)/gi;
+const SENSITIVE_TOKEN_RE =
+  /(?:\bBearer\s+[A-Za-z0-9._~+/=-]{8,}|\b(?:sk|pk|rk|ghp|gho|ghu|ghs|glpat|xox[baprs])-[A-Za-z0-9_-]{8,}|\bghp_[A-Za-z0-9]{10,}|\b(?:api[_-]?key|access[_-]?token|secret|cookie|authorization)\s*[:=]\s*\S+|\b(?:javascript|vbscript):[^\s"'<>|;,)}\]]+)/gi;
+
+/**
+ * Strips any local filesystem paths, auth tokens, cookies, or secrets from
+ * arbitrary text before embedding into a shareable HTML snapshot.
+ */
+export function scrubSensitiveText(raw: unknown): string {
+  if (raw === null || raw === undefined) return "";
+  const str = String(raw).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
+  return str
+    .replace(SENSITIVE_PATH_RE, "[redacted]")
+    .replace(SENSITIVE_TOKEN_RE, "[redacted]")
+    .trim();
+}
+
+/**
+ * Allows ONLY public `http://` and `https://` links without embedded
+ * credentials or loopback/private hostnames.
+ */
+export function sanitizeSafeHref(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 2048) return undefined;
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return undefined;
+    if (u.username || u.password) return undefined;
+    const h = u.hostname.toLowerCase();
+    if (
+      h === "localhost" ||
+      h === "0.0.0.0" ||
+      h === "::1" ||
+      h.startsWith("127.") ||
+      h.startsWith("10.") ||
+      h.startsWith("192.168.") ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(h)
+    ) {
+      return undefined;
+    }
+    return u.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Escapes JSON safely for inline `<script type="application/json">` embedding.
+ * Eliminates `</script>` breakout, HTML comment injection, and line separator hazards.
+ */
+export function serializeSafeJsonForScript(data: unknown): string {
+  return JSON.stringify(data)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
+function escapeHtmlText(raw: string): string {
+  return raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function parseLeadingNumber(raw: string): number | undefined {
+  const cleaned = raw.replace(/[,¥$€£%\s]/g, "");
+  if (!cleaned) return undefined;
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function buildMiniPayload(
+  task: Mini & Task,
+  lang: "zh" | "en",
+  bookmarkName?: string,
+): ShareSnapshotPayload {
+  let spec;
+  try {
+    spec = tree(task).spec;
+  } catch {
+    spec = task.surface?.[1]?.updateComponents?.components?.[0]?.spec;
+  }
+  const title = scrubSensitiveText(task.alias || task.title || spec?.title) ||
+    (lang === "zh" ? "未命名视图" : "Untitled View");
+  const fields = spec?.fields ?? [];
+  const primaryFilterId = spec?.filters?.[0];
+  const filterField = fields.find((f) => f.id === primaryFilterId) ??
+    fields.find((f) => f.type === "choice");
+  const numericField = fields.find((f) =>
+    ["money", "number", "integer", "percent"].includes(f.type),
+  );
+  const rows = Array.isArray(task.rows) ? task.rows : [];
+
+  const metrics: ShareMetric[] = [];
+  if (spec) {
+    for (const m of spec.metrics) {
+      const val = measure(m, rows) / 100;
+      metrics.push({
+        label: scrubSensitiveText(m.label),
+        value: Number.isFinite(val)
+          ? Number.isInteger(val)
+            ? String(val)
+            : val.toFixed(1)
+          : "0",
+      });
+    }
+  }
+  if (!metrics.length) {
+    metrics.push({
+      label: lang === "zh" ? "总条目" : "Total items",
+      value: String(rows.length),
+    });
+  }
+
+  const filterSet = new Set<string>();
+  const items: ShareItem[] = rows.map((row, idx) => {
+    const vals = row.values ?? {};
+    const firstField = fields[0];
+    const itemTitle =
+      scrubSensitiveText(firstField ? vals[firstField.id] : Object.values(vals)[0]) ||
+      `${lang === "zh" ? "记录" : "Item"} #${idx + 1}`;
+    const cat = filterField ? scrubSensitiveText(vals[filterField.id]) : "";
+    if (cat) filterSet.add(cat);
+    const numRaw = numericField ? scrubSensitiveText(vals[numericField.id]) : "";
+    const numVal = numRaw ? parseLeadingNumber(numRaw) : undefined;
+    const entryFields: ShareFieldEntry[] = [];
+    let href: string | undefined;
+
+    for (const f of fields) {
+      const rawVal = vals[f.id];
+      if (!rawVal) continue;
+      if (!href) {
+        const maybeLink = sanitizeSafeHref(rawVal);
+        if (maybeLink) href = maybeLink;
+      }
+      entryFields.push({
+        label: scrubSensitiveText(f.label),
+        value: scrubSensitiveText(rawVal),
+      });
+    }
+
+    const subtitleField = fields.find(
+      (f) => f.id !== firstField?.id && f.id !== filterField?.id && vals[f.id],
+    );
+    return {
+      id: `row-${idx + 1}`,
+      title: itemTitle,
+      ...(subtitleField ? { subtitle: scrubSensitiveText(vals[subtitleField.id]) } : {}),
+      ...(cat ? { category: cat, badge: cat } : {}),
+      ...(numRaw
+        ? {
+            highlight:
+              numericField?.type === "percent"
+                ? `${numRaw}%`
+                : numRaw,
+          }
+        : {}),
+      ...(numVal !== undefined ? { numericValue: numVal } : {}),
+      ...(href ? { href } : {}),
+      fields: entryFields,
+    };
+  });
+
+  // Optional category breakdown bar chart
+  let chart: ShareBarPoint[] | undefined;
+  let chartTitle: string | undefined;
+  if (spec?.chart) {
+    const groupField = fields.find((f) => f.id === spec.chart!.group);
+    const metricDef = spec.metrics.find((m) => m.id === spec.chart!.metric);
+    if (groupField && metricDef) {
+      const groups = new Map<string, typeof rows>();
+      for (const r of rows) {
+        const g = scrubSensitiveText(r.values[groupField.id]) ||
+          (lang === "zh" ? "其他" : "Other");
+        const bucket = groups.get(g) ?? [];
+        bucket.push(r);
+        groups.set(g, bucket);
+      }
+      chart = Array.from(groups.entries()).map(([gLabel, gRows]) => {
+        const v = measure(metricDef, gRows) / 100;
+        const safeV = Number.isFinite(v) ? v : 0;
+        return {
+          label: gLabel,
+          value: safeV,
+          display: Number.isInteger(safeV) ? String(safeV) : safeV.toFixed(1),
+        };
+      });
+      chartTitle = `${scrubSensitiveText(metricDef.label)} · ${scrubSensitiveText(groupField.label)}`;
+    }
+  }
+
+  return {
+    version: 1,
+    lang,
+    title,
+    ...(bookmarkName ? { bookmarkName: scrubSensitiveText(bookmarkName) } : {}),
+    exportedAt: new Date().toISOString().slice(0, 10),
+    kindLabel: lang === "zh" ? "交互视图快照" : "Interactive Snapshot",
+    layout: task.layout ?? spec?.layout ?? "cards",
+    ...(filterField ? { filterLabel: scrubSensitiveText(filterField.label) } : {}),
+    filterOptions: Array.from(filterSet),
+    metrics,
+    ...(chart?.length ? { chartTitle, chart } : {}),
+    items,
+  };
+}
+
+function buildListPayload(
+  task: Extract<Task, { kind: "list" }>,
+  lang: "zh" | "en",
+  bookmarkName?: string,
+): ShareSnapshotPayload {
+  const title = scrubSensitiveText(task.alias || task.title) ||
+    (lang === "zh" ? "待办清单" : "Checklist");
+  const doneCount = task.items.filter((i) => i.done).length;
+  const impCount = task.items.filter((i) => i.important).length;
+  const doneLabel = lang === "zh" ? "已完成" : "Completed";
+  const todoLabel = lang === "zh" ? "待完成" : "Open";
+  const impLabel = lang === "zh" ? "重要" : "Important";
+
+  const items: ShareItem[] = task.items.map((item, idx) => {
+    const status = item.done ? doneLabel : todoLabel;
+    return {
+      id: `todo-${idx + 1}`,
+      title: scrubSensitiveText(item.label),
+      category: item.important ? impLabel : status,
+      badge: item.important ? `${impLabel} · ${status}` : status,
+      done: item.done,
+      important: item.important,
+      fields: [
+        { label: lang === "zh" ? "状态" : "Status", value: status },
+        {
+          label: lang === "zh" ? "优先级" : "Priority",
+          value: item.important
+            ? impLabel
+            : lang === "zh"
+              ? "普通"
+              : "Normal",
+        },
+      ],
+    };
+  });
+
+  return {
+    version: 1,
+    lang,
+    title,
+    ...(bookmarkName ? { bookmarkName: scrubSensitiveText(bookmarkName) } : {}),
+    exportedAt: new Date().toISOString().slice(0, 10),
+    kindLabel: lang === "zh" ? "清单快照" : "Checklist Snapshot",
+    layout: "cards",
+    filterLabel: lang === "zh" ? "状态" : "Status",
+    filterOptions: [todoLabel, doneLabel, impLabel],
+    metrics: [
+      { label: lang === "zh" ? "总项数" : "Total", value: String(task.items.length) },
+      { label: doneLabel, value: String(doneCount) },
+      { label: impLabel, value: String(impCount) },
+    ],
+    items,
+  };
+}
+
+function buildPlanPayload(
+  task: Extract<Task, { kind: "plan" }>,
+  lang: "zh" | "en",
+  bookmarkName?: string,
+): ShareSnapshotPayload {
+  const title = scrubSensitiveText(task.alias || task.title) ||
+    (lang === "zh" ? "日程安排" : "Schedule");
+  const statusMap = {
+    draft: lang === "zh" ? "待确认" : "Draft",
+    confirmed: lang === "zh" ? "已确认" : "Confirmed",
+    cancelled: lang === "zh" ? "已取消" : "Cancelled",
+  };
+  const status = statusMap[task.status];
+  const slotStr = `${task.choice.date} ${task.choice.start} – ${task.choice.end}`;
+  const reqStr = `${task.request.date} ${task.request.start} – ${task.request.end}`;
+
+  return {
+    version: 1,
+    lang,
+    title,
+    subtitle: slotStr,
+    ...(bookmarkName ? { bookmarkName: scrubSensitiveText(bookmarkName) } : {}),
+    exportedAt: new Date().toISOString().slice(0, 10),
+    kindLabel: lang === "zh" ? "日程快照" : "Schedule Snapshot",
+    layout: "cards",
+    filterOptions: [status],
+    metrics: [
+      { label: lang === "zh" ? "当前状态" : "Status", value: status },
+      { label: lang === "zh" ? "选定日期" : "Date", value: task.choice.date },
+      {
+        label: lang === "zh" ? "时间段" : "Time",
+        value: `${task.choice.start} – ${task.choice.end}`,
+      },
+    ],
+    items: [
+      {
+        id: "plan-choice",
+        title,
+        subtitle: slotStr,
+        badge: status,
+        category: status,
+        highlight: `${task.choice.start} – ${task.choice.end}`,
+        fields: [
+          { label: lang === "zh" ? "状态" : "Status", value: status },
+          { label: lang === "zh" ? "最终时间" : "Selected slot", value: slotStr },
+          { label: lang === "zh" ? "原请求时间" : "Requested slot", value: reqStr },
+        ],
+      },
+    ],
+  };
+}
+
+function buildDiscoverPayload(
+  task: Extract<Task, { kind: "discover" }>,
+  lang: "zh" | "en",
+  bookmarkName?: string,
+): ShareSnapshotPayload {
+  const title = scrubSensitiveText(task.alias || task.title) ||
+    (lang === "zh" ? "发现结果" : "Discovery Snapshot");
+  const panel = task[task.mode];
+  const items: ShareItem[] = [];
+  const categories = new Set<string>();
+
+  if (task.view === "shop" && panel.results?.items?.length) {
+    for (const [idx, prod] of panel.results.items.entries()) {
+      const cat = scrubSensitiveText(prod.category || prod.store);
+      if (cat) categories.add(cat);
+      const priceNum = prod.cents / 100;
+      const priceStr = `$${priceNum.toFixed(2)}`;
+      items.push({
+        id: `prod-${idx + 1}`,
+        title: scrubSensitiveText(prod.title),
+        subtitle: scrubSensitiveText(prod.store),
+        badge: cat,
+        category: cat,
+        highlight: priceStr,
+        numericValue: priceNum,
+        summary: scrubSensitiveText(prod.detail),
+        href: sanitizeSafeHref(prod.url),
+        fields: [
+          { label: lang === "zh" ? "商家" : "Store", value: scrubSensitiveText(prod.store) },
+          { label: lang === "zh" ? "分类" : "Category", value: cat },
+          { label: lang === "zh" ? "价格" : "Price", value: priceStr },
+          { label: lang === "zh" ? "规格摘要" : "Details", value: scrubSensitiveText(prod.detail) },
+        ],
+      });
+    }
+  } else if (task.view === "repos" && panel.repos?.items?.length) {
+    for (const [idx, repo] of panel.repos.items.entries()) {
+      const cat = scrubSensitiveText(repo.language) || (lang === "zh" ? "其他" : "Other");
+      categories.add(cat);
+      items.push({
+        id: `repo-${idx + 1}`,
+        title: scrubSensitiveText(repo.name),
+        subtitle: cat,
+        badge: cat,
+        category: cat,
+        highlight: `★ ${repo.stars}`,
+        numericValue: repo.stars,
+        summary: scrubSensitiveText(repo.description),
+        href: sanitizeSafeHref(`https://github.com/${repo.name}`),
+        fields: [
+          { label: lang === "zh" ? "语言" : "Language", value: cat },
+          { label: "Stars", value: String(repo.stars) },
+          { label: "Forks", value: String(repo.forks) },
+          {
+            label: lang === "zh" ? "简介" : "Description",
+            value: scrubSensitiveText(repo.description),
+          },
+        ],
+      });
+    }
+  } else if (task.view === "web" && panel.web?.items?.length) {
+    for (const [idx, page] of panel.web.items.entries()) {
+      const safeUrl = sanitizeSafeHref(page.url);
+      let host = "";
+      try {
+        if (safeUrl) host = new URL(safeUrl).hostname.replace(/^www\./, "");
+      } catch {}
+      if (host) categories.add(host);
+      items.push({
+        id: `web-${idx + 1}`,
+        title: scrubSensitiveText(page.title),
+        subtitle: host,
+        badge: host || undefined,
+        category: host || undefined,
+        summary: scrubSensitiveText(page.summary),
+        href: safeUrl,
+        fields: [
+          ...(host ? [{ label: lang === "zh" ? "来源" : "Source", value: host }] : []),
+          { label: lang === "zh" ? "摘要" : "Summary", value: scrubSensitiveText(page.summary) },
+        ],
+      });
+    }
+  } else if (task.view === "nav") {
+    const places = [
+      ...(panel.from.matches?.items ?? []),
+      ...(panel.to.matches?.items ?? []),
+    ];
+    for (const [idx, pl] of places.entries()) {
+      const cat = lang === "zh" ? "地点" : "Place";
+      categories.add(cat);
+      items.push({
+        id: `place-${idx + 1}`,
+        title: scrubSensitiveText(pl.name),
+        subtitle: scrubSensitiveText(pl.address),
+        badge: cat,
+        category: cat,
+        fields: [
+          { label: lang === "zh" ? "地址" : "Address", value: scrubSensitiveText(pl.address) },
+          {
+            label: lang === "zh" ? "坐标" : "Coordinates",
+            value: `${pl.point[1].toFixed(4)}, ${pl.point[0].toFixed(4)}`,
+          },
+        ],
+      });
+    }
+    if (panel.trip) {
+      const cat = lang === "zh" ? "路线" : "Route";
+      categories.add(cat);
+      const km = (panel.trip.meters / 1000).toFixed(1);
+      const mins = Math.max(1, Math.round(panel.trip.seconds / 60));
+      items.unshift({
+        id: "route-summary",
+        title: `${scrubSensitiveText(panel.from.q || (lang === "zh" ? "起点" : "Start"))} → ${scrubSensitiveText(panel.to.q || (lang === "zh" ? "目的地" : "Destination"))}`,
+        badge: cat,
+        category: cat,
+        highlight: `${km} km · ${mins} min`,
+        numericValue: panel.trip.meters,
+        summary: panel.trip.steps
+          .slice(0, 8)
+          .map((st) => `${scrubSensitiveText(st.text)} (${Math.round(st.meters)}m)`)
+          .join(" → "),
+        fields: panel.trip.steps.slice(0, 12).map((st, idx) => ({
+          label: `${lang === "zh" ? "步骤" : "Step"} ${idx + 1}`,
+          value: `${scrubSensitiveText(st.text)} · ${Math.round(st.meters)}m`,
+        })),
+      });
+    }
+  }
+
+  return {
+    version: 1,
+    lang,
+    title,
+    subtitle: scrubSensitiveText(panel.query || panel.to.q || ""),
+    ...(bookmarkName ? { bookmarkName: scrubSensitiveText(bookmarkName) } : {}),
+    exportedAt: new Date().toISOString().slice(0, 10),
+    kindLabel: lang === "zh" ? "专题快照" : "Topic Snapshot",
+    layout: "cards",
+    filterOptions: Array.from(categories),
+    metrics: [
+      { label: lang === "zh" ? "收录条目" : "Items", value: String(items.length) },
+      ...(panel.budget
+        ? [{ label: lang === "zh" ? "预算" : "Budget", value: scrubSensitiveText(panel.budget) }]
+        : []),
+    ],
+    items,
+  };
+}
+
+function buildGenericPayload(
+  task: Task,
+  lang: "zh" | "en",
+  bookmarkName?: string,
+): ShareSnapshotPayload {
+  const title = scrubSensitiveText(task.alias || task.title) ||
+    (lang === "zh" ? "分享页面" : "Shared View");
+  const items: ShareItem[] = [];
+  if (task.kind === "flow") {
+    const flowSteps = task.surface?.[1]?.updateComponents?.components?.[0]?.children ?? [];
+    for (const [idx, step] of flowSteps.entries()) {
+      items.push({
+        id: `step-${idx + 1}`,
+        title: scrubSensitiveText(step),
+        badge: lang === "zh" ? "步骤" : "Step",
+        category: lang === "zh" ? "步骤" : "Step",
+        fields: [
+          { label: lang === "zh" ? "阶段" : "Stage", value: scrubSensitiveText(step) },
+          { label: lang === "zh" ? "日期" : "Date", value: scrubSensitiveText(task.date) },
+          { label: lang === "zh" ? "地点" : "Place", value: scrubSensitiveText(task.place) },
+        ],
+      });
+    }
+  } else if (task.kind === "decision") {
+    const answer = scrubSensitiveText(task.summary?.answer || task.plan.answer);
+    items.push({
+      id: "decision-summary",
+      title,
+      summary: answer,
+      badge: lang === "zh" ? "结论" : "Summary",
+      category: lang === "zh" ? "结论" : "Summary",
+      fields: [{ label: lang === "zh" ? "结论摘要" : "Summary", value: answer }],
+    });
+  }
+
+  return {
+    version: 1,
+    lang,
+    title,
+    ...(bookmarkName ? { bookmarkName: scrubSensitiveText(bookmarkName) } : {}),
+    exportedAt: new Date().toISOString().slice(0, 10),
+    kindLabel: lang === "zh" ? "页面快照" : "Page Snapshot",
+    layout: "cards",
+    filterOptions: [],
+    metrics: [{ label: lang === "zh" ? "条目" : "Items", value: String(items.length) }],
+    items,
+  };
+}
+
+/**
+ * Produces a 100% sanitized, self-contained JSON payload from any UnApp Task.
+ * Excludes all personal paths, window model/agent info, conversation history,
+ * credentials, and internal host metadata.
+ */
+export function buildShareSnapshotPayload(
+  task: Task,
+  opts?: { bookmarkName?: string; language?: "zh" | "en" },
+): ShareSnapshotPayload {
+  const lang = opts?.language ?? (getLanguage() === "zh" ? "zh" : "en");
+  if (task.kind === "mini") return buildMiniPayload(task, lang, opts?.bookmarkName);
+  if (task.kind === "list") return buildListPayload(task, lang, opts?.bookmarkName);
+  if (task.kind === "plan") return buildPlanPayload(task, lang, opts?.bookmarkName);
+  if (task.kind === "discover") return buildDiscoverPayload(task, lang, opts?.bookmarkName);
+  return buildGenericPayload(task, lang, opts?.bookmarkName);
+}
+
+export function buildShareFileName(title: string, bookmarkName?: string): string {
+  const base = [scrubSensitiveText(title), bookmarkName ? scrubSensitiveText(bookmarkName) : ""]
+    .filter(Boolean)
+    .join("-");
+  const safe = base
+    .replace(/[\\/:*?"<>|\s]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 64);
+  return `${safe || "unapp-share"}.html`;
+}
+
+/**
+ * Generates a standalone, offline-capable interactive single-file `.html` page
+ * with zero external dependencies, strict XSS protection, and full client-side
+ * search, filtering, sorting, card/table switching, and Level-2 detail view.
+ */
+export function generateShareSnapshotHtml(
+  task: Task,
+  opts?: { bookmarkName?: string; language?: "zh" | "en" },
+): string {
+  const payload = buildShareSnapshotPayload(task, opts);
+  const safeTitle = escapeHtmlText(payload.title);
+  const safeJson = serializeSafeJsonForScript(payload);
+  const htmlLang = payload.lang === "zh" ? "zh-CN" : "en-US";
+
+  return `<!doctype html>
+<html lang="${htmlLang}">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <title>${safeTitle} · UnApp</title>
+  <style>
+    :root {
+      --bg: #f6f8f7;
+      --card: #ffffff;
+      --ink: #182725;
+      --sub: #5c6b68;
+      --muted: #7a8784;
+      --accent: #10735f;
+      --accent-dark: #095a4b;
+      --tint: #e4f3ed;
+      --line: #e2e8e5;
+      --shadow: 0 2px 10px rgba(20, 44, 38, 0.06);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-size: 14px;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 28px 18px 56px;
+    }
+    .hero {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 22px 24px;
+      box-shadow: var(--shadow);
+    }
+    .heroTop {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--tint);
+      color: var(--accent-dark);
+    }
+    .pill.muted {
+      background: #eef2f0;
+      color: var(--sub);
+      font-weight: 500;
+    }
+    h1 {
+      margin: 0;
+      font-size: 24px;
+      line-height: 1.3;
+      overflow-wrap: anywhere;
+    }
+    .subtitle {
+      margin: 6px 0 0;
+      color: var(--sub);
+      font-size: 13.5px;
+    }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 10px;
+      margin-top: 16px;
+    }
+    .metric {
+      background: #f8fbf9;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .metric small {
+      display: block;
+      font-size: 12px;
+      color: var(--sub);
+    }
+    .metric strong {
+      display: block;
+      font-size: 20px;
+      margin-top: 2px;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+    .chartCard {
+      margin-top: 14px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 16px 18px;
+    }
+    .chartTitle {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--sub);
+      margin-bottom: 10px;
+    }
+    .barRow {
+      display: grid;
+      grid-template-columns: minmax(70px, 130px) 1fr auto;
+      align-items: center;
+      gap: 10px;
+      margin: 6px 0;
+      font-size: 12.5px;
+    }
+    .barTrack {
+      height: 10px;
+      border-radius: 999px;
+      background: #ebf1ee;
+      overflow: hidden;
+    }
+    .barFill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--accent);
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin: 18px 0 12px;
+    }
+    .searchInput {
+      flex: 1 1 220px;
+      min-width: 0;
+      height: 38px;
+      border: 1px solid #d4ddd9;
+      border-radius: 10px;
+      background: var(--card);
+      padding: 0 12px;
+      font: inherit;
+      color: var(--ink);
+    }
+    .searchInput:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(16, 115, 95, 0.14);
+    }
+    .sortSelect {
+      height: 38px;
+      border: 1px solid #d4ddd9;
+      border-radius: 10px;
+      background: var(--card);
+      padding: 0 10px;
+      font: inherit;
+      color: var(--ink);
+    }
+    .layoutBtn {
+      height: 38px;
+      padding: 0 12px;
+      border: 1px solid #d4ddd9;
+      border-radius: 10px;
+      background: var(--card);
+      color: var(--ink);
+      font: inherit;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .layoutBtn:hover { background: #edf3f0; }
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-bottom: 14px;
+    }
+    .chip {
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--sub);
+      border-radius: 999px;
+      padding: 5px 12px;
+      font: inherit;
+      font-size: 12.5px;
+      cursor: pointer;
+    }
+    .chip[aria-pressed="true"] {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+      font-weight: 600;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr));
+      gap: 12px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 15px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      cursor: pointer;
+      transition: border-color 0.14s, transform 0.14s, box-shadow 0.14s;
+      text-align: left;
+    }
+    .card:hover {
+      border-color: #8bc2b5;
+      box-shadow: 0 4px 14px rgba(16, 115, 95, 0.1);
+      transform: translateY(-1px);
+    }
+    .cardHead {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .cardTitle {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--ink);
+      overflow-wrap: anywhere;
+    }
+    .cardHighlight {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--accent-dark);
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .cardSub {
+      font-size: 12.5px;
+      color: var(--sub);
+      overflow-wrap: anywhere;
+    }
+    .cardFooter {
+      margin-top: auto;
+      padding-top: 6px;
+      border-top: 1px solid #f0f4f2;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .tableWrap {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+    }
+    th, td {
+      text-align: left;
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--line);
+    }
+    th {
+      font-size: 12px;
+      color: var(--sub);
+      background: #f8fbf9;
+      font-weight: 600;
+    }
+    tbody tr { cursor: pointer; }
+    tbody tr:hover { background: #f3f9f6; }
+    .detailView {
+      margin-top: 16px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 20px 22px;
+      box-shadow: var(--shadow);
+    }
+    .detailNav {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 16px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--line);
+    }
+    .backBtn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 36px;
+      padding: 0 14px;
+      border-radius: 9px;
+      border: 1px solid #cfd9d5;
+      background: var(--card);
+      color: var(--ink);
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .backBtn:hover { background: #edf3f0; }
+    .detailFields {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 10px;
+      margin-top: 16px;
+    }
+    .detailField {
+      background: #f8fbf9;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .detailField small {
+      display: block;
+      font-size: 12px;
+      color: var(--sub);
+      margin-bottom: 3px;
+    }
+    .detailField strong {
+      display: block;
+      font-size: 14px;
+      font-weight: 600;
+      overflow-wrap: anywhere;
+    }
+    .detailSummary {
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: #f8fbf9;
+      color: var(--ink);
+      line-height: 1.7;
+      white-space: pre-wrap;
+    }
+    .extLink {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 14px;
+      padding: 8px 14px;
+      border-radius: 9px;
+      background: var(--accent);
+      color: #ffffff;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 13px;
+    }
+    .empty {
+      background: var(--card);
+      border: 1px dashed #cbd6d2;
+      border-radius: 14px;
+      padding: 28px 16px;
+      text-align: center;
+      color: var(--sub);
+    }
+    .foot {
+      margin-top: 28px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    @media (max-width: 600px) {
+      .wrap { padding: 14px 12px 36px; }
+      .hero { padding: 16px; }
+      h1 { font-size: 20px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap" id="app"></div>
+  <script id="unapp-snapshot-data" type="application/json">${safeJson}</script>
+  <script>
+    (function () {
+      var rawEl = document.getElementById("unapp-snapshot-data");
+      var data = JSON.parse(rawEl ? rawEl.textContent || "{}" : "{}");
+      var zh = data.lang === "zh";
+      var state = {
+        query: "",
+        filter: "",
+        sort: "default",
+        layout: data.layout === "table" ? "table" : "cards",
+        selectedId: null
+      };
+
+      function el(tag, cls, text) {
+        var node = document.createElement(tag);
+        if (cls) node.className = cls;
+        if (text !== undefined && text !== null) node.textContent = String(text);
+        return node;
+      }
+
+      function isSafeUrl(href) {
+        return typeof href === "string" && /^https?:\\/\\//i.test(href);
+      }
+
+      function getFilteredItems() {
+        var q = state.query.trim().toLowerCase();
+        var list = (data.items || []).filter(function (item) {
+          if (state.filter && item.category !== state.filter && item.badge !== state.filter) {
+            return false;
+          }
+          if (!q) return true;
+          var hay = [item.title, item.subtitle, item.badge, item.category, item.summary, item.highlight]
+            .concat((item.fields || []).map(function (f) { return f.label + " " + f.value; }))
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase();
+          return hay.indexOf(q) !== -1;
+        });
+        if (state.sort === "title_asc") {
+          list = list.slice().sort(function (a, b) { return String(a.title).localeCompare(String(b.title)); });
+        } else if (state.sort === "title_desc") {
+          list = list.slice().sort(function (a, b) { return String(b.title).localeCompare(String(a.title)); });
+        } else if (state.sort === "num_desc") {
+          list = list.slice().sort(function (a, b) { return (b.numericValue || 0) - (a.numericValue || 0); });
+        } else if (state.sort === "num_asc") {
+          list = list.slice().sort(function (a, b) { return (a.numericValue || 0) - (b.numericValue || 0); });
+        }
+        return list;
+      }
+
+      function render() {
+        var root = document.getElementById("app");
+        if (!root) return;
+        root.textContent = "";
+
+        var hero = el("header", "hero");
+        var top = el("div", "heroTop");
+        top.appendChild(el("span", "pill", data.kindLabel || (zh ? "交互快照" : "Snapshot")));
+        if (data.bookmarkName) {
+          top.appendChild(el("span", "pill", (zh ? "书签：" : "Bookmark: ") + data.bookmarkName));
+        }
+        if (data.exportedAt) {
+          top.appendChild(el("span", "pill muted", data.exportedAt));
+        }
+        hero.appendChild(top);
+        hero.appendChild(el("h1", "", data.title || ""));
+        if (data.subtitle) hero.appendChild(el("p", "subtitle", data.subtitle));
+
+        if (data.metrics && data.metrics.length) {
+          var mGrid = el("div", "metrics");
+          data.metrics.forEach(function (m) {
+            var mBox = el("div", "metric");
+            mBox.appendChild(el("small", "", m.label));
+            mBox.appendChild(el("strong", "", m.value));
+            mGrid.appendChild(mBox);
+          });
+          hero.appendChild(mGrid);
+        }
+        root.appendChild(hero);
+
+        if (data.chart && data.chart.length && !state.selectedId) {
+          var chartCard = el("section", "chartCard");
+          chartCard.appendChild(el("div", "chartTitle", data.chartTitle || (zh ? "分布统计" : "Breakdown")));
+          var maxVal = Math.max.apply(null, data.chart.map(function (c) { return Math.abs(c.value || 0); }).concat([1]));
+          data.chart.forEach(function (pt) {
+            var row = el("div", "barRow");
+            row.appendChild(el("span", "", pt.label));
+            var track = el("div", "barTrack");
+            var fill = el("div", "barFill");
+            fill.style.width = Math.max(4, Math.round((Math.abs(pt.value || 0) / maxVal) * 100)) + "%";
+            track.appendChild(fill);
+            row.appendChild(track);
+            row.appendChild(el("strong", "", pt.display));
+            chartCard.appendChild(row);
+          });
+          root.appendChild(chartCard);
+        }
+
+        var filtered = getFilteredItems();
+
+        if (state.selectedId) {
+          var selected = (data.items || []).find(function (it) { return it.id === state.selectedId; });
+          if (selected) {
+            var detail = el("section", "detailView");
+            detail.setAttribute("data-share-detail", selected.id);
+            var nav = el("div", "detailNav");
+            var back = el("button", "backBtn", zh ? "← 返回列表" : "← Back to list");
+            back.type = "button";
+            back.setAttribute("data-share-back", "");
+            back.addEventListener("click", function () {
+              state.selectedId = null;
+              render();
+            });
+            nav.appendChild(back);
+            var crumb = el("span", "pill muted", (data.title || "") + " / " + selected.title);
+            nav.appendChild(crumb);
+            detail.appendChild(nav);
+
+            var dTop = el("div", "heroTop");
+            if (selected.badge) dTop.appendChild(el("span", "pill", selected.badge));
+            if (selected.highlight) dTop.appendChild(el("span", "pill", selected.highlight));
+            if (dTop.childNodes.length) detail.appendChild(dTop);
+
+            detail.appendChild(el("h2", "", selected.title));
+            if (selected.subtitle) detail.appendChild(el("p", "subtitle", selected.subtitle));
+            if (selected.summary) detail.appendChild(el("div", "detailSummary", selected.summary));
+
+            if (selected.fields && selected.fields.length) {
+              var fGrid = el("div", "detailFields");
+              selected.fields.forEach(function (f) {
+                var box = el("div", "detailField");
+                box.appendChild(el("small", "", f.label));
+                box.appendChild(el("strong", "", f.value));
+                fGrid.appendChild(box);
+              });
+              detail.appendChild(fGrid);
+            }
+
+            if (isSafeUrl(selected.href)) {
+              var a = el("a", "extLink", zh ? "打开原链接 ↗" : "Open source link ↗");
+              a.href = selected.href;
+              a.target = "_blank";
+              a.rel = "noopener noreferrer";
+              detail.appendChild(a);
+            }
+
+            root.appendChild(detail);
+            root.appendChild(el("footer", "foot", zh ? "由 UnApp 离线导出 · 可在任意浏览器独立浏览与交互" : "Exported offline by UnApp · Standalone interactive page"));
+            return;
+          }
+          state.selectedId = null;
+        }
+
+        var toolbar = el("div", "toolbar");
+        var search = el("input", "searchInput");
+        search.type = "search";
+        search.value = state.query;
+        search.placeholder = zh ? "搜索关键词过滤条目…" : "Search items…";
+        search.setAttribute("aria-label", search.placeholder);
+        search.setAttribute("data-share-search", "");
+        search.addEventListener("input", function (ev) {
+          state.query = ev.target.value;
+          renderListOnly();
+        });
+        toolbar.appendChild(search);
+
+        var hasNumeric = (data.items || []).some(function (it) { return typeof it.numericValue === "number"; });
+        var sort = el("select", "sortSelect");
+        sort.setAttribute("aria-label", zh ? "排序方式" : "Sort order");
+        sort.setAttribute("data-share-sort", "");
+        [
+          ["default", zh ? "默认排序" : "Default order"],
+          ["title_asc", zh ? "名称 A → Z" : "Title A → Z"],
+          ["title_desc", zh ? "名称 Z → A" : "Title Z → A"]
+        ].concat(hasNumeric ? [
+          ["num_desc", zh ? "数值从高到低" : "Value high → low"],
+          ["num_asc", zh ? "数值从低到高" : "Value low → high"]
+        ] : []).forEach(function (opt) {
+          var o = el("option", "", opt[1]);
+          o.value = opt[0];
+          if (state.sort === opt[0]) o.selected = true;
+          sort.appendChild(o);
+        });
+        sort.addEventListener("change", function (ev) {
+          state.sort = ev.target.value;
+          render();
+        });
+        toolbar.appendChild(sort);
+
+        var layoutBtn = el("button", "layoutBtn", state.layout === "table" ? (zh ? "切换卡片" : "Cards") : (zh ? "切换表格" : "Table"));
+        layoutBtn.type = "button";
+        layoutBtn.setAttribute("data-share-layout", "");
+        layoutBtn.addEventListener("click", function () {
+          state.layout = state.layout === "table" ? "cards" : "table";
+          render();
+        });
+        toolbar.appendChild(layoutBtn);
+        root.appendChild(toolbar);
+
+        if (data.filterOptions && data.filterOptions.length) {
+          var fRow = el("div", "filters");
+          var allBtn = el("button", "chip", zh ? "全部" : "All");
+          allBtn.type = "button";
+          allBtn.setAttribute("data-share-filter", "");
+          allBtn.setAttribute("aria-pressed", String(state.filter === ""));
+          allBtn.addEventListener("click", function () {
+            state.filter = "";
+            render();
+          });
+          fRow.appendChild(allBtn);
+
+          data.filterOptions.forEach(function (opt) {
+            var btn = el("button", "chip", opt);
+            btn.type = "button";
+            btn.setAttribute("data-share-filter", opt);
+            btn.setAttribute("aria-pressed", String(state.filter === opt));
+            btn.addEventListener("click", function () {
+              state.filter = state.filter === opt ? "" : opt;
+              render();
+            });
+            fRow.appendChild(btn);
+          });
+          root.appendChild(fRow);
+        }
+
+        var container = el("div", "");
+        container.id = "share-list-container";
+        root.appendChild(container);
+        renderListNodes(container, filtered);
+
+        root.appendChild(el("footer", "foot", zh ? "由 UnApp 离线导出 · 可在任意浏览器独立浏览与交互" : "Exported offline by UnApp · Standalone interactive page"));
+      }
+
+      function renderListOnly() {
+        var container = document.getElementById("share-list-container");
+        if (!container) return render();
+        renderListNodes(container, getFilteredItems());
+      }
+
+      function renderListNodes(container, filtered) {
+        container.textContent = "";
+        if (!filtered.length) {
+          container.appendChild(el("div", "empty", zh ? "没有符合筛选条件的条目。" : "No matching items."));
+          return;
+        }
+        if (state.layout === "table") {
+          var wrap = el("div", "tableWrap");
+          var table = el("table", "");
+          var thead = el("thead", "");
+          var hr = el("tr", "");
+          hr.appendChild(el("th", "", zh ? "名称" : "Title"));
+          hr.appendChild(el("th", "", zh ? "分类 / 状态" : "Category"));
+          hr.appendChild(el("th", "", zh ? "数值 / 摘要" : "Summary"));
+          thead.appendChild(hr);
+          table.appendChild(thead);
+          var tbody = el("tbody", "");
+          tbody.setAttribute("data-share-list", "");
+          filtered.forEach(function (item) {
+            var tr = el("tr", "");
+            tr.setAttribute("data-share-item", item.id);
+            tr.appendChild(el("td", "", item.title));
+            tr.appendChild(el("td", "", item.badge || item.category || "—"));
+            tr.appendChild(el("td", "", item.highlight || item.subtitle || "—"));
+            tr.addEventListener("click", function () {
+              state.selectedId = item.id;
+              render();
+            });
+            tbody.appendChild(tr);
+          });
+          table.appendChild(tbody);
+          wrap.appendChild(table);
+          container.appendChild(wrap);
+          return;
+        }
+
+        var grid = el("div", "grid");
+        grid.setAttribute("data-share-list", "");
+        filtered.forEach(function (item) {
+          var card = el("button", "card");
+          card.type = "button";
+          card.setAttribute("data-share-item", item.id);
+          var head = el("div", "cardHead");
+          head.appendChild(el("span", "cardTitle", item.title));
+          if (item.highlight) head.appendChild(el("span", "cardHighlight", item.highlight));
+          card.appendChild(head);
+          if (item.badge) card.appendChild(el("span", "pill", item.badge));
+          if (item.subtitle) card.appendChild(el("div", "cardSub", item.subtitle));
+          if (item.summary && item.summary !== item.subtitle) {
+            card.appendChild(el("div", "cardSub", item.summary.slice(0, 120)));
+          }
+          var footer = el("div", "cardFooter");
+          footer.appendChild(el("span", "", (item.fields || []).length + (zh ? " 项详情" : " details")));
+          footer.appendChild(el("span", "", zh ? "查看详情 ›" : "Details ›"));
+          card.appendChild(footer);
+          card.addEventListener("click", function () {
+            state.selectedId = item.id;
+            render();
+          });
+          grid.appendChild(card);
+        });
+        container.appendChild(grid);
+      }
+
+      render();
+    })();
+  </script>
+</body>
+</html>
+`;
+}
+
+/**
+ * Generates and triggers a browser download for a standalone interactive `.html`
+ * snapshot of the given task.
+ */
+export function downloadShareSnapshotHtml(
+  task: Task,
+  opts?: { bookmarkName?: string; language?: "zh" | "en" },
+): { filename: string; html: string } {
+  const payload = buildShareSnapshotPayload(task, opts);
+  const filename = buildShareFileName(payload.title, opts?.bookmarkName);
+  const html = generateShareSnapshotHtml(task, opts);
+
+  const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.rel = "noopener";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  return { filename, html };
+}

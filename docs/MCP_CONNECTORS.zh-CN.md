@@ -78,7 +78,9 @@ GITHUB_TOKEN=ghp_your_readonly_token npm run preview
 
 ---
 
-## 4. 既有能力 100% 兼容
+## 4. 服务市场（7 大类 · 26+ 插件）、本机授权目录与既有兼容
 
-- **Google Workspace OAuth + PKCE 与离线 Mock**：在 **MCP 服务 → Google Workspace** 中完整保留（`/api/google` 与 `/api/mock-google`），见 [GOOGLE.zh-CN.md](GOOGLE.zh-CN.md) 与 [GOOGLE-MOCK.zh-CN.md](GOOGLE-MOCK.zh-CN.md)。
+- **内置服务市场（`bridge/plugins/*`、`src/ServiceStorePanel.tsx`）**：可从最左侧 PA 侧轨与 **设置 → 服务连接** 双入口打开，按需懒加载呈现 7 大类 26+ 国内外内置服务插件（检索、购物比价、地图出行、新闻知识、邮箱只读、效率协作与自定义服务插件），内建 0-Token 双层详情/路线富化、纯 TLS 只读 IMAP 客户端（QQ 邮箱、163 邮箱、Gmail、iCloud、Outlook，严格只读）与统一 SSRF 防护。
+- **多目录本机只读授权（`allowedLocalDirs` / `localDir`）**：在 **设置 → 通用与外观** 管理多个白名单本机目录（沿用与 `local-files` 同等 `realpath` 边界与敏感目录黑名单），并在各窗口底部输入栏一键关联只读文件夹供本机 Agent 直接只读检索。
+- **Google Workspace OAuth + PKCE 与离线 Mock**：在 **服务连接 → Google Workspace** 中完整保留（`/api/google` 与 `/api/mock-google`），见 [GOOGLE.zh-CN.md](GOOGLE.zh-CN.md) 与 [GOOGLE-MOCK.zh-CN.md](GOOGLE-MOCK.zh-CN.md)。
 - **外部只读 HTTPS MCP 覆盖**：部署者仍可通过 `~/.config/unapp/services.json`（权限 `0600`）为任意受管服务配置外部 Streamable HTTP HTTPS 端点与仅驻留服务端的 Bearer 凭据，见 [MCP.zh-CN.md](MCP.zh-CN.md)。

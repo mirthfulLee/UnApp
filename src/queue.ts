@@ -1,4 +1,5 @@
 import { checkpoint } from "./collaboration.ts";
+import { recordTaskCheckpoint } from "./checkpoints.ts";
 import { scoped } from "./identity.ts";
 import { recordTurn } from "./transcript.ts";
 import { active, openTask, type Workspace, type Task } from "./model.ts";
@@ -85,6 +86,8 @@ function content({
   modelId,
   effort,
   localDir,
+  checkpoints,
+  forkedFrom,
   ...rest
 }: Task) {
   return rest;
@@ -139,6 +142,8 @@ export function commitRun(
         ...(now.modelId ? { modelId: now.modelId } : {}),
         ...(now.effort ? { effort: now.effort } : {}),
         ...(now.localDir ? { localDir: now.localDir } : {}),
+        ...(now.checkpoints ? { checkpoints: now.checkpoints } : {}),
+        ...(now.forkedFrom ? { forkedFrom: now.forkedFrom } : {}),
       };
     }
     if (before.note !== changed.note) next.tasks[index].note = changed.note;
@@ -147,5 +152,11 @@ export function commitRun(
     openTask(next, result.active);
   if (!job.source) next.question = result.question;
   recordTurn(next, base, result, job);
+  const committedTarget = next.tasks.find((t) => t.id === result.active);
+  if (committedTarget && !committedTarget.archived) {
+    recordTaskCheckpoint(committedTarget, {
+      summary: job.text.trim().slice(0, 80) || undefined,
+    });
+  }
   return next;
 }
