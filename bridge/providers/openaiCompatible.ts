@@ -1,7 +1,12 @@
 import { BridgeError } from "../codex.ts";
 import { say } from "../locale.ts";
 import { readRuntimeConfigForEnv } from "../runtimeConfig.ts";
-import { parsePureIntent, type Command } from "../../src/protocol.ts";
+import {
+  normalizeEffortOverride,
+  normalizeModelOverride,
+  parsePureIntent,
+  type Command,
+} from "../../src/protocol.ts";
 import {
   applyStreamEvent,
   createStreamSession,
@@ -115,6 +120,18 @@ async function postCompletions(
   stream: boolean,
   signal: AbortSignal,
 ): Promise<Response> {
+  const rec =
+    data && typeof data === "object"
+      ? (data as { modelId?: unknown; effort?: unknown })
+      : undefined;
+  const reqModel =
+    typeof rec?.modelId === "string"
+      ? normalizeModelOverride(rec.modelId)
+      : undefined;
+  const reqEffort =
+    typeof rec?.effort === "string"
+      ? normalizeEffortOverride(rec.effort)
+      : undefined;
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     ...(stream ? { Accept: "text/event-stream, application/json" } : {}),
@@ -125,7 +142,8 @@ async function postCompletions(
     headers,
     signal,
     body: JSON.stringify({
-      model: cfg.model,
+      model: reqModel ?? cfg.model,
+      ...(reqEffort ? { reasoning_effort: reqEffort } : {}),
       stream,
       ...(stream ? { stream_options: { include_usage: true } } : {}),
       messages: [

@@ -6,9 +6,12 @@ import { checked, type Request as Collaboration } from "../src/collaboration.ts"
 import { checkedChanges, type Batch } from "../src/reflection.ts";
 import { draftSchema } from "../src/team.ts";
 import {
+  normalizeEffortOverride,
+  normalizeModelOverride,
   parsePureIntent,
   type Assignment,
   type Command,
+  type ReasoningEffort,
 } from "../src/protocol.ts";
 import { BridgeError, buildIntentSchemaJson, buildPromptForData } from "./codex.ts";
 import { say } from "./locale.ts";
@@ -35,7 +38,7 @@ export type AntigravityEffort = (typeof ANTIGRAVITY_EFFORTS)[number];
 
 export type AntigravityCliOptions = {
   model?: string;
-  effort?: AntigravityEffort;
+  effort?: ReasoningEffort;
 };
 
 export type AgyClientInfo = {
@@ -103,7 +106,7 @@ export function buildAgyArgs(opts: {
   prompt: string;
   schemaPath: string;
   model?: string;
-  effort?: AntigravityEffort;
+  effort?: ReasoningEffort;
 }): string[] {
   const args = [
     "-p",
@@ -115,15 +118,17 @@ export function buildAgyArgs(opts: {
     "--sandbox",
     "--disable-slash-commands",
   ];
-  const model = opts.model?.trim();
+  const model = normalizeModelOverride(opts.model);
   if (model && SAFE_MODEL_RE.test(model)) {
     args.push("--model", model);
   }
+  const safeEffort = normalizeEffortOverride(opts.effort);
+  const agyEffort = safeEffort === "max" ? "xhigh" : safeEffort;
   if (
-    opts.effort &&
-    (ANTIGRAVITY_EFFORTS as readonly string[]).includes(opts.effort)
+    agyEffort &&
+    (ANTIGRAVITY_EFFORTS as readonly string[]).includes(agyEffort)
   ) {
-    args.push("--effort", opts.effort);
+    args.push("--effort", agyEffort);
   }
   return args;
 }

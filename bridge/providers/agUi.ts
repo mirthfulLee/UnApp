@@ -6,6 +6,8 @@ import { checked, type Request as Collaboration } from "../../src/collaboration.
 import { checkedChanges, type Batch } from "../../src/reflection.ts";
 import { draftSchema } from "../../src/team.ts";
 import {
+  normalizeEffortOverride,
+  normalizeModelOverride,
   parsePureIntent,
   type Assignment,
   type Command,
@@ -305,14 +307,19 @@ export async function runAgUiStream(
     },
   };
 
+  const reqModel = normalizeModelOverride(data.modelId);
+  const reqEffort = normalizeEffortOverride(data.effort);
+  const effModel = reqModel ?? cfg.model;
+  const effEffort = reqEffort ?? cfg.effort;
+
   try {
     const runRes = await agent.runAgent(
       {
         runId: ctx.runId,
         abortController,
         forwardedProps: {
-          ...(cfg.model ? { model: cfg.model } : {}),
-          ...(cfg.effort ? { effort: cfg.effort } : {}),
+          ...(effModel ? { model: effModel } : {}),
+          ...(effEffort ? { effort: effEffort } : {}),
           lang: ctx.lang,
           ...(ctx.viewport ? { viewport: ctx.viewport } : {}),
         },
@@ -386,14 +393,21 @@ export async function runAgUiInfer(
   if (signal.aborted) throw new BridgeError("timeout");
   signal.addEventListener("abort", onAbort, { once: true });
 
+  const reqModel =
+    "modelId" in data ? normalizeModelOverride(data.modelId) : undefined;
+  const reqEffort =
+    "effort" in data ? normalizeEffortOverride(data.effort) : undefined;
+  const effModel = reqModel ?? cfg.model;
+  const effEffort = reqEffort ?? cfg.effort;
+
   try {
     const runRes = await agent.runAgent(
       {
         runId: `infer-${randomUUID()}`,
         abortController,
         forwardedProps: {
-          ...(cfg.model ? { model: cfg.model } : {}),
-          ...(cfg.effort ? { effort: cfg.effort } : {}),
+          ...(effModel ? { model: effModel } : {}),
+          ...(effEffort ? { effort: effEffort } : {}),
         },
       },
       {

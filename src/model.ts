@@ -1,10 +1,19 @@
 import { addDays, format, isValid, parseISO } from "date-fns";
 import { tr } from "./i18n.ts";
 import { blank } from "./personal.ts";
+import type { ReasoningEffort } from "./protocol.ts";
 
 export type Slot = { date: string; start: string; end: string };
 export type Appointment = Slot & { id: string; title: string };
-type Base = { id: string; title: string; input: string; note: string; agentId?: string };
+type Base = {
+  id: string;
+  title: string;
+  input: string;
+  note: string;
+  agentId?: string;
+  modelId?: string;
+  effort?: ReasoningEffort;
+};
 export type Plan = Base & {
   kind: "plan";
   date: string;
@@ -39,6 +48,8 @@ export type Task = (
   archived?: number;
   alias?: string;
   agentId?: string;
+  modelId?: string;
+  effort?: ReasoningEffort;
   pin?: { kind: "app" | "task" | "view"; read?: string; refresh?: PinRefreshMeta };
   turns?: import("./transcript.ts").Turn[];
   intentKey?: string;
@@ -54,7 +65,87 @@ export type Workspace = {
   goal: string;
   question: string;
   draftAgentId?: string;
+  draftModelId?: string;
+  draftEffort?: ReasoningEffort;
 };
+
+export type WindowModelSelection = {
+  agentId?: string;
+  modelId?: string;
+  effort?: ReasoningEffort;
+};
+
+/**
+ * Sets the selected Agent on a specific task window (or draft blank window when
+ * `taskId` is empty). Whenever the Agent actually changes, resets the window's
+ * `modelId` and `effort` back to the new Agent's defaults so incompatible model
+ * IDs are never carried across Agents.
+ */
+export function setWindowAgent(
+  s: Workspace,
+  taskId: string | undefined,
+  nextAgentId: string | undefined,
+): void {
+  const normalized = nextAgentId?.trim() || undefined;
+  if (taskId) {
+    const task = s.tasks.find((t) => t.id === taskId);
+    if (!task) return;
+    if (task.agentId === normalized) return;
+    if (normalized) task.agentId = normalized;
+    else delete task.agentId;
+    delete task.modelId;
+    delete task.effort;
+    return;
+  }
+  if (s.draftAgentId === normalized) return;
+  if (normalized) s.draftAgentId = normalized;
+  else delete s.draftAgentId;
+  delete s.draftModelId;
+  delete s.draftEffort;
+}
+
+/**
+ * Updates `modelId` and/or `effort` for a specific task window (or draft blank
+ * window when `taskId` is empty). Passing `null` or `""` / `"default"` clears
+ * the override back to backend default.
+ */
+export function setWindowModelSelection(
+  s: Workspace,
+  taskId: string | undefined,
+  patch: {
+    modelId?: string | null;
+    effort?: ReasoningEffort | null;
+  },
+): void {
+  const applyModel = (target: { modelId?: string }) => {
+    if (!("modelId" in patch)) return;
+    const raw = patch.modelId?.trim();
+    if (!raw || raw.toLowerCase() === "default") delete target.modelId;
+    else target.modelId = raw;
+  };
+  const applyEffort = (target: { effort?: ReasoningEffort }) => {
+    if (!("effort" in patch)) return;
+    if (!patch.effort) delete target.effort;
+    else target.effort = patch.effort;
+  };
+
+  if (taskId) {
+    const task = s.tasks.find((t) => t.id === taskId);
+    if (!task) return;
+    applyModel(task);
+    applyEffort(task);
+    return;
+  }
+  if ("modelId" in patch) {
+    const raw = patch.modelId?.trim();
+    if (!raw || raw.toLowerCase() === "default") delete s.draftModelId;
+    else s.draftModelId = raw;
+  }
+  if ("effort" in patch) {
+    if (!patch.effort) delete s.draftEffort;
+    else s.draftEffort = patch.effort;
+  }
+}
 
 export const uid = () => crypto.randomUUID();
 export const iso = (d = new Date()) => format(d, "yyyy-MM-dd");

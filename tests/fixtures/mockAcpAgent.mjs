@@ -15,9 +15,11 @@ import {
 const args = process.argv.slice(2);
 let mode = "stream";
 let auditPath = "";
+let modelsPreset = "default";
 for (const arg of args) {
   if (arg.startsWith("--mode=")) mode = arg.slice("--mode=".length);
   if (arg.startsWith("--audit=")) auditPath = arg.slice("--audit=".length);
+  if (arg.startsWith("--models=")) modelsPreset = arg.slice("--models=".length);
 }
 
 const audit = {
@@ -29,6 +31,9 @@ const audit = {
   fsWriteRejected: false,
   terminalCreateRejected: false,
   modelOptionRequested: null,
+  configOptionsRequested: [],
+  setModelRequested: null,
+  promptCalled: false,
   cancelReceived: false,
 };
 
@@ -82,6 +87,64 @@ const app = agent({ name: "unapp-mock-acp-agent" })
     };
   })
   .onRequest(methods.agent.session.new, () => {
+    if (modelsPreset === "antigravity") {
+      return {
+        sessionId: "mock-session-agy",
+        models: {
+          currentModelId: "gemini-4-neon-high",
+          availableModels: [
+            { modelId: "gemini-4-neon-low", name: "Gemini Neon (Low)" },
+            { modelId: "gemini-4-neon-medium", name: "Gemini Neon (Medium)" },
+            { modelId: "gemini-4-neon-high", name: "Gemini Neon (High)" },
+            { modelId: "gemini-4-neon-xhigh", name: "Gemini Neon (XHigh)" },
+            { modelId: "claude-opus-5-5-low", name: "Claude Opus 5.5 (Low)" },
+            { modelId: "claude-opus-5-5-high", name: "Claude Opus 5.5 (High)" },
+            { modelId: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)" },
+          ],
+        },
+        configOptions: [
+          {
+            id: "model",
+            name: "Model",
+            category: "model",
+            type: "select",
+            currentValue: "gemini-4-neon",
+            options: [
+              { value: "gemini-4-neon", name: "Gemini Neon" },
+              { value: "claude-opus-5-5", name: "Claude Opus 5.5" },
+              { value: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)" },
+            ],
+          },
+          {
+            id: "thought_level",
+            name: "Thinking Level",
+            category: "thought_level",
+            type: "select",
+            currentValue: "high",
+            options: [
+              { value: "low", name: "Low" },
+              { value: "medium", name: "Medium" },
+              { value: "high", name: "High" },
+              { value: "xhigh", name: "Extra" },
+            ],
+          },
+        ],
+      };
+    }
+    if (modelsPreset === "encoded-only") {
+      return {
+        sessionId: "mock-session-enc",
+        models: {
+          currentModelId: "gemini-pro:high",
+          availableModels: [
+            { modelId: "gemini-pro:low", name: "Gemini Pro (Low)" },
+            { modelId: "gemini-pro:medium", name: "Gemini Pro (Medium)" },
+            { modelId: "gemini-pro:high", name: "Gemini Pro (High)" },
+            { modelId: "fast-lite", name: "Fast Lite" },
+          ],
+        },
+      };
+    }
     return {
       sessionId: "mock-session-01",
       configOptions: [
@@ -100,15 +163,24 @@ const app = agent({ name: "unapp-mock-acp-agent" })
     };
   })
   .onRequest(methods.agent.session.setConfigOption, ({ params }) => {
-    audit.modelOptionRequested = { configId: params.configId, value: params.value };
+    const req = { configId: params.configId, value: params.value };
+    audit.modelOptionRequested = req;
+    audit.configOptionsRequested.push(req);
     flushAudit();
     return { configOptions: [] };
+  })
+  .onRequest("session/set_model", (p) => p, ({ params }) => {
+    audit.setModelRequested = { sessionId: params.sessionId, modelId: params.modelId };
+    flushAudit();
+    return {};
   })
   .onNotification(methods.agent.session.cancel, () => {
     audit.cancelReceived = true;
     flushAudit();
   })
   .onRequest(methods.agent.session.prompt, async ({ params, client }) => {
+    audit.promptCalled = true;
+    flushAudit();
     // 1. Actively probe permission fail-closed boundary with a write-file request
     const permRes = await client.request(methods.client.session.requestPermission, {
       sessionId: params.sessionId,

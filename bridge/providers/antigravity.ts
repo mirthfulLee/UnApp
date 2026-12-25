@@ -1,3 +1,7 @@
+import {
+  normalizeEffortOverride,
+  normalizeModelOverride,
+} from "../../src/protocol.ts";
 import type { AgentCapabilities } from "@ag-ui/core";
 import { executeAcp, streamAcp } from "../acp.ts";
 import { resolveAcpTarget } from "../acpRegistry.ts";
@@ -138,8 +142,19 @@ export function createAntigravityProvider(
 
     async infer(data, signal, reportUsage) {
       const cfg = getConfig();
+      const reqModel =
+        "modelId" in data ? normalizeModelOverride(data.modelId) : undefined;
+      const reqEffort =
+        "effort" in data ? normalizeEffortOverride(data.effort) : undefined;
+      const effModel = reqModel ?? cfg.model;
+      const effEffort = reqEffort ?? cfg.effort;
       if (cfg.mode === "ag-ui") {
-        return runAgUiInfer(cfg, data, signal, reportUsage);
+        return runAgUiInfer(
+          { ...cfg, model: effModel, effort: effEffort },
+          data,
+          signal,
+          reportUsage,
+        );
       }
       const acpProbe = await checkAgyAcpSupport(signal, env);
       if (acpProbe.found && acpProbe.acpSupported) {
@@ -152,8 +167,8 @@ export function createAntigravityProvider(
             data,
             target,
             {
-              model: cfg.model,
-              effort: cfg.effort,
+              model: effModel,
+              effort: effEffort,
               providerId: "antigravity",
             },
             signal,
@@ -163,7 +178,7 @@ export function createAntigravityProvider(
       }
       return executeAgy(
         data,
-        { model: cfg.model, effort: cfg.effort },
+        { model: effModel, effort: effEffort },
         signal,
         reportUsage,
         env,
@@ -172,9 +187,13 @@ export function createAntigravityProvider(
 
     async inferStream(data, ctx, emit, signal, reportUsage) {
       const cfg = getConfig();
+      const reqModel = normalizeModelOverride(data.modelId);
+      const reqEffort = normalizeEffortOverride(data.effort);
+      const effModel = reqModel ?? cfg.model;
+      const effEffort = reqEffort ?? cfg.effort;
       if (cfg.mode === "ag-ui") {
         return runAgUiStream(
-          cfg,
+          { ...cfg, model: effModel, effort: effEffort },
           data,
           ctx,
           emit,
@@ -194,8 +213,8 @@ export function createAntigravityProvider(
             data,
             target,
             {
-              model: cfg.model,
-              effort: cfg.effort,
+              model: effModel,
+              effort: effEffort,
               providerId: "antigravity",
             },
             ctx,
@@ -207,7 +226,7 @@ export function createAntigravityProvider(
       }
       return streamAgy(
         data,
-        { model: cfg.model, effort: cfg.effort },
+        { model: effModel, effort: effEffort },
         ctx,
         emit,
         signal,

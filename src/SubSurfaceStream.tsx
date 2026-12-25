@@ -2,7 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { Sparkles, Square } from "lucide-react";
 import { lang, local } from "./i18n.ts";
 import { iso, uid } from "./model.ts";
-import { isTestDemoUiEnabled, postStream, type StreamProviderId } from "./protocol.ts";
+import {
+  isTestDemoUiEnabled,
+  normalizeEffortOverride,
+  normalizeModelOverride,
+  postStream,
+  type ReasoningEffort,
+  type StreamProviderId,
+} from "./protocol.ts";
 import type { Field, Row } from "./studio.ts";
 import { formatStudioNumber } from "./studioFields.tsx";
 import {
@@ -50,6 +57,8 @@ export function SubSurfaceStream({
   rows,
   fields,
   agentId,
+  modelId,
+  effort,
   autoStart = false,
   buttonLabel,
 }: {
@@ -59,6 +68,8 @@ export function SubSurfaceStream({
   rows: Row[];
   fields: Field[];
   agentId?: string;
+  modelId?: string;
+  effort?: ReasoningEffort;
   autoStart?: boolean;
   buttonLabel?: string;
 }) {
@@ -101,12 +112,16 @@ export function SubSurfaceStream({
       : agentId
         ? `agentId=${encodeURIComponent(agentId)}&delayMs=${delayMs}`
         : `delayMs=${delayMs}`;
+    const safeModelId = normalizeModelOverride(modelId);
+    const safeEffort = normalizeEffortOverride(effort);
     try {
       const result = await postStream(
         {
           lang,
           provider: streamProvider,
           ...(!useTestDemo && agentId ? { agentId } : {}),
+          ...(!useTestDemo && safeModelId ? { modelId: safeModelId } : {}),
+          ...(!useTestDemo && safeEffort ? { effort: safeEffort } : {}),
           text: prompt.slice(0, 240),
           today: iso(),
           activePlan: null,

@@ -14,9 +14,12 @@ import { checked, type Request as Collaboration } from "../src/collaboration.ts"
 import { checkedChanges, type Batch } from "../src/reflection.ts";
 import { draftSchema } from "../src/team.ts";
 import {
+  normalizeEffortOverride,
+  normalizeModelOverride,
   parsePureIntent,
   type Assignment,
   type Command,
+  type ReasoningEffort,
 } from "../src/protocol.ts";
 import { BridgeError, buildIntentSchemaJson, buildPromptForData } from "./codex.ts";
 import {
@@ -25,6 +28,7 @@ import {
   streamAgy,
   type AntigravityEffort,
 } from "./antigravity.ts";
+import { resolveAcpModelAndEffort } from "./modelCatalog.ts";
 import {
   getAcpDialect,
   parseSemverVersion,
@@ -63,10 +67,23 @@ export const READONLY_ACP_CLIENT_CAPABILITIES: ClientCapabilities = Object.freez
 
 export type AcpRunOptions = {
   model?: string;
-  effort?: AntigravityEffort;
+  effort?: ReasoningEffort;
   providerId?: ModelProviderId;
   onPermissionDenied?: (req: RequestPermissionRequest) => void;
 };
+
+function toAgyEffort(effort?: ReasoningEffort): AntigravityEffort | undefined {
+  if (!effort) return undefined;
+  return effort === "max" ? "xhigh" : effort;
+}
+
+function toClaudeEffort(
+  effort?: ReasoningEffort,
+): "low" | "medium" | "high" | "max" | undefined {
+  const safe = normalizeEffortOverride(effort);
+  if (!safe) return undefined;
+  return safe === "xhigh" ? "high" : safe;
+}
 
 /**
  * UnApp's ACP host is a strict read-only UI planner.
@@ -338,20 +355,62 @@ async function runAcpSession(
       );
       activeSessionId = newSessionRes.sessionId;
 
-      const safeModel = opts.model?.trim();
-      if (safeModel && SAFE_MODEL_RE.test(safeModel)) {
-        const modelOption = newSessionRes.configOptions?.find(
-          (opt) => opt.id === "model" || opt.category === "model",
+      const safeModel = normalizeModelOverride(opts.model);
+      const safeEffort = normalizeEffortOverride(opts.effort);
+      if (safeModel || safeEffort) {
+        const resolved = resolveAcpModelAndEffort({
+          requestedModel: safeModel,
+          requestedEffort: safeEffort,
+          sessionNewResult: newSessionRes,
+        });
+        const hasSessionCaps = Boolean(
+          initRes.agentCapabilities?.sessionCapabilities,
         );
-        if (modelOption || initRes.agentCapabilities?.sessionCapabilities) {
+        if (resolved.modelConfigId && resolved.configModelValue) {
           await conn.agent
             .request(methods.agent.session.setConfigOption, {
               sessionId: activeSessionId,
-              configId: modelOption?.id ?? "model",
-              value: safeModel,
+              configId: resolved.modelConfigId,
+              value: resolved.configModelValue,
             })
             .catch(() => {
               /* optional model override not supported by all ACP agents */
+            });
+        } else if (resolved.protocolModelId) {
+          let appliedModel = false;
+          try {
+            await conn.agent.request(
+              "session/set_model" as never,
+              {
+                sessionId: activeSessionId,
+                modelId: resolved.protocolModelId,
+              } as never,
+            );
+            appliedModel = true;
+          } catch {
+            /* agent may not implement session/set_model; try set_config_option fallback */
+          }
+          if (!appliedModel && (newSessionRes.configOptions?.length || hasSessionCaps)) {
+            await conn.agent
+              .request(methods.agent.session.setConfigOption, {
+                sessionId: activeSessionId,
+                configId: "model",
+                value: resolved.protocolModelId,
+              })
+              .catch(() => {
+                /* optional model override not supported by all ACP agents */
+              });
+          }
+        }
+        if (resolved.effortConfigId && resolved.configEffortValue) {
+          await conn.agent
+            .request(methods.agent.session.setConfigOption, {
+              sessionId: activeSessionId,
+              configId: resolved.effortConfigId,
+              value: resolved.configEffortValue,
+            })
+            .catch(() => {
+              /* optional reasoning effort override not supported by all ACP agents */
             });
         }
       }
@@ -423,6 +482,7 @@ export function buildClaudeCliArgs(opts: {
   prompt: string;
   schemaJson: string;
   model?: string;
+  effort?: ReasoningEffort;
 }): string[] {
   const args = [
     "-p",
@@ -435,9 +495,13 @@ export function buildClaudeCliArgs(opts: {
     "--json-schema",
     opts.schemaJson,
   ];
-  const model = opts.model?.trim();
+  const model = normalizeModelOverride(opts.model);
   if (model && SAFE_MODEL_RE.test(model)) {
     args.push("--model", model);
+  }
+  const effort = toClaudeEffort(opts.effort);
+  if (effort) {
+    args.push("--effort", effort);
   }
   return args;
 }
@@ -460,6 +524,7 @@ async function executeClaudeCli(
       prompt: buildPromptForData(data),
       schemaJson: buildIntentSchemaJson(data),
       model: opts.model,
+      effort: opts.effort,
     });
     const handle = spawnSandboxedProcess({
       executable: target.executable,
@@ -574,6 +639,7 @@ async function streamClaudeCli(
       prompt: buildStreamPrompt(data),
       schemaJson: buildIntentSchemaJson(data),
       model: opts.model,
+      effort: opts.effort,
     });
     const handle = spawnSandboxedProcess({
       executable: target.executable,
@@ -687,7 +753,7 @@ export async function executeAcp(
   if (target.transport === "agy-cli") {
     return executeAgy(
       data,
-      { model: opts.model, effort: opts.effort },
+      { model: opts.model, effort: toAgyEffort(opts.effort) },
       signal,
       reportUsage,
     );
@@ -746,7 +812,7 @@ export async function streamAcp(
   if (target.transport === "agy-cli") {
     return streamAgy(
       data,
-      { model: opts.model, effort: opts.effort },
+      { model: opts.model, effort: toAgyEffort(opts.effort) },
       ctx,
       emit,
       signal,

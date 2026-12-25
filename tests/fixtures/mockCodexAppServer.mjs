@@ -46,6 +46,7 @@ const audit = {
   envKeys: Object.keys(process.env).sort(),
   initialized: false,
   initializedNotification: false,
+  modelListCalls: 0,
   threadStartParams: null,
   turnStartParams: null,
   approvalResponses: {},
@@ -115,6 +116,57 @@ rl.on("line", async (line) => {
   if (msg.method === "initialized") {
     audit.initializedNotification = true;
     flushAudit();
+    return;
+  }
+
+  if (msg.method === "model/list") {
+    audit.modelListCalls += 1;
+    flushAudit();
+    send({
+      jsonrpc: "2.0",
+      id: msg.id,
+      result: {
+        data: [
+          {
+            id: "gpt-5.4",
+            model: "gpt-5.4",
+            displayName: "GPT-5.4",
+            isDefault: true,
+            hidden: false,
+            defaultReasoningEffort: "medium",
+            supportedReasoningEfforts: [
+              { reasoningEffort: "low" },
+              { reasoningEffort: "medium" },
+              { reasoningEffort: "high" },
+              { reasoningEffort: "xhigh" },
+              { reasoningEffort: "ultra" },
+            ],
+          },
+          {
+            id: "gpt-5.3-codex",
+            model: "gpt-5.3-codex",
+            displayName: "GPT-5.3 Codex",
+            isDefault: false,
+            hidden: false,
+            defaultReasoningEffort: "high",
+            supportedReasoningEfforts: [
+              { reasoningEffort: "low" },
+              { reasoningEffort: "medium" },
+              { reasoningEffort: "high" },
+            ],
+          },
+          {
+            id: "gpt-hidden-internal",
+            model: "gpt-hidden-internal",
+            displayName: "Hidden Internal",
+            isDefault: false,
+            hidden: true,
+            defaultReasoningEffort: "low",
+            supportedReasoningEfforts: [{ reasoningEffort: "low" }],
+          },
+        ],
+      },
+    });
     return;
   }
 

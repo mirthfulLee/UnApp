@@ -53,6 +53,8 @@ export function openHome(s: Workspace) {
   s.active = "";
   s.question = "";
   delete s.draftAgentId;
+  delete s.draftModelId;
+  delete s.draftEffort;
 }
 
 export function namedApp(s: Workspace, text: string) {

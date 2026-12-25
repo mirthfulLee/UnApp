@@ -1,5 +1,10 @@
 import { z } from "zod/v4";
 import { local } from "./i18n.ts";
+import {
+  DEFAULT_PA_AVATAR_ID,
+  isValidProfileAvatar,
+  MAX_CUSTOM_AVATAR_DATA_URL_CHARS,
+} from "./avatars.ts";
 
 export const directoryKey = "personal-agent.directory.1";
 const selectionKey = "personal-agent.selected.1";
@@ -26,10 +31,17 @@ export const skills: Record<Capability, string> = {
   quality: local("Quality", "质量"),
   analysis: local("Trade-offs", "权衡"),
 };
+export const profileAvatar = z
+  .string()
+  .min(1)
+  .max(MAX_CUSTOM_AVATAR_DATA_URL_CHARS)
+  .refine((v) => isValidProfileAvatar(v), "Invalid profile avatar");
+
 export const profile = z.strictObject({
   id: paId,
   name: line(24).regex(/^[\p{L}\p{N} _-]+$/u),
   role: line(96),
+  avatar: profileAvatar.optional(),
   grants: z.array(capability).max(5).optional(),
   coordinate: z.boolean().optional(),
 });
@@ -45,7 +57,14 @@ const directory = z.strictObject({
 export type Directory = z.infer<typeof directory>;
 export function initialDirectory(): Directory {
   return {
-    profiles: [{ id: "default", name: "Personal", role: "Personal assistant" }],
+    profiles: [
+      {
+        id: "default",
+        name: "Personal",
+        role: "Personal assistant",
+        avatar: DEFAULT_PA_AVATAR_ID,
+      },
+    ],
     shared: {},
   };
 }

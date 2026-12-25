@@ -1,16 +1,18 @@
 import { currentId } from "../identity.ts";
 import type { Workspace } from "../model.ts";
+import { standardSoul } from "../personal.ts";
 import {
   DEFAULT_SCOPE_ID,
   DEFAULT_WORKSPACE_KEY,
   type MigrationReport,
   type SaveResult,
   type StorageAdapter,
+  type StorageKey,
   type StorageStatus,
   type StoredWorkspaceEnvelope,
 } from "./adapter.ts";
 import { BrowserStorageAdapter } from "./browser.ts";
-import { ServerStorageAdapter } from "./server.ts";
+import { ServerStorageAdapter, type FetchLike } from "./server.ts";
 import { migrateBrowserToServer } from "./migrate.ts";
 
 export * from "./adapter.ts";
@@ -88,6 +90,35 @@ export function resolveStorageConfig(): {
   return { preference, scopeId, explicitScope };
 }
 
+/**
+ * Returns true if a Workspace contains user-authored data (tasks, events, goal,
+ * scenes, or personal memory) so automatic background hydration never overwrites
+ * non-empty local browser data with an empty remote snapshot.
+ */
+export function hasMeaningfulWorkspaceData(ws: Workspace | null | undefined): boolean {
+  if (!ws || typeof ws !== "object") return false;
+  if (Array.isArray(ws.tasks) && ws.tasks.length > 0) return true;
+  if (Array.isArray(ws.events) && ws.events.length > 0) return true;
+  if (typeof ws.goal === "string" && ws.goal.trim().length > 0) return true;
+  const personal = ws.personal;
+  if (personal && typeof personal === "object") {
+    if (Array.isArray(personal.scenes) && personal.scenes.length > 0) return true;
+    const pMem = personal.personal;
+    if (pMem && typeof pMem === "object") {
+      if (Array.isArray(pMem.prefs) && pMem.prefs.length > 0) return true;
+      if (pMem.soul && !standardSoul(pMem.soul)) return true;
+      if (
+        pMem.evolution &&
+        Array.isArray(pMem.evolution.current) &&
+        pMem.evolution.current.length > 0
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export type StorageControllerState = {
   mode: "browser" | "server";
   scopeId: string;
@@ -98,7 +129,20 @@ export type StorageControllerState = {
   conflict: boolean;
 };
 
-class StorageController {
+export type StorageControllerOptions = {
+  paId?: string;
+  scopeId?: string;
+  preference?: StoragePreference;
+  fetchImpl?: FetchLike;
+  baseUrl?: string;
+};
+
+export class StorageController {
+  private readonly paId: string;
+  private readonly explicitScopeId?: string;
+  private readonly explicitPreference?: StoragePreference;
+  private readonly fetchImpl?: FetchLike;
+  private readonly baseUrl?: string;
   private browser: BrowserStorageAdapter;
   private server: ServerStorageAdapter;
   private activeAdapter: StorageAdapter;
@@ -106,23 +150,31 @@ class StorageController {
   private listeners = new Set<(state: StorageControllerState) => void>();
   private initialized = false;
 
-  constructor() {
-    const { scopeId } = resolveStorageConfig();
-    const baseKey = {
+  constructor(opts: StorageControllerOptions = {}) {
+    const resolved = resolveStorageConfig();
+    this.paId = opts.paId ?? currentId;
+    this.explicitScopeId = opts.scopeId;
+    this.explicitPreference = opts.preference;
+    this.fetchImpl = opts.fetchImpl;
+    this.baseUrl = opts.baseUrl;
+    const scopeId = opts.scopeId ?? resolved.scopeId;
+    const baseKey: StorageKey = {
       scopeId,
-      paId: currentId,
+      paId: this.paId,
       workspaceKey: DEFAULT_WORKSPACE_KEY,
     };
     this.browser = new BrowserStorageAdapter(baseKey);
     this.server = new ServerStorageAdapter({
       ...baseKey,
       fallback: this.browser,
+      ...(this.fetchImpl ? { fetchImpl: this.fetchImpl } : {}),
+      ...(this.baseUrl ? { baseUrl: this.baseUrl } : {}),
     });
     this.activeAdapter = this.browser;
     this.state = {
       mode: "browser",
       scopeId,
-      paId: currentId,
+      paId: this.paId,
       serverAvailable: false,
       serverEnabled: false,
       version: 0,
@@ -162,22 +214,34 @@ class StorageController {
     }
   }
 
-  async init(): Promise<StoredWorkspaceEnvelope | null> {
-    if (this.initialized) return null;
-    this.initialized = true;
-    const { preference, scopeId, explicitScope } = resolveStorageConfig();
-    this.state.scopeId = scopeId;
-    const baseKey = { scopeId, paId: currentId, workspaceKey: DEFAULT_WORKSPACE_KEY };
+  private rebuildAdapters(scopeId: string): StorageKey {
+    const baseKey: StorageKey = {
+      scopeId,
+      paId: this.paId,
+      workspaceKey: DEFAULT_WORKSPACE_KEY,
+    };
     this.browser = new BrowserStorageAdapter(baseKey);
-    this.server = new ServerStorageAdapter({ ...baseKey, fallback: this.browser });
-    // Keep plain browser-only loads zero-network unless SQLite or explicit scope is requested.
-    if (preference === "browser" || (preference === "auto" && !explicitScope)) {
-      this.setBrowserMode();
-      this.emit();
-      return null;
-    }
+    this.server = new ServerStorageAdapter({
+      ...baseKey,
+      fallback: this.browser,
+      ...(this.fetchImpl ? { fetchImpl: this.fetchImpl } : {}),
+      ...(this.baseUrl ? { baseUrl: this.baseUrl } : {}),
+    });
+    return baseKey;
+  }
 
-    const status = await this.server.checkStatus(scopeId);
+  /**
+   * Automatically activates silent background SQLite persistence whenever the
+   * local server reports `available: true`, strictly partitioned by `paId`:
+   * - If SQLite has meaningful state for this PA, hydrates from SQLite.
+   * - If SQLite has no state (or only an empty snapshot) while local browser
+   *   storage already has non-empty data for this PA, safely uploads local
+   *   data to SQLite once and NEVER overwrites non-empty local data with empty state.
+   */
+  private async connectAndHydrate(
+    baseKey: StorageKey,
+  ): Promise<StoredWorkspaceEnvelope | null> {
+    const status = await this.server.checkStatus(baseKey.scopeId);
     if (!status?.available) {
       this.setBrowserMode();
       this.state.serverAvailable = false;
@@ -188,62 +252,104 @@ class StorageController {
 
     this.state.serverAvailable = true;
     this.state.serverEnabled = status.enabled;
-    if (preference !== "sqlite" && !status.enabled) {
+    this.activeAdapter = this.server;
+    this.state.mode = "server";
+
+    const env = await this.server.loadWorkspace(baseKey);
+    if (env.source !== "server") {
       this.setBrowserMode();
       this.emit();
       return null;
     }
 
-    this.activeAdapter = this.server;
-    this.state.mode = "server";
-    const env = await this.server.loadWorkspace({
-      scopeId,
-      paId: currentId,
-      workspaceKey: DEFAULT_WORKSPACE_KEY,
-    });
-    if (env.source === "server") {
-      this.state.version = env.version;
+    this.state.version = env.version;
+
+    const serverHasData =
+      env.exists && hasMeaningfulWorkspaceData(env.workspace);
+
+    if (serverHasData) {
+      this.state.serverEnabled = true;
       this.emit();
       return env;
     }
-    this.setBrowserMode();
+
+    const localEnv = await this.browser.loadWorkspace(baseKey);
+    const localHasData = hasMeaningfulWorkspaceData(localEnv.workspace);
+    const localHasAux = Boolean(localEnv.uiChoices || localEnv.harness);
+
+    if (localHasData || (!env.exists && localHasAux)) {
+      if (localEnv.workspace && Array.isArray(localEnv.workspace.tasks) && Array.isArray(localEnv.workspace.events)) {
+        const pushRes = await this.server.saveWorkspace(localEnv.workspace, {
+          ...baseKey,
+          expectedVersion: env.version,
+          ...(localEnv.uiChoices !== null && localEnv.uiChoices !== undefined
+            ? { uiChoices: localEnv.uiChoices }
+            : {}),
+          activate: true,
+        });
+        if (pushRes.ok && pushRes.source === "server") {
+          this.state.version = pushRes.version;
+          this.state.serverEnabled = true;
+        }
+      } else if (localEnv.uiChoices !== null && localEnv.uiChoices !== undefined) {
+        const pushRes = await this.server.saveUiChoices(localEnv.uiChoices, {
+          ...baseKey,
+          expectedVersion: env.version,
+        });
+        if (pushRes.ok && pushRes.source === "server") {
+          this.state.version = pushRes.version;
+        }
+      }
+      if (localEnv.harness !== null && localEnv.harness !== undefined) {
+        const pushRes = await this.server.saveHarness(localEnv.harness, {
+          ...baseKey,
+        });
+        if (pushRes.ok && pushRes.source === "server") {
+          this.state.version = pushRes.version;
+        }
+      }
+      this.emit();
+      return null;
+    }
+
+    // Server has a non-empty aux record (uiChoices/harness) or empty workspace while local is also empty
+    if (env.exists && (env.uiChoices || env.harness)) {
+      this.state.serverEnabled = true;
+      this.emit();
+      return env;
+    }
+
     this.emit();
     return null;
+  }
+
+  async init(): Promise<StoredWorkspaceEnvelope | null> {
+    if (this.initialized) return null;
+    this.initialized = true;
+    const resolved = resolveStorageConfig();
+    const preference = this.explicitPreference ?? resolved.preference;
+    const scopeId = this.explicitScopeId ?? resolved.scopeId;
+    this.state.scopeId = scopeId;
+    const baseKey = this.rebuildAdapters(scopeId);
+
+    // Honor explicit browser-only opt-out (`?storage=browser`).
+    if (preference === "browser") {
+      this.setBrowserMode();
+      this.emit();
+      return null;
+    }
+
+    return this.connectAndHydrate(baseKey);
   }
 
   async applyUnifiedScope(
     scopeId: string,
   ): Promise<StoredWorkspaceEnvelope | null> {
     if (!SAFE_SCOPE_RE.test(scopeId)) return null;
+    this.initialized = true;
     this.state.scopeId = scopeId;
-    const baseKey = {
-      scopeId,
-      paId: currentId,
-      workspaceKey: DEFAULT_WORKSPACE_KEY,
-    };
-    this.browser = new BrowserStorageAdapter(baseKey);
-    this.server = new ServerStorageAdapter({
-      ...baseKey,
-      fallback: this.browser,
-    });
-    const status = await this.server.checkStatus(scopeId);
-    if (!status?.available) {
-      this.emit();
-      return null;
-    }
-    this.state.serverAvailable = true;
-    this.state.serverEnabled = status.enabled;
-    this.activeAdapter = this.server;
-    this.state.mode = "server";
-    const env = await this.server.loadWorkspace(baseKey);
-    if (env.source === "server") {
-      this.state.version = env.version;
-      this.emit();
-      return env;
-    }
-    this.setBrowserMode();
-    this.emit();
-    return null;
+    const baseKey = this.rebuildAdapters(scopeId);
+    return this.connectAndHydrate(baseKey);
   }
 
   private async runServerSave(
@@ -255,6 +361,7 @@ class StorageController {
     if (res.ok) {
       this.state.version = res.version;
       this.state.conflict = false;
+      if (res.source === "server") this.state.serverEnabled = true;
       if (allowBrowserFallback && res.source === "browser") this.setBrowserMode();
       this.emit();
     } else if (res.conflict) {
@@ -265,7 +372,15 @@ class StorageController {
   }
 
   persistWorkspace = (workspace: Workspace) =>
-    this.runServerSave(() => this.server.saveWorkspace(workspace), true);
+    this.runServerSave(
+      () =>
+        this.server.saveWorkspace(workspace, {
+          ...(this.state.version === 0 || !this.state.serverEnabled
+            ? { activate: true }
+            : {}),
+        }),
+      true,
+    );
   persistUiChoices = (choices: unknown) =>
     this.runServerSave(() => this.server.saveUiChoices(choices));
   persistHarness = (harness: unknown) =>
@@ -282,9 +397,11 @@ class StorageController {
   async migrateToServer(): Promise<MigrationReport> {
     const report = await migrateBrowserToServer({
       scopeId: this.state.scopeId,
-      paId: currentId,
+      paId: this.paId,
       workspaceKey: DEFAULT_WORKSPACE_KEY,
       activate: true,
+      ...(this.fetchImpl ? { fetchImpl: this.fetchImpl } : {}),
+      ...(this.baseUrl ? { baseUrl: this.baseUrl } : {}),
     });
     if (report.ok) {
       this.server.setVersion(report.version);
@@ -324,6 +441,12 @@ class StorageController {
     this.emit();
     return true;
   }
+}
+
+export function createStorageController(
+  opts: StorageControllerOptions = {},
+): StorageController {
+  return new StorageController(opts);
 }
 
 export const storageController = new StorageController();

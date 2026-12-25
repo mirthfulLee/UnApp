@@ -27,7 +27,15 @@ import {
   type Slot,
   type Workspace,
 } from "./model.ts";
-import { command, messages, type Intent, type Provider } from "./protocol.ts";
+import {
+  command,
+  messages,
+  normalizeEffortOverride,
+  normalizeModelOverride,
+  type Intent,
+  type Provider,
+  type ReasoningEffort,
+} from "./protocol.ts";
 import { compose } from "./services.ts";
 import { install, tree, type Mini, type Spec } from "./studio.ts";
 import { extensions, type ExtensionRegistry } from "./extensions/index.ts";
@@ -60,6 +68,8 @@ export function context(
     attachments?: readonly WireAttachment[];
     liveSurface?: LiveSurfaceState;
     agentId?: string;
+    modelId?: string;
+    effort?: ReasoningEffort;
   },
 ) {
   const { lists, ids } = references(s);
@@ -101,6 +111,8 @@ export function context(
     if (toolGuidance.length || defaultCollaboration !== "solo")
       harness = { toolGuidance, defaultCollaboration };
   }
+  const safeModelId = normalizeModelOverride(extras?.modelId);
+  const safeEffort = normalizeEffortOverride(extras?.effort);
   const data = command.safeParse({
     lang,
     ...(effectiveViewport ? { viewport: effectiveViewport } : {}),
@@ -111,6 +123,8 @@ export function context(
     ...(app ? { app } : {}),
     provider,
     ...(extras?.agentId ? { agentId: extras.agentId } : {}),
+    ...(safeModelId ? { modelId: safeModelId } : {}),
+    ...(safeEffort ? { effort: safeEffort } : {}),
     text,
     today: iso(),
     activePlan: fresh ? null : ids.indexOf(s.active) + 1 || null,
@@ -160,7 +174,13 @@ export function preview(
   intent: Intent,
   fresh: boolean,
   source = "Codex",
-  opts?: { surfaceId?: string; registry?: ExtensionRegistry; agentId?: string },
+  opts?: {
+    surfaceId?: string;
+    registry?: ExtensionRegistry;
+    agentId?: string;
+    modelId?: string;
+    effort?: ReasoningEffort;
+  },
 ) {
   const reg = opts?.registry ?? extensions;
   const s = structuredClone(state);
@@ -380,7 +400,16 @@ export function preview(
   if (fresh) {
     s.goal = "";
     delete s.draftAgentId;
-    if (opts?.agentId && active(s)) active(s).agentId = opts.agentId;
+    delete s.draftModelId;
+    delete s.draftEffort;
+    const created = active(s);
+    if (created) {
+      if (opts?.agentId) created.agentId = opts.agentId;
+      const safeModelId = normalizeModelOverride(opts?.modelId);
+      const safeEffort = normalizeEffortOverride(opts?.effort);
+      if (safeModelId) created.modelId = safeModelId;
+      if (safeEffort) created.effort = safeEffort;
+    }
   } else current.input = "";
   s.question = "";
   active(s).note =

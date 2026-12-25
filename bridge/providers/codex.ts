@@ -8,7 +8,11 @@ import {
   streamCodexAppServer,
   type CodexAppServerRunOptions,
 } from "../codexAppServer.ts";
-import { parsePureIntent } from "../../src/protocol.ts";
+import {
+  normalizeEffortOverride,
+  normalizeModelOverride,
+  parsePureIntent,
+} from "../../src/protocol.ts";
 import {
   intentToStreamEvents,
   type ModelProvider,
@@ -64,6 +68,17 @@ export function createCodexProvider(
     },
 
     async infer(data, signal, reportUsage) {
+      const reqModel =
+        opts.model ??
+        ("modelId" in data ? normalizeModelOverride(data.modelId) : undefined);
+      const reqEffort =
+        opts.effort ??
+        ("effort" in data ? normalizeEffortOverride(data.effort) : undefined);
+      const runOpts: CodexAppServerRunOptions = {
+        ...opts,
+        ...(reqModel ? { model: reqModel } : {}),
+        ...(reqEffort ? { effort: reqEffort } : {}),
+      };
       if (preferExec) {
         return execute(data, signal, reportUsage);
       }
@@ -73,7 +88,7 @@ export function createCodexProvider(
         opts.environment,
       );
       if (hasAppServer) {
-        return executeCodexAppServer(data, signal, reportUsage, opts);
+        return executeCodexAppServer(data, signal, reportUsage, runOpts);
       }
       return execute(data, signal, reportUsage);
     },
@@ -85,6 +100,13 @@ export function createCodexProvider(
       signal: AbortSignal,
       reportUsage?: (header: string) => void,
     ) {
+      const reqModel = opts.model ?? normalizeModelOverride(data.modelId);
+      const reqEffort = opts.effort ?? normalizeEffortOverride(data.effort);
+      const runOpts: CodexAppServerRunOptions = {
+        ...opts,
+        ...(reqModel ? { model: reqModel } : {}),
+        ...(reqEffort ? { effort: reqEffort } : {}),
+      };
       if (!preferExec) {
         const hasAppServer = await checkCodexAppServerSupport(
           signal,
@@ -92,7 +114,14 @@ export function createCodexProvider(
           opts.environment,
         );
         if (hasAppServer) {
-          return streamCodexAppServer(data, ctx, emit, signal, reportUsage, opts);
+          return streamCodexAppServer(
+            data,
+            ctx,
+            emit,
+            signal,
+            reportUsage,
+            runOpts,
+          );
         }
       }
       let measuredUsage: string | undefined;

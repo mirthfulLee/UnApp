@@ -3,7 +3,11 @@ import { scoped } from "./identity.ts";
 import { recordTurn } from "./transcript.ts";
 import { active, openTask, type Workspace, type Task } from "./model.ts";
 import { local } from "./i18n.ts";
-import type { Mode } from "./protocol.ts";
+import {
+  reasoningEfforts,
+  SAFE_MODEL_ID_RE,
+  type Mode,
+} from "./protocol.ts";
 import { z } from "zod/v4";
 
 export const sendModeKey = scoped("personal-agent.send-mode.1");
@@ -24,6 +28,8 @@ const jobSchema = z.strictObject({
   coordination: checkpoint.optional(),
   mode: z.enum(["demo", "codex"]),
   agentId: z.string().max(48).optional(),
+  modelId: z.string().regex(SAFE_MODEL_ID_RE).optional(),
+  effort: z.enum(reasoningEfforts).optional(),
 });
 export type Job = z.infer<typeof jobSchema>;
 export const queueKey = scoped("personal-agent.outbox.1");
@@ -75,6 +81,8 @@ function content({
   alias,
   archived,
   agentId,
+  modelId,
+  effort,
   ...rest
 }: Task) {
   return rest;
@@ -126,6 +134,8 @@ export function commitRun(
         pin: now.pin,
         archived: now.archived,
         ...(now.agentId ? { agentId: now.agentId } : {}),
+        ...(now.modelId ? { modelId: now.modelId } : {}),
+        ...(now.effort ? { effort: now.effort } : {}),
       };
     }
     if (before.note !== changed.note) next.tasks[index].note = changed.note;

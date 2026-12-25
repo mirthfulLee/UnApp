@@ -8,6 +8,7 @@ import { command, assignment, maxBytes, streamCommand, type Command } from "../s
 import { reflectionInput } from "../src/reflection.ts";
 import { BridgeError } from "./codex.ts";
 import {
+  activeAgentId,
   allProviderStatuses,
   isTestDemoEnabled,
   listPublicAcpPresets,
@@ -23,12 +24,15 @@ import {
   type StreamFaultMode,
   type UnifiedAgentId,
 } from "./providers/index.ts";
+import { getAgentModelCatalog } from "./modelCatalog.ts";
 import {
   allowed,
+  allowedAgentModels,
   allowedAuth,
   allowedRuntimeSettings,
   allowedWorkspace,
   beginSse,
+  isAgentModelsUrl,
   isAuthUrl,
   isRuntimeSettingsUrl,
   isStreamIntentUrl,
@@ -434,6 +438,44 @@ async function buildRuntimeSettingsResponse(signal: AbortSignal) {
   };
 }
 
+async function handleAgentModelsRoute(
+  req: IncomingMessage,
+  res: ServerResponse,
+) {
+  if (!remoteAllowed(req) || !allowedAgentModels(req)) {
+    return send(res, { error: "input" }, 403);
+  }
+  if (isAccessAuthRequired() && !accessAuth.isAuthenticated(req)) {
+    return send(res, { error: "unauthorized", authRequired: true }, 401);
+  }
+  res.setHeader("X-Unapp-Usage", "none");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
+  res.once("close", () => controller.abort());
+  try {
+    const parsedUrl = new URL(req.url!, "http://127.0.0.1:4217");
+    const rawAgent = parsedUrl.searchParams.get("agentId")?.trim();
+    const refresh = parsedUrl.searchParams.get("refresh") === "1";
+    const resolvedId = rawAgent
+      ? normalizeAgentId(rawAgent)
+      : activeAgentId(process.env);
+    if (!resolvedId) {
+      return send(res, { error: "input" }, 400);
+    }
+    if (resolvedId === "demo-stream" && !isTestDemoEnabled(process.env)) {
+      return send(res, { error: "input" }, 400);
+    }
+    const catalog = await getAgentModelCatalog(resolvedId, controller.signal, {
+      refresh,
+    });
+    return send(res, catalog);
+  } catch {
+    return send(res, { error: "failed" }, 500);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function handleRuntimeSettingsRoute(
   req: IncomingMessage,
   res: ServerResponse,
@@ -549,6 +591,8 @@ export const privateBridge: Plugin = {
         }
         if (isWorkspaceUrl(req.url))
           return handleWorkspaceRoute(req, res, unifiedScope);
+        if (isAgentModelsUrl(req.url))
+          return handleAgentModelsRoute(req, res);
         if (isRuntimeSettingsUrl(req.url))
           return handleRuntimeSettingsRoute(req, res);
         if (!remoteAllowed(req) || !allowed(req)) {

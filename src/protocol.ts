@@ -25,6 +25,46 @@ import { surfaceContextSchema } from "./surfaceContext.ts";
 export const providers = ["codex"] as const;
 export type Provider = (typeof providers)[number];
 export type Mode = Provider | "demo";
+export const reasoningEfforts = ["low", "medium", "high", "xhigh", "max"] as const;
+export type ReasoningEffort = (typeof reasoningEfforts)[number];
+export const SAFE_MODEL_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,119}$/;
+
+export function normalizeModelOverride(raw?: string | null): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.toLowerCase() === "default") return undefined;
+  return SAFE_MODEL_ID_RE.test(trimmed) ? trimmed : undefined;
+}
+
+export function normalizeEffortOverride(
+  raw?: string | null,
+): ReasoningEffort | undefined {
+  if (typeof raw !== "string") return undefined;
+  const normalized = raw.trim().toLowerCase();
+  return (reasoningEfforts as readonly string[]).includes(normalized)
+    ? (normalized as ReasoningEffort)
+    : undefined;
+}
+
+export const modelCatalogEntrySchema = z.strictObject({
+  id: z.string().trim().min(1).max(120),
+  label: z.string().trim().min(1).max(120),
+  isDefault: z.boolean().optional(),
+  efforts: z.array(z.enum(reasoningEfforts)).max(8).optional(),
+  defaultEffort: z.enum(reasoningEfforts).optional(),
+});
+export type ModelCatalogEntry = z.infer<typeof modelCatalogEntrySchema>;
+
+export const agentModelCatalogSchema = z.strictObject({
+  agentId: z.string().trim().min(1).max(48),
+  models: z.array(modelCatalogEntrySchema).max(128),
+  defaultModelId: z.string().trim().min(1).max(120).optional(),
+  defaultEffort: z.enum(reasoningEfforts).optional(),
+  supportsEffort: z.boolean(),
+  source: z.enum(["live", "cache", "fallback"]).optional(),
+});
+export type AgentModelCatalog = z.infer<typeof agentModelCatalogSchema>;
+
 export const streamProviders = [
   "codex",
   "antigravity",
@@ -229,6 +269,12 @@ export const command = z.strictObject({
     .optional(),
   provider: z.enum(providers),
   agentId: z.string().trim().max(48).optional(),
+  modelId: z
+    .string()
+    .trim()
+    .regex(SAFE_MODEL_ID_RE)
+    .optional(),
+  effort: z.enum(reasoningEfforts).optional(),
   routing: z.enum(["assess", "solo"]).optional(),
   app: definition.optional(),
   text: z
@@ -435,6 +481,32 @@ export async function post(
     await fetchBridge("/api/" + path, data, signal, metricId),
     metricId,
   );
+}
+
+export async function fetchAgentModels(
+  agentId: string,
+  signal?: AbortSignal,
+  opts?: { refresh?: boolean },
+): Promise<AgentModelCatalog> {
+  const qs = new URLSearchParams({ agentId });
+  if (opts?.refresh) qs.set("refresh", "1");
+  const response = await fetch(`/api/agents/models?${qs.toString()}`, {
+    method: "GET",
+    credentials: "same-origin",
+    redirect: "error",
+    signal,
+    headers: {
+      "X-Personal-Agent": "1",
+      "X-UnApp-Language": lang,
+    },
+  });
+  if (response.status === 401) {
+    notifyAuthRequired();
+    throw Error(messages.login);
+  }
+  if (!response.ok) throw Error(messages.failed);
+  const json: unknown = await response.json();
+  return agentModelCatalogSchema.parse(json);
 }
 
 export type StreamPostResult =

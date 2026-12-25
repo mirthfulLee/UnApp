@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { local, tr } from "./i18n.ts";
 import { SubSurfaceStream } from "./SubSurfaceStream.tsx";
+import type { ReasoningEffort } from "./protocol.ts";
 import type { Field, Row, Spec } from "./studio.ts";
 import { RowDetailList, StudioFieldInput, TriageButtons } from "./studioFields.tsx";
 import type { HostConfirmAction } from "./ui/protocol.ts";
@@ -248,6 +249,8 @@ function DynamicStreamSlot({
   rows,
   fields,
   agentId,
+  modelId,
+  effort,
   isCompare,
 }: {
   surfaceId: string;
@@ -256,6 +259,8 @@ function DynamicStreamSlot({
   rows: Row[];
   fields: Field[];
   agentId?: string;
+  modelId?: string;
+  effort?: ReasoningEffort;
   isCompare?: boolean;
 }) {
   if (!prompt) return null;
@@ -267,6 +272,8 @@ function DynamicStreamSlot({
       rows={rows}
       fields={fields}
       agentId={agentId}
+      modelId={modelId}
+      effort={effort}
       buttonLabel={
         isCompare
           ? local("Expand dynamic comparison analysis", "展开动态对比分析")
@@ -284,6 +291,8 @@ export function StudioSubView({
   allRows,
   statusField,
   agentId,
+  modelId,
+  effort,
   onAction,
   onBreadcrumb,
   onTriageRow,
@@ -295,6 +304,8 @@ export function StudioSubView({
   allRows: Row[];
   statusField?: Field;
   agentId?: string;
+  modelId?: string;
+  effort?: ReasoningEffort;
   onAction: (action: UiAction) => void;
   onBreadcrumb: (index: number) => void;
   onTriageRow: (row: Row, statusValue: string) => void;
@@ -389,6 +400,8 @@ export function StudioSubView({
         rows={isCompare ? compareRows : targetRow ? [targetRow] : allRows}
         fields={spec.fields}
         agentId={agentId}
+        modelId={modelId}
+        effort={effort}
         isCompare={isCompare}
       />
     </section>
@@ -464,6 +477,8 @@ export function StudioOverlayHost({
   allRows,
   statusField,
   agentId,
+  modelId,
+  effort,
   viewport = "desktop",
   onClose,
   onAction,
@@ -477,6 +492,8 @@ export function StudioOverlayHost({
   allRows: Row[];
   statusField?: Field;
   agentId?: string;
+  modelId?: string;
+  effort?: ReasoningEffort;
   viewport?: ViewportClass;
   onClose: () => void;
   onAction: (action: UiAction) => void;
@@ -568,6 +585,8 @@ export function StudioOverlayHost({
               rows={compareRows}
               fields={spec.fields}
               agentId={agentId}
+              modelId={modelId}
+              effort={effort}
               isCompare
             />
           </>
@@ -591,6 +610,8 @@ export function StudioOverlayHost({
               rows={overlay.kind === "drawer" && targetRow ? [targetRow] : allRows}
               fields={spec.fields}
               agentId={agentId}
+              modelId={modelId}
+              effort={effort}
             />
           </>
         )}

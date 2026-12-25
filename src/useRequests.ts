@@ -16,7 +16,12 @@ import {
 import { revokeAttachmentUrls, type DraftAttachment } from "./attachments";
 import type { LiveSurfaceState } from "./surfaceContext";
 import { local, tr } from "./i18n";
-import { active, uid, type Workspace } from "./model";
+import {
+  active,
+  uid,
+  type WindowModelSelection,
+  type Workspace,
+} from "./model";
 import { tree, type Mini } from "./studio";
 import { remember } from "./templates";
 import { DirtyStateTracker } from "./ui/stream";
@@ -44,7 +49,9 @@ export function useRequests(
   mode: Mode,
   persist: (n: Workspace) => boolean,
   streamMode?: StreamMode,
-  resolveWindowAgentId?: (sourceTaskId: string) => string | undefined,
+  resolveWindowSelection?: (
+    sourceTaskId: string,
+  ) => WindowModelSelection | string | undefined,
 ) {
   const early = usePreparations();
   const [progressiveId, stage] = useState("");
@@ -173,14 +180,22 @@ export function useRequests(
       warn(local("Queue full. Remove a request first.", "队列已满，请先移除一项。"));
       return;
     }
-    const windowAgentId =
-      explicitAgentId ?? resolveWindowAgentId?.(source);
+    const resolvedSel = resolveWindowSelection?.(source);
+    const windowSelection: WindowModelSelection =
+      typeof resolvedSel === "string"
+        ? { agentId: resolvedSel }
+        : (resolvedSel ?? {});
+    const windowAgentId = explicitAgentId ?? windowSelection.agentId;
+    const windowModelId = explicitAgentId ? undefined : windowSelection.modelId;
+    const windowEffort = explicitAgentId ? undefined : windowSelection.effort;
     const job: Job = {
       id: uid(),
       text,
       source,
       mode,
       ...(windowAgentId ? { agentId: windowAgentId } : {}),
+      ...(windowModelId ? { modelId: windowModelId } : {}),
+      ...(windowEffort ? { effort: windowEffort } : {}),
     };
     if (attachments?.length) {
       jobAttachmentsRef.current.set(job.id, attachments);
@@ -445,6 +460,8 @@ export function useRequests(
             mode: job.mode,
             streamMode,
             ...(job.agentId ? { agentId: job.agentId } : {}),
+            ...(job.modelId ? { modelId: job.modelId } : {}),
+            ...(job.effort ? { effort: job.effort } : {}),
           },
         });
         if (current.current !== client) return;

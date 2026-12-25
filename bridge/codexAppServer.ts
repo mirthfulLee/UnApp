@@ -2,10 +2,13 @@ import { checked, type Request as Collaboration } from "../src/collaboration.ts"
 import { checkedChanges, type Batch } from "../src/reflection.ts";
 import { draftSchema } from "../src/team.ts";
 import {
+  normalizeEffortOverride,
+  normalizeModelOverride,
   parsePureIntent,
   type Assignment,
   type Command,
   type Failure,
+  type ReasoningEffort,
 } from "../src/protocol.ts";
 import {
   BridgeError,
@@ -54,6 +57,8 @@ export type CodexAppServerRunOptions = {
   platform?: CodexPlatform;
   disabledMcpServers?: readonly string[];
   skipMcpAccessCheck?: boolean;
+  model?: string;
+  effort?: ReasoningEffort;
   onApprovalDenied?: (ev: CodexAppServerApprovalEvent) => void;
 };
 
@@ -195,6 +200,8 @@ export async function runCodexAppServerTurn(params: {
   disabledMcpServers: readonly string[];
   executable?: string;
   environment?: SandboxedEnvironment;
+  model?: string;
+  effort?: ReasoningEffort;
   signal: AbortSignal;
   onTextDelta: (delta: string) => void;
   onUsage?: (rawUsage: unknown) => void;
@@ -528,15 +535,23 @@ export async function runCodexAppServerTurn(params: {
     if (params.signal.aborted) throw new BridgeError("timeout");
     sendNotification("initialized");
 
+    const safeModel = normalizeModelOverride(params.model);
+    const safeEffort = normalizeEffortOverride(params.effort);
+
+    const threadStartParams: Record<string, unknown> = {
+      cwd: params.cwd,
+      approvalPolicy: "never",
+      sandbox: "read-only",
+      ephemeral: true,
+      developerInstructions: "",
+    };
+    if (safeModel) {
+      threadStartParams.model = safeModel;
+    }
+
     const threadRes = (await sendRequest<{ thread?: { id?: string } }>(
       "thread/start",
-      {
-        cwd: params.cwd,
-        approvalPolicy: "never",
-        sandbox: "read-only",
-        ephemeral: true,
-        developerInstructions: "",
-      },
+      threadStartParams,
     )) as { thread?: { id?: string } };
 
     const threadId = threadRes?.thread?.id;
@@ -563,6 +578,12 @@ export async function runCodexAppServerTurn(params: {
         },
       ],
     };
+    if (safeModel) {
+      turnParams.model = safeModel;
+    }
+    if (safeEffort) {
+      turnParams.effort = safeEffort;
+    }
     if (params.outputSchema !== undefined) {
       turnParams.outputSchema = params.outputSchema;
     }
@@ -637,6 +658,11 @@ export async function executeCodexAppServer(
       outputSchema = undefined;
     }
 
+    const reqModel =
+      opts.model ?? ("modelId" in data ? normalizeModelOverride(data.modelId) : undefined);
+    const reqEffort =
+      opts.effort ?? ("effort" in data ? normalizeEffortOverride(data.effort) : undefined);
+
     const res = await runCodexAppServerTurn({
       cwd: isolated.cwd,
       promptText: buildPromptForData(data),
@@ -644,6 +670,8 @@ export async function executeCodexAppServer(
       disabledMcpServers,
       executable: opts.executable,
       environment: opts.environment,
+      model: reqModel,
+      effort: reqEffort,
       signal,
       onTextDelta: () => {},
       onUsage: (raw) => {
@@ -692,6 +720,9 @@ export async function streamCodexAppServer(
     );
     reportUsage?.("unknown");
 
+    const reqModel = opts.model ?? normalizeModelOverride(data.modelId);
+    const reqEffort = opts.effort ?? normalizeEffortOverride(data.effort);
+
     const collector = new StreamOpCollector("codex", data, ctx, emit);
     let finalText = "";
     try {
@@ -701,6 +732,8 @@ export async function streamCodexAppServer(
         disabledMcpServers,
         executable: opts.executable,
         environment: opts.environment,
+        model: reqModel,
+        effort: reqEffort,
         signal,
         onTextDelta: (delta) => {
           collector.pushText(delta);

@@ -11,12 +11,15 @@ import { delimiter, dirname, join } from "node:path";
 import { z } from "zod/v4";
 import { checkedChanges, reflectionOutput, type Batch } from "../src/reflection.ts";
 import {
+  normalizeEffortOverride,
+  normalizeModelOverride,
   parsePureIntent,
   creationResult,
   revisionResult,
   type Access,
   type Command,
   type Failure,
+  type ReasoningEffort,
 } from "../src/protocol.ts";
 import {
   buildSandboxedEnv,
@@ -190,9 +193,14 @@ export function buildDisableMcpArgs(serverNames: readonly string[]): string[] {
   return unique.flatMap((name) => ["-c", `mcp_servers.${name}.enabled=false`]);
 }
 
-export function buildExecArgs(disableMcpServers: readonly string[] = []): string[] {
+export function buildExecArgs(
+  disableMcpServers: readonly string[] = [],
+  opts?: { model?: string; effort?: ReasoningEffort },
+): string[] {
   const extra = buildDisableMcpArgs(disableMcpServers);
-  if (!extra.length) return args;
+  const safeModel = normalizeModelOverride(opts?.model);
+  const safeEffort = normalizeEffortOverride(opts?.effort);
+  if (!extra.length && !safeModel && !safeEffort) return args;
   return [
     "exec",
     "--ignore-rules",
@@ -202,6 +210,8 @@ export function buildExecArgs(disableMcpServers: readonly string[] = []): string
     "read-only",
     ...restrictions,
     ...extra,
+    ...(safeModel ? ["-m", safeModel] : []),
+    ...(safeEffort ? ["-c", `model_reasoning_effort="${safeEffort}"`] : []),
     "--output-schema",
     "intent.json",
     "--json",
@@ -475,7 +485,15 @@ async function infer(
   await writeFile(join(cwd, "intent.json"), buildIntentSchemaJson(data), {
     mode: 0o600,
   });
-  const handle = start(buildExecArgs(disabledMcpServers), cwd, signal);
+  const reqModel =
+    "modelId" in data ? normalizeModelOverride(data.modelId) : undefined;
+  const reqEffort =
+    "effort" in data ? normalizeEffortOverride(data.effort) : undefined;
+  const handle = start(
+    buildExecArgs(disabledMcpServers, { model: reqModel, effort: reqEffort }),
+    cwd,
+    signal,
+  );
   const { child, kill } = handle;
   reportUsage?.("unknown");
   let output = "",

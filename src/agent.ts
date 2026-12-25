@@ -17,6 +17,8 @@ import {
 import { localPatch } from "./studioPatch.ts";
 import {
   messages,
+  normalizeEffortOverride,
+  normalizeModelOverride,
   parsePureIntent,
   post,
   postStream,
@@ -25,6 +27,7 @@ import {
   savedStreamParams,
   type Failure,
   type Intent,
+  type ReasoningEffort,
   type StreamCommand,
   type StreamMode,
   type StreamProviderId,
@@ -178,6 +181,16 @@ export class LocalAgent extends AbstractAgent {
       input.forwardedProps.agentId.trim()
         ? input.forwardedProps.agentId.trim()
         : undefined;
+    const windowModelId = normalizeModelOverride(
+      typeof input.forwardedProps?.modelId === "string"
+        ? input.forwardedProps.modelId
+        : undefined,
+    );
+    const windowEffort: ReasoningEffort | undefined = normalizeEffortOverride(
+      typeof input.forwardedProps?.effort === "string"
+        ? input.forwardedProps.effort
+        : undefined,
+    );
     const effectiveStreamMode: StreamMode =
       this.streamMode ??
       (input.forwardedProps?.streamMode as StreamMode | undefined) ??
@@ -246,7 +259,12 @@ export class LocalAgent extends AbstractAgent {
                 { action: "archetype", archetype: selection },
                 true,
                 local("Local attachment", "本地附件"),
-                { registry: this.extensions, agentId: windowAgentId },
+                {
+                  registry: this.extensions,
+                  agentId: windowAgentId,
+                  modelId: windowModelId,
+                  effort: windowEffort,
+                },
               );
               const created = active(draft.next);
               if (created.kind === "mini") {
@@ -319,6 +337,8 @@ export class LocalAgent extends AbstractAgent {
             surfaceId: opts?.surfaceId,
             registry: this.extensions,
             agentId: windowAgentId,
+            modelId: windowModelId,
+            effort: windowEffort,
           });
           const created = active(draft.next);
           if (
@@ -363,6 +383,8 @@ export class LocalAgent extends AbstractAgent {
               attachments: wireAttachments,
               liveSurface: this.liveSurface,
               agentId: windowAgentId,
+              modelId: windowModelId,
+              effort: windowEffort,
             },
           );
           data.routing =
@@ -424,7 +446,11 @@ export class LocalAgent extends AbstractAgent {
             provider: providerId,
             stream: { runId, surfaceId, baseRevision, ...savedStreamParams() },
           };
-          if (providerId === "demo-stream") delete streamPayload.agentId;
+          if (providerId === "demo-stream") {
+            delete streamPayload.agentId;
+            delete streamPayload.modelId;
+            delete streamPayload.effort;
+          }
           let lastProvisional: Mini | undefined = isPatch
             ? structuredClone(currentTask)
             : undefined;
@@ -699,13 +725,18 @@ export class LocalAgent extends AbstractAgent {
           if (controller.signal.aborted) return finish();
           if (decision === "paused") return finish({ paused: true });
           const next = structuredClone(state);
-          next.tasks.push(
-            windowAgentId ? { ...decision, agentId: windowAgentId } : decision,
-          );
+          next.tasks.push({
+            ...decision,
+            ...(windowAgentId ? { agentId: windowAgentId } : {}),
+            ...(windowModelId ? { modelId: windowModelId } : {}),
+            ...(windowEffort ? { effort: windowEffort } : {}),
+          });
           openTask(next, decision.id);
           next.goal = "";
           next.question = "";
           delete next.draftAgentId;
+          delete next.draftModelId;
+          delete next.draftEffort;
           return finish({}, next);
         }
         if (this.flight) markUi(this.flight.id, "apply");

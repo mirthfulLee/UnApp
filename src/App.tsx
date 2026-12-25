@@ -74,8 +74,10 @@ import {
   active,
   openTask,
   seed,
+  setWindowAgent,
   type PinRefreshInterval,
   type Task,
+  type WindowModelSelection,
   type Workspace,
 } from "./model";
 import { adoptWorkspaceBaseline, saveWorkspace, readOnly } from "./agent";
@@ -338,13 +340,30 @@ export function App() {
     }
   };
 
-  const resolveWindowAgentIdForSource = (sourceTaskId: string) => {
+  const resolveWindowSelectionForSource = (
+    sourceTaskId: string,
+  ): WindowModelSelection => {
     const curState = sRef.current;
     const target = sourceTaskId
       ? curState.tasks?.find((t) => t.id === sourceTaskId)
       : undefined;
-    const stored = target ? target.agentId : curState.draftAgentId;
-    return resolveWindowAgentState(stored, agentPoolRef.current).effectiveAgentId;
+    const storedAgentId = target ? target.agentId : curState.draftAgentId;
+    const resolved = resolveWindowAgentState(storedAgentId, agentPoolRef.current);
+    const modelId = resolved.fellBack
+      ? undefined
+      : target
+        ? target.modelId
+        : curState.draftModelId;
+    const effort = resolved.fellBack
+      ? undefined
+      : target
+        ? target.effort
+        : curState.draftEffort;
+    return {
+      ...(resolved.effectiveAgentId ? { agentId: resolved.effectiveAgentId } : {}),
+      ...(modelId ? { modelId } : {}),
+      ...(effort ? { effort } : {}),
+    };
   };
   const queue = useRequests(
     agent,
@@ -352,7 +371,7 @@ export function App() {
     mode,
     persist,
     streamMode,
-    resolveWindowAgentIdForSource,
+    resolveWindowSelectionForSource,
   );
   const busy = queue.jobs.length > 0;
   const review = queue.review;
@@ -727,8 +746,7 @@ export function App() {
   const selectWindowAgent = (nextAgentId: string) => {
     update((n) => {
       const cur = active(n);
-      if (cur) cur.agentId = nextAgentId;
-      else n.draftAgentId = nextAgentId;
+      setWindowAgent(n, cur?.id, nextAgentId);
     });
   };
   const composer = () => (

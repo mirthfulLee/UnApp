@@ -1,3 +1,7 @@
+import {
+  normalizeEffortOverride,
+  normalizeModelOverride,
+} from "../../src/protocol.ts";
 import { checkClaudeCliVersion, executeAcp, streamAcp } from "../acp.ts";
 import {
   isAcpAgentId,
@@ -170,16 +174,34 @@ export function createAcpProvider(
     async infer(data, signal, reportUsage) {
       const cfg = getConfig();
       const target = resolveAcpTarget(cfg, { env });
-      return executeAcp(data, target, { model: cfg.model }, signal, reportUsage);
+      const reqModel =
+        "modelId" in data ? normalizeModelOverride(data.modelId) : undefined;
+      const reqEffort =
+        "effort" in data ? normalizeEffortOverride(data.effort) : undefined;
+      return executeAcp(
+        data,
+        target,
+        {
+          model: reqModel ?? cfg.model,
+          ...(reqEffort ? { effort: reqEffort } : {}),
+        },
+        signal,
+        reportUsage,
+      );
     },
 
     async inferStream(data, ctx, emit, signal, reportUsage) {
       const cfg = getConfig();
       const target = resolveAcpTarget(cfg, { env });
+      const reqModel = normalizeModelOverride(data.modelId);
+      const reqEffort = normalizeEffortOverride(data.effort);
       return streamAcp(
         data,
         target,
-        { model: cfg.model },
+        {
+          model: reqModel ?? cfg.model,
+          ...(reqEffort ? { effort: reqEffort } : {}),
+        },
         ctx,
         emit,
         signal,

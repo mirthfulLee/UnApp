@@ -66,6 +66,7 @@ import {
   type ViewStateSnapshot,
 } from "./ui/navigation";
 import type { ArchetypeId, HostConfirmAction, PatchOp } from "./ui/protocol";
+import type { ReasoningEffort } from "./protocol";
 import {
   RowDetailList,
   StudioFieldInput,
@@ -1604,6 +1605,8 @@ export function Studio({
             allRows={allRows}
             statusField={statusField}
             agentId={(t as Mini & { agentId?: string }).agentId ?? windowAgentId}
+            modelId={(t as Mini & { modelId?: string }).modelId}
+            effort={(t as Mini & { effort?: ReasoningEffort }).effort}
             onAction={executeUiAction}
             onBreadcrumb={handleBreadcrumb}
             onTriageRow={quickSetStatus}
@@ -1619,6 +1622,8 @@ export function Studio({
             allRows={allRows}
             statusField={statusField}
             agentId={(t as Mini & { agentId?: string }).agentId ?? windowAgentId}
+            modelId={(t as Mini & { modelId?: string }).modelId}
+            effort={(t as Mini & { effort?: ReasoningEffort }).effort}
             viewport={viewport}
             onClose={() => executeUiAction({ type: "closeOverlay" })}
             onAction={executeUiAction}
