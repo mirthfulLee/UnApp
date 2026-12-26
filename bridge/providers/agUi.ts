@@ -13,7 +13,13 @@ import {
   type Command,
   type Failure,
 } from "../../src/protocol.ts";
-import { BridgeError, buildPromptForData } from "../codex.ts";
+import {
+  BridgeError,
+  buildPromptForData,
+  isPAppBridgeRequest,
+  validatePAppBridgeOutput,
+  type BridgeInferData,
+} from "../codex.ts";
 import { say } from "../locale.ts";
 import { readRuntimeConfigForEnv } from "../runtimeConfig.ts";
 import {
@@ -358,16 +364,17 @@ export async function runAgUiStream(
 
 export async function runAgUiInfer(
   cfg: AgUiConfig,
-  data: Collaboration | Assignment | Command | Batch,
+  data: BridgeInferData,
   signal: AbortSignal,
   reportUsage?: (header: string) => void,
 ): Promise<unknown> {
   if (!cfg.endpointUrl) throw new BridgeError("unavailable");
   reportUsage?.("unknown");
 
-  const collaboration = "phase" in data ? data : undefined;
-  const batch = "evidence" in data ? data : undefined;
-  const delegating = "brief" in data;
+  const pappReq = isPAppBridgeRequest(data) ? data : undefined;
+  const collaboration = !("pappTask" in data) && "phase" in data ? data : undefined;
+  const batch = !("pappTask" in data) && "evidence" in data ? data : undefined;
+  const delegating = !("pappTask" in data) && "brief" in data;
 
   let httpStatus: number | undefined;
   let runErrorMsg: string | undefined;
@@ -462,6 +469,7 @@ export async function runAgUiInfer(
   }
 
   const validateStructured = (val: unknown) => {
+    if (pappReq) return validatePAppBridgeOutput(pappReq, val);
     if (collaboration) return checked(collaboration, val);
     if (delegating) return draftSchema.parse(val);
     if (batch) return checkedChanges(batch, val);
@@ -481,7 +489,7 @@ export async function runAgUiInfer(
   try {
     return validateStructured(JSON.parse(cleaned));
   } catch {
-    if (!collaboration && !delegating && !batch) {
+    if (!pappReq && !collaboration && !delegating && !batch) {
       return parseIntentOrOpsText(
         cleaned,
         "lang" in data && data.lang === "zh" ? "zh" : "en",

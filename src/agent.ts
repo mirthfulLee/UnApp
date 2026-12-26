@@ -78,11 +78,7 @@ import {
   type Tool,
   type Data,
 } from "./discover.ts";
-import {
-  hydrateDecisionWithResearch,
-  hydrateMiniWithResearch,
-  parseCrossAppResearchData,
-} from "./crossAppHydrate.ts";
+import type { PAppAction } from "./pappContract.ts";
 import type { CrossAppPrefetchedData } from "./crossAppResearchTypes.ts";
 import type { z } from "zod/v4";
 
@@ -425,10 +421,29 @@ export class LocalAgent extends AbstractAgent {
             this.flight?.id,
           );
           if (controller.signal.aborted) return { aborted: true as const };
-          const rawResearch =
-            value && typeof value === "object" && "research" in value
-              ? parseCrossAppResearchData((value as { research?: unknown }).research)
-              : undefined;
+          let rawResearch: CrossAppPrefetchedData | undefined;
+          let rawPAppActions: PAppAction[] = [];
+          if (value && typeof value === "object") {
+            const vRec = value as { research?: unknown; pappActions?: unknown };
+            if (vRec.research !== undefined) {
+              const { parseCrossAppResearchData } = await import("./crossAppHydrate.ts");
+              rawResearch = parseCrossAppResearchData(vRec.research);
+            }
+            if (vRec.pappActions !== undefined) {
+              const { parsePAppActions } = await import("./pappContract.ts");
+              rawPAppActions = parsePAppActions(vRec.pappActions);
+            }
+          }
+          if (
+            rawPAppActions.length > 0 &&
+            !(value && typeof value === "object" && "intent" in value)
+          ) {
+            return {
+              intent: undefined as Intent | undefined,
+              pappActions: rawPAppActions,
+              research: rawResearch,
+            };
+          }
           const intentPayload =
             value && typeof value === "object" && "intent" in value
               ? { intent: (value as { intent: unknown }).intent }
@@ -437,7 +452,11 @@ export class LocalAgent extends AbstractAgent {
           if (!parsed.success) return { error: messages.invalid as string };
           const intent = parsed.data.intent;
           if (!fresh && intent.action === "patch") this.modelPatch = intent;
-          return { intent, research: rawResearch };
+          return {
+            intent,
+            research: rawResearch,
+            ...(rawPAppActions.length ? { pappActions: rawPAppActions } : {}),
+          };
         };
 
         const runStream = async (
@@ -450,6 +469,7 @@ export class LocalAgent extends AbstractAgent {
               outcome?: Outcome;
               intent?: Intent;
               research?: CrossAppPrefetchedData;
+              pappActions?: PAppAction[];
               surfaceId?: string;
               finalized?: StreamFinalized;
               lastProvisional?: Mini;
@@ -544,10 +564,30 @@ export class LocalAgent extends AbstractAgent {
             return failStream({ cancelled: true });
           if (streamRes.json !== undefined) {
             const rawRes = streamRes.json;
-            const jsonResearch =
-              rawRes && typeof rawRes === "object" && "research" in rawRes
-                ? parseCrossAppResearchData((rawRes as { research?: unknown }).research)
-                : undefined;
+            let jsonResearch: CrossAppPrefetchedData | undefined;
+            let jsonPAppActions: PAppAction[] = [];
+            if (rawRes && typeof rawRes === "object") {
+              const rRec = rawRes as { research?: unknown; pappActions?: unknown };
+              if (rRec.research !== undefined) {
+                const { parseCrossAppResearchData } = await import("./crossAppHydrate.ts");
+                jsonResearch = parseCrossAppResearchData(rRec.research);
+              }
+              if (rRec.pappActions !== undefined) {
+                const { parsePAppActions } = await import("./pappContract.ts");
+                jsonPAppActions = parsePAppActions(rRec.pappActions);
+              }
+            }
+            if (
+              jsonPAppActions.length > 0 &&
+              !(rawRes && typeof rawRes === "object" && "intent" in rawRes)
+            ) {
+              return {
+                fallback: false,
+                pappActions: jsonPAppActions,
+                research: jsonResearch,
+                surfaceId,
+              };
+            }
             const intentPayload =
               rawRes && typeof rawRes === "object" && "intent" in rawRes
                 ? { intent: (rawRes as { intent: unknown }).intent }
@@ -558,6 +598,7 @@ export class LocalAgent extends AbstractAgent {
                   fallback: false,
                   intent: parsed.data.intent,
                   research: jsonResearch,
+                  ...(jsonPAppActions.length ? { pappActions: jsonPAppActions } : {}),
                   surfaceId,
                 }
               : failStream({ error: messages.invalid });
@@ -573,12 +614,31 @@ export class LocalAgent extends AbstractAgent {
           if (session.status !== "committed")
             return failStream({ error: messages.invalid });
           if (metricId) markCommitUi(metricId);
-          const committedResearch = parseCrossAppResearchData(session.committedResearch);
+          let committedResearch: CrossAppPrefetchedData | undefined;
+          if (session.committedResearch !== undefined) {
+            const { parseCrossAppResearchData } = await import("./crossAppHydrate.ts");
+            committedResearch = parseCrossAppResearchData(session.committedResearch);
+          }
+          let committedPAppActions: PAppAction[] = [];
+          if (session.committedPAppActions !== undefined) {
+            const { parsePAppActions } = await import("./pappContract.ts");
+            committedPAppActions = parsePAppActions(session.committedPAppActions);
+          }
+          if (committedPAppActions.length > 0 && session.committedIntent === undefined) {
+            return {
+              fallback: false,
+              pappActions: committedPAppActions,
+              research: committedResearch,
+              surfaceId,
+              lastProvisional,
+            };
+          }
           if (session.committedIntent !== undefined) {
             return {
               fallback: false,
               intent: parsePureIntent({ intent: session.committedIntent }),
               research: committedResearch,
+              ...(committedPAppActions.length ? { pappActions: committedPAppActions } : {}),
               surfaceId,
               lastProvisional,
             };
@@ -588,6 +648,7 @@ export class LocalAgent extends AbstractAgent {
             fallback: false,
             intent: { action: "design", spec: finalized.spec },
             research: committedResearch,
+            ...(committedPAppActions.length ? { pappActions: committedPAppActions } : {}),
             surfaceId,
             finalized,
             lastProvisional,
@@ -726,8 +787,9 @@ export class LocalAgent extends AbstractAgent {
               "此暂停任务早于可选协作更新，请重新提交以判断是否需要分工。",
             ),
           );
-        let intent: Intent;
+        let intent: Intent | undefined;
         let researchData: CrossAppPrefetchedData | undefined;
+        let pappActionsData: PAppAction[] | undefined;
         let streamedSurfaceId: string | undefined;
         let streamedFinalized: StreamFinalized | undefined;
         let streamedProvisional: Mini | undefined;
@@ -745,16 +807,20 @@ export class LocalAgent extends AbstractAgent {
             if ("error" in fetched) return finish({ error: fetched.error });
             intent = fetched.intent;
             researchData = fetched.research;
+            pappActionsData = fetched.pappActions;
           } else {
             if (res.outcome) return finish(res.outcome);
-            if (!res.intent) return finish({ error: messages.invalid });
+            if (!res.intent && !res.pappActions?.length) {
+              return finish({ error: messages.invalid });
+            }
             intent = res.intent;
             researchData = res.research;
+            pappActionsData = res.pappActions;
             streamedSurfaceId = res.surfaceId;
             streamedFinalized = res.finalized;
             streamedProvisional = res.lastProvisional;
             usedStream = true;
-            if (!fresh && intent.action === "patch") this.modelPatch = intent;
+            if (!fresh && intent?.action === "patch") this.modelPatch = intent;
           }
         } else {
           const fetched = await fetchModelIntent(true);
@@ -762,7 +828,32 @@ export class LocalAgent extends AbstractAgent {
           if ("error" in fetched) return finish({ error: fetched.error });
           intent = fetched.intent;
           researchData = fetched.research;
+          pappActionsData = fetched.pappActions;
         }
+
+        // Dual-Actor PA Co-Operation: directly actuate the active PApp without wiping user selections
+        if (
+          !fresh &&
+          pappActionsData?.length &&
+          currentTask &&
+          (currentTask.kind === "mini" || currentTask.kind === "decision") &&
+          currentTask.research
+        ) {
+          const next = structuredClone(state);
+          const target = active(next);
+          if (
+            (target.kind === "mini" || target.kind === "decision") &&
+            target.research
+          ) {
+            const { applyPAppActionsToTask } = await import("./crossAppHydrate.ts");
+            applyPAppActionsToTask(target, pappActionsData, lang);
+            if (target.kind === "mini") target.input = "";
+            next.question = "";
+            return finish({}, next);
+          }
+        }
+
+        if (!intent) return finish({ error: messages.invalid });
         if (
           !fresh &&
           currentTask?.kind === "mini" &&
@@ -789,6 +880,7 @@ export class LocalAgent extends AbstractAgent {
             ...(windowLocalDir ? { localDir: windowLocalDir } : {}),
           };
           if (researchData) {
+            const { hydrateDecisionWithResearch } = await import("./crossAppHydrate.ts");
             hydrateDecisionWithResearch(createdDecision, researchData);
           }
           next.tasks.push(createdDecision);
@@ -821,6 +913,7 @@ export class LocalAgent extends AbstractAgent {
         if (researchData) {
           const target = active(draft.next);
           if (target.kind === "mini") {
+            const { hydrateMiniWithResearch } = await import("./crossAppHydrate.ts");
             hydrateMiniWithResearch(target, researchData, lang);
           }
         }

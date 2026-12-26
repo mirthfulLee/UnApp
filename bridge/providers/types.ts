@@ -2,6 +2,7 @@ import { normalizeStudioNavigationPatchOp } from "../../src/ui/navigation.ts";
 import type { Request as Collaboration } from "../../src/collaboration.ts";
 import type { Batch } from "../../src/reflection.ts";
 import type { Assignment, Command, Intent } from "../../src/protocol.ts";
+import type { BridgeInferData } from "../codex.ts";
 import type { ViewportClass } from "../../src/ui/responsive.ts";
 import {
   streamEventSchema,
@@ -43,7 +44,7 @@ export interface ModelProvider {
   readonly capabilities: ModelProviderCapabilities;
   status(signal: AbortSignal): Promise<ProviderStatus>;
   infer(
-    data: Collaboration | Assignment | Command | Batch,
+    data: BridgeInferData,
     signal: AbortSignal,
     reportUsage?: (header: string) => void,
   ): Promise<unknown>;

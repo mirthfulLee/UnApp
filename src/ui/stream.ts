@@ -147,6 +147,7 @@ export const streamCommitEventSchema = eventObj("commit", {
   usage: z.string().max(256).optional(),
   intent: z.unknown().optional(),
   research: z.unknown().optional(),
+  pappActions: z.unknown().optional(),
 });
 export const streamAbortEventSchema = eventObj("abort", {
   reason: z.string().max(160).optional(),
@@ -340,6 +341,7 @@ export type StreamSession = {
   progressLabel?: string;
   committedIntent?: unknown;
   committedResearch?: unknown;
+  committedPAppActions?: unknown;
   errorCode?: string;
   errorMessage?: string;
   abortReason?: string;
@@ -845,7 +847,7 @@ export function applyStreamEvent(
     }
     case "commit":
       if (session.status !== "streaming") return reject(session, "not_started");
-      if (event.intent === undefined) {
+      if (event.intent === undefined && event.pappActions === undefined) {
         try {
           finalizeStreamSpec(session);
         } catch (err) {
@@ -861,6 +863,7 @@ export function applyStreamEvent(
       session.usage = event.usage;
       session.committedIntent = event.intent;
       if (event.research !== undefined) session.committedResearch = event.research;
+      if (event.pappActions !== undefined) session.committedPAppActions = event.pappActions;
       return { accepted: true, event };
     case "abort":
       session.status = "aborted";

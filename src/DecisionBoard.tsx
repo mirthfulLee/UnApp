@@ -6,6 +6,8 @@ import { local as l } from "./i18n";
 import { skills } from "./identity";
 import { active } from "./model";
 import type { Decision, Report } from "./collaboration";
+import type { PAppInteractionState } from "./crossAppResearchTypes";
+import type { LiveSurfaceState } from "./surfaceContext";
 import type { Update } from "./ui";
 
 const CrossAppBriefing = lazy(() =>
@@ -29,9 +31,13 @@ export function matching(t: Decision) {
 export function DecisionBoard({
   task: t,
   update,
+  onSurfaceStateChange,
+  onAskPa,
 }: {
   task: Decision;
   update: Update;
+  onSurfaceStateChange?: (state: LiveSurfaceState) => void;
+  onAskPa?: (prompt: string) => void;
 }) {
   const { plan: p, summary, reports } = t;
   function edit(fn: (task: Decision) => void) {
@@ -40,6 +46,15 @@ export function DecisionBoard({
       if (task?.kind === "decision" && task.id === t.id) fn(task);
     });
   }
+  const handlePAppInteractionChange = (next: PAppInteractionState) => {
+    edit((x) => {
+      if (x.research) x.research = { ...x.research, interactionState: next };
+    });
+    onSurfaceStateChange?.({
+      taskId: t.id,
+      pappInteraction: next,
+    });
+  };
   const visible = matching(t);
   return (
     <article className="decision">
@@ -61,7 +76,11 @@ export function DecisionBoard({
       </section>
       {t.research && (
         <Suspense fallback={null}>
-          <CrossAppBriefing research={t.research} />
+          <CrossAppBriefing
+            research={t.research}
+            onInteractionStateChange={handlePAppInteractionChange}
+            onAskPa={onAskPa}
+          />
         </Suspense>
       )}
       {summary && (

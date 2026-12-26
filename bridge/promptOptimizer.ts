@@ -9,7 +9,7 @@ type AppDefinition = NonNullable<Command["app"]>;
 
 export const MAX_DATASET_DIGEST_CHARS = 1200;
 export const MAX_SURFACE_OUTLINE_CHARS = 1000;
-export const MAX_RESEARCH_DOSSIER_CHARS = 6000;
+export const MAX_RESEARCH_DOSSIER_CHARS = 7500;
 export const DEFAULT_TOP_K_PLUGINS = 3;
 
 const SENSITIVE_KEY_RE = /token|secret|password|passwd|apikey|api_key|auth|cookie|credential|webhook/i;
@@ -53,6 +53,7 @@ export type SurfaceOutline = {
   order?: string;
   layout?: "cards" | "table";
   density?: "compact" | "comfortable";
+  pappState?: ActiveSurfaceContext["pappState"];
   nodes: SurfaceNodeOutline[];
   recentTurns?: Array<{ u: string; a: string }>;
 };
@@ -390,6 +391,7 @@ export function summarizeSurfaceOutline(
     ...(surfaceContext?.order ? { order: surfaceContext.order } : {}),
     ...(surfaceContext?.layout ? { layout: surfaceContext.layout } : {}),
     ...(surfaceContext?.density ? { density: surfaceContext.density } : {}),
+    ...(surfaceContext?.pappState ? { pappState: surfaceContext.pappState } : {}),
     nodes,
     ...(surfaceContext?.recentTurns?.length
       ? {

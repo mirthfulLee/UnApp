@@ -79,6 +79,8 @@ import { useViewport } from "./useViewport";
 import { resolveAdaptivePresentation, type ViewportClass } from "./ui/responsive";
 import { getEphemeralRevision, subscribeEphemeralStore } from "./attachments";
 import type { LiveSurfaceState } from "./surfaceContext";
+import type { PAppInteractionState } from "./crossAppResearchTypes";
+import type { ChoiceApp } from "./uiChoices";
 import "./studio.css";
 
 const StudioOverlayHost = lazy(() =>
@@ -123,6 +125,7 @@ export function Studio({
   onClearFormDraft,
   onSelectedChange,
   onSurfaceStateChange,
+  onAskPa,
   workspaceTargets,
   onOpenWorkspaceTask,
   getScrollTop,
@@ -141,6 +144,7 @@ export function Studio({
   onClearFormDraft?: () => void;
   onSelectedChange?: (rowId: string | undefined) => void;
   onSurfaceStateChange?: (state: LiveSurfaceState) => void;
+  onAskPa?: (prompt: string) => void;
   workspaceTargets?: { id: string; title: string; pinned: boolean }[];
   onOpenWorkspaceTask?: (
     action: Extract<UiAction, { type: "openWorkspaceTask" }>,
@@ -224,10 +228,14 @@ export function Studio({
       selectedId,
       selectedTitle,
       selectedFieldNames: s.fields.map((f) => f.id).slice(0, 6),
+      ...(t.research?.interactionState
+        ? { pappInteraction: t.research.interactionState }
+        : {}),
     });
   }, [
     onSurfaceStateChange,
     t.id,
+    t.research?.interactionState,
     activeNav.viewId,
     activeNav.params?.rowId,
     navState.overlay?.kind,
@@ -237,6 +245,23 @@ export function Studio({
     allRows,
     s.fields,
   ]);
+
+  const handlePAppInteractionChange = (next: PAppInteractionState) => {
+    update((state) => {
+      const app = active(state);
+      if (app.kind === "mini" && app.id === t.id && app.research) {
+        app.research = { ...app.research, interactionState: next };
+      }
+    });
+    onSurfaceStateChange?.({
+      taskId: t.id,
+      viewId: activeNav.viewId,
+      overlayKind: navState.overlay?.kind ?? null,
+      overlayViewId: navState.overlay?.viewId,
+      selectedFieldNames: s.fields.map((f) => f.id).slice(0, 6),
+      pappInteraction: next,
+    });
+  };
   const presentation = resolveAdaptivePresentation(
     viewport,
     archetypeId,
@@ -1448,9 +1473,65 @@ export function Studio({
         )}
         {t.research && (
           <Suspense fallback={null}>
-            <CrossAppBriefing research={t.research} />
+            <CrossAppBriefing
+              research={t.research}
+              density={(t as ChoiceApp).density}
+              onInteractionStateChange={handlePAppInteractionChange}
+              onAskPa={onAskPa}
+            />
           </Suspense>
         )}
+        {t.research ? (
+          <details className="stRawRecordsToggle">
+            <summary
+              style={{
+                cursor: "pointer",
+                fontSize: 12.5,
+                color: "var(--sub)",
+                padding: "6px 2px",
+                userSelect: "none",
+              }}
+            >
+              {local(
+                `Raw data records (${allRows.length})`,
+                `展开结构化记录表（${allRows.length} 条）`,
+              )}
+            </summary>
+            <div style={{ marginTop: 10 }}>
+              <div className="stTop">
+                <div>
+                  <h1>{(t as Mini & { alias?: string }).alias || s.title}</h1>
+                  <small>
+                    {tr(t.source)} · {allRows.length} {tr("条记录")}{" "}
+                  </small>
+                </div>
+                {t.previous && (
+                  <IconButton label={tr("撤销上次调整")} onClick={() => open("undo")}>
+                    <Undo2 />
+                  </IconButton>
+                )}
+                <button className="primary" onClick={() => open("row")}>
+                  <Plus />
+                  {tr("新增记录")}{" "}
+                </button>
+              </div>
+              {nodes.map((n) => {
+                if (!reports && ["metrics", "limit", "chart"].includes(n.component))
+                  return null;
+                if (isHidden(t, n.component)) return null;
+                const block = renderNode(n.component, blocks);
+                return (
+                  block && (
+                    <div key={n.id} className={"stBlock st-" + n.id} data-node-id={n.id}>
+                      {block}
+                    </div>
+                  )
+                );
+              })}
+            </div>
+          </details>
+        ) : (
+        <>
         <div className="stTop">
           <div>
             <h1>{(t as Mini & { alias?: string }).alias || s.title}</h1>
@@ -1620,6 +1701,8 @@ export function Studio({
             )
           );
         })}
+        </>
+        )}
       </div>
       {!isMainView && (
         <Suspense fallback={null}>

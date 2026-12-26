@@ -187,7 +187,7 @@ export const demoStreamProvider: ModelProvider = {
   },
 
   async infer(data) {
-    if (!("text" in data)) throw new BridgeError("invalid");
+    if ("pappTask" in data || !("text" in data)) throw new BridgeError("invalid");
     const { ops } = buildDemoOps(data, {
       runId: "sync",
       surfaceId: "00000000-0000-4000-8000-000000000001",

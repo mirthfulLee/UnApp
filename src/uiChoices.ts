@@ -8,12 +8,16 @@ import { readWindowViewport, type ViewportClass } from "./ui/responsive.ts";
 export const choicesKey = scoped("personal-agent.ui-choices.1");
 const layout = z.enum(["cards", "table"]);
 const density = z.enum(["compact", "comfortable"]);
+const pappViewModeSchema = z.enum(["cards", "map", "shortlist"]);
+const pappSortBySchema = z.enum(["recommended", "distance"]);
 const pick = z.strictObject({
   layout: layout.optional(),
   density: density.optional(),
   metricsSpacing: density.optional(),
   recordsSpacing: density.optional(),
   chartSpacing: density.optional(),
+  pappViewMode: pappViewModeSchema.optional(),
+  pappSortBy: pappSortBySchema.optional(),
 });
 type Picked = z.infer<typeof pick>;
 export type ChoiceApp = Mini & Task & Picked & { choiceToken?: string };
@@ -31,7 +35,7 @@ const viewportOverride = z.strictObject({
   density: z.union([density, z.literal("auto")]).optional(),
 });
 const schema = z.strictObject({
-  defaults: pick.pick({ layout: true, density: true }),
+  defaults: pick.pick({ layout: true, density: true, pappViewMode: true, pappSortBy: true }),
   byViewport: z
     .strictObject({
       desktop: viewportOverride.optional(),
@@ -47,6 +51,8 @@ export type Choices = z.infer<typeof schema>;
 export type ViewportDefaults = {
   layout?: z.infer<typeof layout>;
   density?: z.infer<typeof density>;
+  pappViewMode?: z.infer<typeof pappViewModeSchema>;
+  pappSortBy?: z.infer<typeof pappSortBySchema>;
 };
 type Shape = z.infer<typeof shape>;
 const empty = (): Choices => ({ defaults: {}, paused: false, samples: [] });
@@ -148,7 +154,30 @@ export function resolveDefaults(
   const o = state.byViewport?.[viewport];
   const l = o?.layout === "auto" ? undefined : (o?.layout ?? state.defaults.layout);
   const d = o?.density === "auto" ? undefined : (o?.density ?? state.defaults.density);
-  return { ...(l ? { layout: l } : {}), ...(d ? { density: d } : {}) };
+  const vm = state.defaults.pappViewMode;
+  const sb = state.defaults.pappSortBy;
+  return {
+    ...(l ? { layout: l } : {}),
+    ...(d ? { density: d } : {}),
+    ...(vm ? { pappViewMode: vm } : {}),
+    ...(sb ? { pappSortBy: sb } : {}),
+  };
+}
+
+export function savePAppPreference(
+  key: "pappViewMode" | "pappSortBy",
+  value: string,
+): boolean {
+  if (key === "pappViewMode" && !pappViewModeSchema.safeParse(value).success) return false;
+  if (key === "pappSortBy" && !pappSortBySchema.safeParse(value).success) return false;
+  return saveChoices((s) => {
+    if (s.paused) return;
+    if (key === "pappViewMode") {
+      s.defaults.pappViewMode = value as z.infer<typeof pappViewModeSchema>;
+    } else {
+      s.defaults.pappSortBy = value as z.infer<typeof pappSortBySchema>;
+    }
+  });
 }
 
 function pruneViewportBuckets(state: Choices): void {

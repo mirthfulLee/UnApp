@@ -2,6 +2,7 @@ import {
   RESEARCH_BUNDLE_DATASET_ID,
   type CrossAppPrefetchedData,
 } from "./crossAppResearchTypes.ts";
+import { applyPAppActions, type PAppAction } from "./pappContract.ts";
 import { createDataset } from "./ui/datasets.ts";
 import { ensureMiniDatasets, syncMiniRowsDataset } from "./data/store.ts";
 import { tree, type Mini, type Row, type Spec } from "./studio.ts";
@@ -120,4 +121,49 @@ export function hydrateDecisionWithResearch(
   research: CrossAppPrefetchedData,
 ): void {
   decision.research = research;
+}
+
+/**
+ * Applies PA-emitted declarative `pappActions` directly onto an active PApp task
+ * (Mini or Decision) without wiping the PApp or losing user selections.
+ */
+export function applyPAppActionsToTask(
+  task: Mini | Decision,
+  actions: readonly PAppAction[],
+  lang: "en" | "zh",
+): { applied: boolean; summary?: string } {
+  if (!task.research || actions.length === 0) return { applied: false };
+  const result = applyPAppActions(
+    task.research,
+    task.research.interactionState,
+    actions,
+    { lang },
+  );
+  task.research = result.research;
+  if (task.kind === "mini") {
+    const { spec } = tree(task);
+    ensureMiniDatasets(task, spec);
+    const ds = createDataset<CrossAppPrefetchedData>({
+      datasetId: RESEARCH_BUNDLE_DATASET_ID,
+      source: RESEARCH_BUNDLE_DATASET_ID,
+      schema: {
+        kind: "research",
+        itemKeys: ["weather", "anchor", "recommendations", "guides", "sources"],
+      },
+      requiredCapability: "local",
+      data: result.research,
+      status: "ready",
+      updatedAt: result.state.lastPaActionAt ?? new Date().toISOString(),
+    });
+    task.datasets = { ...(task.datasets ?? {}), [RESEARCH_BUNDLE_DATASET_ID]: ds };
+    const touchedItems = actions.some(
+      (a) => a.type === "upsert_items" || a.type === "remove_items",
+    );
+    if (touchedItems) {
+      const projected = projectResearchRowsForSpec(result.research, spec, lang);
+      syncMiniRowsDataset(task, projected, spec);
+    }
+    task.note = result.summary;
+  }
+  return { applied: true, summary: result.summary };
 }

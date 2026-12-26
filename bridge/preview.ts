@@ -26,8 +26,10 @@ import {
   type UnifiedAgentId,
 } from "./providers/index.ts";
 import {
+  actuatePAppWithProvider,
   attachCommandResearch,
   buildCrossAppRecommendationSpec,
+  curatePAppWithProvider,
   executeCrossAppResearch,
   shouldUpgradeIntentWithResearch,
   type CrossAppResearchResult,
@@ -139,6 +141,16 @@ function parseStreamQuery(url: string): {
 }
 
 const optStr = (v: unknown) => (typeof v === "string" ? v : undefined);
+
+const PURE_STUDIO_SCHEMA_EDIT_RE =
+  /^(?:新增|添加|增加|加|重命名|隐藏|显示).*(?:字段|列|图表|预算上限|统计)|^(?:add|rename|hide|show)\s+(?:a\s+)?(?:field|column|chart|metric|budget)/i;
+
+function shouldActuateActivePApp(cmd: Command): boolean {
+  return Boolean(
+    cmd.surfaceContext?.pappState &&
+      !PURE_STUDIO_SCHEMA_EDIT_RE.test(cmd.text.trim()),
+  );
+}
 
 function remoteAllowed(req: IncomingMessage): boolean {
   if (isAccessAuthRequired()) return true;
@@ -780,31 +792,130 @@ export const privateBridge: Plugin = {
             let lastSeq = 0;
             beginSse(res);
             try {
+              const emitResearchProgress = (upd: {
+                stage: string;
+                label: string;
+                labelZh: string;
+              }) => {
+                if (res.destroyed || res.writableEnded || controller.signal.aborted) {
+                  return;
+                }
+                const seq = ++lastSeq;
+                writeSse(
+                  res,
+                  "progress",
+                  {
+                    type: "progress",
+                    runId,
+                    surfaceId,
+                    baseRevision,
+                    seq,
+                    stage: upd.stage,
+                    label: cmd.lang === "zh" ? upd.labelZh : upd.label,
+                  },
+                  seq,
+                );
+              };
+
+              // Dual-Actor Follow-Up Actuation on Active PApp
+              if (provider.id !== "demo-stream" && shouldActuateActivePApp(cmd)) {
+                emitResearchProgress({
+                  stage: "synthesize",
+                  label: "Updating interactive PApp with PA…",
+                  labelZh: "PA 正在协同更新当前互动应用…",
+                });
+                let actuateUsage: string | undefined;
+                const actuated = await actuatePAppWithProvider(provider, cmd, {
+                  signal: controller.signal,
+                  reportUsage: (h) => {
+                    actuateUsage = h;
+                    if (!res.headersSent) res.setHeader("X-Unapp-Usage", h);
+                  },
+                }).catch(() => null);
+                if (actuated && actuated.pappActions.length > 0) {
+                  const startSeq = ++lastSeq;
+                  writeSse(
+                    res,
+                    "start",
+                    {
+                      type: "start",
+                      runId,
+                      surfaceId,
+                      baseRevision,
+                      seq: startSeq,
+                      mode: "patch",
+                      provider: provider.id,
+                    },
+                    startSeq,
+                  );
+                  const commitSeq = ++lastSeq;
+                  writeSse(
+                    res,
+                    "commit",
+                    {
+                      type: "commit",
+                      runId,
+                      surfaceId,
+                      baseRevision,
+                      seq: commitSeq,
+                      ...(actuateUsage ? { usage: actuateUsage } : {}),
+                      pappActions: actuated.pappActions,
+                    },
+                    commitSeq,
+                  );
+                  return;
+                }
+              }
+
               let research: CrossAppResearchResult | null = null;
               if (provider.id !== "demo-stream" && !cmd.app) {
                 research = await executeCrossAppResearch(cmd, {
                   signal: controller.signal,
-                  onProgress: (upd) => {
-                    if (res.destroyed || res.writableEnded || controller.signal.aborted) {
-                      return;
-                    }
-                    const seq = ++lastSeq;
-                    writeSse(
-                      res,
-                      "progress",
+                  onProgress: emitResearchProgress,
+                }).catch(() => null);
+
+                if (research && research.plan.isRecommendationOrSynthesis) {
+                  let curateUsage: string | undefined;
+                  const curated = await curatePAppWithProvider(
+                    provider,
+                    cmd,
+                    research,
+                    {
+                      signal: controller.signal,
+                      onProgress: emitResearchProgress,
+                      reportUsage: (h) => {
+                        curateUsage = h;
+                        if (!res.headersSent) res.setHeader("X-Unapp-Usage", h);
+                      },
+                    },
+                  ).catch(() => null);
+                  if (curated) {
+                    const spec = buildCrossAppRecommendationSpec(
+                      curated,
+                      parsed.data.lang,
+                    );
+                    const synthEvents = intentToStreamEvents(
+                      { action: "design", spec },
                       {
-                        type: "progress",
                         runId,
                         surfaceId,
                         baseRevision,
-                        seq,
-                        stage: upd.stage,
-                        label: cmd.lang === "zh" ? upd.labelZh : upd.label,
+                        lang: parsed.data.lang,
                       },
-                      seq,
+                      provider.id,
+                      curateUsage,
                     );
-                  },
-                }).catch(() => null);
+                    for (const sev of synthEvents) {
+                      const nextSeq = ++lastSeq;
+                      const outEv =
+                        sev.type === "commit"
+                          ? { ...sev, seq: nextSeq, research: curated }
+                          : { ...sev, seq: nextSeq };
+                      writeSse(res, outEv.type, outEv, nextSeq);
+                    }
+                    return;
+                  }
+                }
                 attachCommandResearch(cmd, research);
               }
               const seqOffset = lastSeq;
@@ -945,13 +1056,62 @@ export const privateBridge: Plugin = {
           if (
             req.url === "/api/intent" &&
             data?.success &&
-            intentProvider.id !== "demo-stream" &&
-            !(data.data as Command).app
+            intentProvider.id !== "demo-stream"
           ) {
-            research = await executeCrossAppResearch(data.data as Command, {
-              signal: controller.signal,
-            }).catch(() => null);
-            attachCommandResearch(data.data as Command, research);
+            const cmdData = data.data as Command;
+            if (shouldActuateActivePApp(cmdData)) {
+              const actuated = await actuatePAppWithProvider(
+                intentProvider,
+                cmdData,
+                {
+                  signal: controller.signal,
+                  reportUsage: (h) => res.setHeader("X-Unapp-Usage", h),
+                },
+              ).catch(() => null);
+              if (actuated && actuated.pappActions.length > 0) {
+                return send(
+                  res,
+                  controller.signal.aborted
+                    ? { error: "timeout" }
+                    : {
+                        pappActions: actuated.pappActions,
+                        assistantActionSummary: actuated.assistantActionSummary,
+                      },
+                );
+              }
+            }
+            if (!cmdData.app) {
+              research = await executeCrossAppResearch(cmdData, {
+                signal: controller.signal,
+              }).catch(() => null);
+              if (research && research.plan.isRecommendationOrSynthesis) {
+                const curated = await curatePAppWithProvider(
+                  intentProvider,
+                  cmdData,
+                  research,
+                  {
+                    signal: controller.signal,
+                    reportUsage: (h) => res.setHeader("X-Unapp-Usage", h),
+                  },
+                ).catch(() => null);
+                if (curated) {
+                  const spec = buildCrossAppRecommendationSpec(
+                    curated,
+                    cmdData.lang,
+                  );
+                  return send(
+                    res,
+                    controller.signal.aborted
+                      ? { error: "timeout" }
+                      : {
+                          intent: { action: "design" as const, spec },
+                          research: curated,
+                        },
+                  );
+                }
+              }
+              attachCommandResearch(cmdData, research);
+            }
           }
           const rawAnswer = await intentProvider.infer(
             data!.data,

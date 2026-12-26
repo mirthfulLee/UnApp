@@ -25,10 +25,38 @@ export type ResearchGuideItem = {
   publishedAt?: string;
 };
 
+export type CuratedPAppSourceRef = {
+  title: string;
+  url: string;
+  source?: string;
+};
+
+export type PAppEnvironment = "indoor" | "outdoor" | "mixed" | "general";
+export type PAppViewMode = "cards" | "map" | "shortlist";
+export type PAppTravelMode = "driving" | "cycling" | "walking";
+
 export type ResearchVenueRecommendation = {
   id: string;
+  /** Complete natural title (canonical field for Interactive PApp cards). */
+  title?: string;
+  /** Mirrored title for backwards compatibility with legacy consumers. */
   name: string;
+  /** Clean venue/landmark name in target city for accurate post-curation geocoding. */
+  placeQuery?: string;
+  addressHint?: string;
   category: string;
+  /** Primary card micro-copy: strictly 1 concise sentence (<= 56 zh chars). */
+  summary?: string;
+  /** 2-3 crisp badge pills (2-12 chars each). */
+  tags?: string[];
+  /** Short 1-phrase weather/preference fit badge. */
+  contextFit?: string;
+  /** Secondary detail bullet points (displayed ONLY in Detail Drawer on click). */
+  detailHighlights?: string[];
+  bestTime?: string;
+  tips?: string;
+  sources?: CuratedPAppSourceRef[];
+  /** Legacy highlights string (kept concise & sanitized). */
   highlights: string;
   lat?: number;
   lng?: number;
@@ -40,6 +68,7 @@ export type ResearchVenueRecommendation = {
   proximityLabelEn?: string;
   weatherFitZh?: string;
   weatherFitEn?: string;
+  environment?: PAppEnvironment;
   indoorOutdoor?: "indoor" | "outdoor" | "mixed";
   sourceTitle?: string;
   sourceUrl?: string;
@@ -53,10 +82,28 @@ export type ResearchSourceAttribution = {
   itemCount?: number;
 };
 
+export type PAppInteractionState = {
+  activeCategoryFilter: string;
+  activeEnvFilter: "all" | "indoor" | "outdoor" | "mixed";
+  sortBy: string;
+  viewMode: PAppViewMode;
+  shortlistedIds: string[];
+  activeDetailItemId: string | null;
+  activeRoute: { itemId: string; mode: PAppTravelMode } | null;
+  lastPaActionSummary?: string;
+  lastPaActionAt?: string;
+};
+
 export type CrossAppPrefetchedData = {
   version: 1;
   query: string;
   queriedAt: string;
+  /** Crisp PApp headline curated by the active Agent. */
+  headline?: string;
+  /** True when items were semantically curated by an LLM Agent. */
+  curatedByLlm?: boolean;
+  suggestedViewMode?: PAppViewMode;
+  suggestedSortBy?: string;
   targetDateLabelZh?: string;
   targetDateLabelEn?: string;
   anchor?: ResearchAnchor;
@@ -67,6 +114,58 @@ export type CrossAppPrefetchedData = {
   takeawayZh?: string;
   takeawayEn?: string;
   extraNotes?: string[];
+  /** Live interactive state synced between User and PA. */
+  interactionState?: PAppInteractionState;
 };
 
 export const RESEARCH_BUNDLE_DATASET_ID = "research:bundle" as const;
+
+export const SUPPORTED_PAPP_ACTIONS = [
+  "set_filter",
+  "set_sort",
+  "set_view_mode",
+  "update_shortlist",
+  "open_detail",
+  "close_detail",
+  "plan_route",
+  "upsert_items",
+  "remove_items",
+  "update_banner",
+] as const;
+
+export function defaultPAppInteractionState(
+  research?: CrossAppPrefetchedData,
+  prefs?: { viewMode?: PAppViewMode; sortBy?: string },
+): PAppInteractionState {
+  const existing = research?.interactionState;
+  const hasCoords = Boolean(
+    research?.recommendations.some(
+      (r) => typeof r.lat === "number" && typeof r.lng === "number",
+    ),
+  );
+  const rawView =
+    existing?.viewMode ?? prefs?.viewMode ?? research?.suggestedViewMode ?? "cards";
+  const viewMode: PAppViewMode = rawView === "map" && !hasCoords ? "cards" : rawView;
+  const hasDist = Boolean(
+    research?.recommendations.some((r) => typeof r.distanceKm === "number"),
+  );
+  const rawSort =
+    existing?.sortBy ?? prefs?.sortBy ?? research?.suggestedSortBy ?? "recommended";
+  const sortBy = rawSort === "distance" && !hasDist ? "recommended" : rawSort;
+
+  return {
+    activeCategoryFilter: existing?.activeCategoryFilter ?? "",
+    activeEnvFilter: existing?.activeEnvFilter ?? "all",
+    sortBy,
+    viewMode,
+    shortlistedIds: Array.isArray(existing?.shortlistedIds)
+      ? Array.from(new Set(existing.shortlistedIds))
+      : [],
+    activeDetailItemId: existing?.activeDetailItemId ?? null,
+    activeRoute: existing?.activeRoute ? { ...existing.activeRoute } : null,
+    ...(existing?.lastPaActionSummary
+      ? { lastPaActionSummary: existing.lastPaActionSummary }
+      : {}),
+    ...(existing?.lastPaActionAt ? { lastPaActionAt: existing.lastPaActionAt } : {}),
+  };
+}

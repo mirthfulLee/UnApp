@@ -18,7 +18,10 @@ import {
   buildPromptForData,
   client,
   detectCodexPlatform,
+  isPAppBridgeRequest,
   restrictions,
+  validatePAppBridgeOutput,
+  type BridgeInferData,
   type CodexPlatform,
 } from "./codex.ts";
 import {
@@ -224,9 +227,10 @@ function normalizeCodexTokenUsage(rawParams: unknown): unknown {
 }
 
 function validateStructuredOutput(
-  data: Collaboration | Assignment | Command | Batch,
+  data: BridgeInferData,
   val: unknown,
 ): unknown {
+  if (isPAppBridgeRequest(data)) return validatePAppBridgeOutput(data, val);
   if ("phase" in data) return checked(data, val);
   if ("brief" in data) return draftSchema.parse(val);
   if ("evidence" in data) return checkedChanges(data, val);
@@ -660,7 +664,7 @@ async function resolveDisabledMcpServers(
 }
 
 export async function executeCodexAppServer(
-  data: Collaboration | Assignment | Command | Batch,
+  data: BridgeInferData,
   signal: AbortSignal,
   reportUsage?: (header: string) => void,
   opts: CodexAppServerRunOptions = {},
@@ -709,14 +713,15 @@ export async function executeCodexAppServer(
 
     const cleaned = stripCodeFences(res.finalText);
     if (!cleaned) throw new BridgeError("invalid");
-    const collaboration = "phase" in data ? data : undefined;
-    const batch = "evidence" in data ? data : undefined;
-    const delegating = "brief" in data;
+    const pappReq = isPAppBridgeRequest(data) ? data : undefined;
+    const collaboration = !pappReq && "phase" in data ? data : undefined;
+    const batch = !pappReq && "evidence" in data ? data : undefined;
+    const delegating = !pappReq && "brief" in data;
 
     try {
       return validateStructuredOutput(data, JSON.parse(cleaned));
     } catch {
-      if (!collaboration && !delegating && !batch) {
+      if (!pappReq && !collaboration && !delegating && !batch) {
         return parseIntentOrOpsText(
           cleaned,
           "lang" in data && data.lang === "zh" ? "zh" : "en",

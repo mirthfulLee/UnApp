@@ -21,10 +21,30 @@ import {
   expandPlaceCandidates,
 } from "./pluginDrivers/travelDrivers.ts";
 import {
+  cleanLeadGenText,
+  countLeadGenSpamSignals,
+  isLeadGenSpamText,
+  isSeoMultiPipeTitle,
+} from "./pluginDrivers/htmlExtract.ts";
+import {
   decomposeSearchQueries,
   sanitizeSearchQuery,
 } from "./pluginDrivers/searchDrivers.ts";
 import { isOfflinePluginsMode } from "./pluginDrivers/httpSafe.ts";
+import {
+  sanitizeCardMicroCopy,
+  sanitizeCuratedPAppItem,
+  type PAppAction,
+} from "../src/pappContract.ts";
+import {
+  llmPAppActuationSchema,
+  parseLlmCurationOutput,
+} from "./pappLlmSchemas.ts";
+import type {
+  PAppActuationRequest,
+  PAppCurationRequest,
+} from "./codex.ts";
+import type { ModelProvider } from "./providers/types.ts";
 
 export type PlannedPluginCall = {
   pluginId: string;
@@ -499,6 +519,14 @@ function normalizeVenueName(raw: string, anchorLabel?: string): string | null {
     .replace(/\s+/g, " ")
     .trim();
   if (/^福士/.test(cleaned)) cleaned = "来" + cleaned;
+  // Never emit truncated landmark names (e.g. "西溪湿" missing trailing "地")
+  if (/湿地$/.test(raw) && !/湿地$/.test(cleaned)) cleaned += "地";
+  if (/(?:西溪湿|植物|博物|美术|图书|科技|海洋|大剧|步行|商业|购物)$/.test(cleaned)) {
+    return null;
+  }
+  if (/(?:各大|多个|所有|全部|热门|知名)(?:购物中心|商场|商圈|景点|公园)/.test(cleaned)) {
+    return null;
+  }
   if (cleaned.length < 2 || cleaned.length > 22) return null;
   if (VENUE_BLACKLIST_RE.test(cleaned)) return null;
   if (/^(?:怎么|什么|为什么|如何|哪些|这里|那里|这个|那个|大家|姐妹|家人|攻略|活动|打卡|时间|地点|费用|交通|门票|预约)/.test(cleaned)) {
@@ -584,11 +612,27 @@ function classifyVenueIndoorOutdoor(
   name: string,
   highlights: string,
 ): { kind: "indoor" | "outdoor" | "mixed"; categoryZh: string; categoryEn: string } {
-  const hay = `${name} ${highlights}`;
-  if (/银泰|嘉里中心|来福士|万象城|大厦|大悦城|乐堤港|购物中心|饭店|酒店|美术馆|博物馆|艺术中心|大剧院|书店|咖啡|mall|museum|gallery|hotel|cafe/i.test(hay)) {
+  // 1. Distinct outdoor nature/temple/historic street landmarks first (never mislabel wetlands or temples as indoor!)
+  if (/湿地|公园|植物园|动物园|灵隐|法喜|寺|塔|老街|古街|直街|白塔|青芝坞|古镇|park|garden|wetland|temple/i.test(name)) {
+    return { kind: "outdoor", categoryZh: "户外打卡 / 漫步", categoryEn: "Outdoor Walk / Landmark" };
+  }
+  // 2. Indoor malls/venues BEFORE generic "湖/山" so "湖滨银泰in77" is classified accurately as indoor!
+  if (/银泰|嘉里中心|来福士|万象城|大厦|大悦城|乐堤港|购物中心|饭店|酒店|美术馆|博物馆|艺术中心|大剧院|书店|咖啡|mall|museum|gallery|hotel|cafe/i.test(name)) {
     return { kind: "indoor", categoryZh: "室内商圈 / 展演", categoryEn: "Indoor Mall / Venue" };
   }
-  if (/西湖|公园|湿地|植物园|灵隐|步行街|老街|直街|白塔|青芝坞|湖滨|park|lake|garden|street|temple/i.test(hay)) {
+  // 3. Mixed cultural districts / markets
+  if (/天目里|太古里|天地|市集|创意园|文创园/i.test(name)) {
+    return { kind: "mixed", categoryZh: "综合街区 / 市集", categoryEn: "Mixed District / Market" };
+  }
+  // 4. Other lake/mountain/walking street landmarks
+  if (/西湖|步行街|山|湖|lake|street/i.test(name)) {
+    return { kind: "outdoor", categoryZh: "户外打卡 / 漫步", categoryEn: "Outdoor Walk / Landmark" };
+  }
+  const hay = `${name} ${highlights}`;
+  if (/美术馆|博物馆|商场|购物中心|大剧院|书店|咖啡|mall|museum|gallery|cafe/i.test(hay)) {
+    return { kind: "indoor", categoryZh: "室内商圈 / 展演", categoryEn: "Indoor Mall / Venue" };
+  }
+  if (/公园|湿地|步行街|老街|景区|park|lake|garden/i.test(hay)) {
     return { kind: "outdoor", categoryZh: "户外打卡 / 漫步", categoryEn: "Outdoor Walk / Landmark" };
   }
   return { kind: "mixed", categoryZh: "综合活动 / 市集", categoryEn: "Mixed Market / Activity" };
@@ -687,19 +731,19 @@ function buildSynthesizedTakeaways(
 }
 
 /**
- * Formats a compact, token-capped Cross-App Research Dossier (~1500–3500 tokens max)
+ * Formats a quality-first Cross-App Research Dossier (~4,000–7,500 chars budget)
  * for injection into the dynamic prompt suffix (never the static prefix!).
  */
 export function formatCrossAppDossier(
   prefetched: CrossAppPrefetchedData,
   lang: "en" | "zh",
-  maxChars = 6000,
+  maxChars = 7500,
 ): string {
   const lines: string[] = [];
   lines.push(
     lang === "zh"
-      ? "=== 跨应用实时检索资料（已验证事实，请基于以下真实信息直接综合呈现结果，勿退回空白搜索框） ==="
-      : "=== Verified Cross-App Research Dossier (synthesize directly from these verified facts; do NOT emit a bare web search box) ===",
+      ? "=== 跨应用实时检索资料（仅供后端综合提炼，请基于以下已验证事实直接生成高质感互动 PApp，切勿原样堆砌网页抓取文本或广告） ==="
+      : "=== Verified Cross-App Research Dossier (backend evidence only; synthesize crisp interactive PApp cards directly and NEVER paste raw web scrapes) ===",
   );
 
   if (prefetched.anchor) {
@@ -728,23 +772,26 @@ export function formatCrossAppDossier(
   }
 
   if (prefetched.recommendations.length > 0) {
-    lines.push("[Curated Venues & Distances]");
-    for (const rec of prefetched.recommendations.slice(0, 6)) {
+    lines.push("[Curated Picks & Distances]");
+    for (const rec of prefetched.recommendations.slice(0, 8)) {
       const dist =
         typeof rec.distanceKm === "number"
           ? ` | ${rec.distanceKm}km ${rec.directionZh ?? rec.directionEn ?? ""}`
           : "";
-      const fit = rec.weatherFitZh ? ` | ${rec.weatherFitZh}` : "";
+      const fit = rec.contextFit || rec.weatherFitZh || rec.weatherFitEn || "";
+      const summary = rec.summary || rec.highlights;
       lines.push(
-        `- ${rec.name} (${rec.category}${dist}${fit}): ${rec.highlights.slice(0, 140)}`,
+        `- ${rec.title || rec.name} (${rec.category}${dist}${fit ? ` | ${fit}` : ""}): ${summary.slice(0, 120)}`,
       );
     }
   }
 
   if (prefetched.guides.length > 0) {
-    lines.push("[Top Community Guides & Excerpts]");
-    for (const g of prefetched.guides.slice(0, 5)) {
-      const excerpt = (g.contentExcerpt || g.snippet).replace(/\s+/g, " ").slice(0, 420);
+    lines.push("[Cleaned Community Guides & Excerpts (Backend Evidence)]");
+    for (const g of prefetched.guides.slice(0, 8)) {
+      const excerpt = cleanLeadGenText(g.contentExcerpt || g.snippet)
+        .replace(/\s+/g, " ")
+        .slice(0, 720);
       lines.push(`- ${g.title} (${g.url}): ${excerpt}`);
     }
   }
@@ -935,12 +982,18 @@ export async function executeCrossAppResearch(
       }
       const items = Array.isArray(s.items) ? s.items : [];
       for (const it of items) {
+        // Hard anti-spam hygiene before evidence enters the Research Dossier
+        if (isSeoMultiPipeTitle(it.title)) continue;
+        if (isLeadGenSpamText(it.title) || isLeadGenSpamText(it.snippet)) continue;
+        if (it.contentExcerpt && countLeadGenSpamSignals(it.contentExcerpt) >= 2) continue;
+        const cleanSnippet = cleanLeadGenText(it.snippet);
+        const cleanExcerpt = it.contentExcerpt ? cleanLeadGenText(it.contentExcerpt) : undefined;
         if (!rawGuides.some((g) => g.url === it.url)) {
           rawGuides.push({
             title: it.title,
             url: it.url,
-            snippet: it.snippet,
-            ...(it.contentExcerpt ? { contentExcerpt: it.contentExcerpt } : {}),
+            snippet: cleanSnippet || it.snippet,
+            ...(cleanExcerpt ? { contentExcerpt: cleanExcerpt } : {}),
             source: it.source || r.call.pluginId,
             ...(it.publishedAt ? { publishedAt: it.publishedAt } : {}),
           });
@@ -1059,8 +1112,10 @@ export async function executeCrossAppResearch(
               )) as { items?: PlaceSearchItem[] };
               return (res.items ?? []).find((it) => {
                 if (!Number.isFinite(it.lat) || !Number.isFinite(it.lng)) return false;
+                if (isGenericCityCentroidHit(it, plan.broadCity)) return false;
+                if (conflictsWithTargetCity(it.address, plan.broadCity)) return false;
                 const d = haversineDistanceKm(anchor!, { lat: it.lat, lng: it.lng });
-                return d >= 0.05 && d <= 60;
+                return d >= 0.05 && d <= 50;
               });
             };
             let hit = await tryGeocode(queryText);
@@ -1078,41 +1133,66 @@ export async function executeCrossAppResearch(
               });
               const dir = cardinalDirection(anchor!, { lat: hit.lat, lng: hit.lng });
               const prox = buildProximityLabels(anchor!.label, distanceKm, dir);
-              return {
-                id: `rec-${idx + 1}`,
-                name: cand.name,
-                category: cmd.lang === "zh" ? io.categoryZh : io.categoryEn,
-                highlights: cand.snippet || cand.sourceTitle,
-                lat: hit.lat,
-                lng: hit.lng,
-                ...(hit.address ? { address: hit.address } : {}),
-                distanceKm,
-                directionZh: dir.zh,
-                directionEn: dir.en,
-                proximityLabelZh: prox.zh,
-                proximityLabelEn: prox.en,
-                weatherFitZh: fit.zh,
-                weatherFitEn: fit.en,
-                indoorOutdoor: io.kind,
-                sourceTitle: cand.sourceTitle,
-                sourceUrl: cand.sourceUrl,
-              };
+              const cleanSummary = sanitizeCardMicroCopy(
+                cand.snippet,
+                cand.sourceTitle,
+              );
+              return sanitizeCuratedPAppItem(
+                {
+                  id: `rec-${idx + 1}`,
+                  title: cand.name,
+                  name: cand.name,
+                  placeQuery: queryText,
+                  category: cmd.lang === "zh" ? io.categoryZh : io.categoryEn,
+                  summary: cleanSummary,
+                  highlights: cleanSummary,
+                  detailHighlights: cand.snippet ? [cleanLeadGenText(cand.snippet).slice(0, 120)] : [],
+                  lat: hit.lat,
+                  lng: hit.lng,
+                  ...(hit.address ? { address: hit.address } : {}),
+                  distanceKm,
+                  directionZh: dir.zh,
+                  directionEn: dir.en,
+                  proximityLabelZh: prox.zh,
+                  proximityLabelEn: prox.en,
+                  contextFit: cmd.lang === "zh" ? fit.zh : fit.en,
+                  weatherFitZh: fit.zh,
+                  weatherFitEn: fit.en,
+                  environment: io.kind,
+                  indoorOutdoor: io.kind,
+                  sourceTitle: cand.sourceTitle,
+                  sourceUrl: cand.sourceUrl,
+                },
+                idx,
+                cmd.lang,
+              );
             }
           } catch {
             /* non-fatal: keep un-geocoded recommendation */
           }
 
-          return {
-            id: `rec-${idx + 1}`,
-            name: cand.name,
-            category: cmd.lang === "zh" ? io.categoryZh : io.categoryEn,
-            highlights: cand.snippet || cand.sourceTitle,
-            weatherFitZh: fit.zh,
-            weatherFitEn: fit.en,
-            indoorOutdoor: io.kind,
-            sourceTitle: cand.sourceTitle,
-            sourceUrl: cand.sourceUrl,
-          };
+          const cleanSummary = sanitizeCardMicroCopy(cand.snippet, cand.sourceTitle);
+          return sanitizeCuratedPAppItem(
+            {
+              id: `rec-${idx + 1}`,
+              title: cand.name,
+              name: cand.name,
+              placeQuery: queryText,
+              category: cmd.lang === "zh" ? io.categoryZh : io.categoryEn,
+              summary: cleanSummary,
+              highlights: cleanSummary,
+              detailHighlights: cand.snippet ? [cleanLeadGenText(cand.snippet).slice(0, 120)] : [],
+              contextFit: cmd.lang === "zh" ? fit.zh : fit.en,
+              weatherFitZh: fit.zh,
+              weatherFitEn: fit.en,
+              environment: io.kind,
+              indoorOutdoor: io.kind,
+              sourceTitle: cand.sourceTitle,
+              sourceUrl: cand.sourceUrl,
+            },
+            idx,
+            cmd.lang,
+          );
         }),
       );
 
@@ -1126,23 +1206,37 @@ export async function executeCrossAppResearch(
     }
   }
 
-  // Fallback: if no concrete venue entities were extracted, surface top guides as curated recommendations
+  // Fallback: if no concrete venue entities were extracted, surface top guides as strictly sanitized micro-copy cards
   if (recommendations.length === 0 && rawGuides.length > 0) {
     for (let i = 0; i < Math.min(5, rawGuides.length); i += 1) {
       const g = rawGuides[i];
       const io = classifyVenueIndoorOutdoor(g.title, g.snippet);
       const fit = weatherFitForVenue(io.kind, targetDay);
-      recommendations.push({
-        id: `rec-guide-${i + 1}`,
-        name: g.title.slice(0, 60),
-        category: cmd.lang === "zh" ? "社区精选攻略" : "Curated Guide",
-        highlights: (g.contentExcerpt || g.snippet).slice(0, 220),
-        weatherFitZh: fit.zh,
-        weatherFitEn: fit.en,
-        indoorOutdoor: io.kind,
-        sourceTitle: g.title,
-        sourceUrl: g.url,
-      });
+      const cleanSummary = sanitizeCardMicroCopy(g.snippet, g.title);
+      recommendations.push(
+        sanitizeCuratedPAppItem(
+          {
+            id: `rec-guide-${i + 1}`,
+            title: g.title.slice(0, 44),
+            name: g.title.slice(0, 44),
+            category: cmd.lang === "zh" ? "社区精选攻略" : "Curated Guide",
+            summary: cleanSummary,
+            highlights: cleanSummary,
+            detailHighlights: g.contentExcerpt
+              ? [cleanLeadGenText(g.contentExcerpt).slice(0, 120)]
+              : [],
+            contextFit: cmd.lang === "zh" ? fit.zh : fit.en,
+            weatherFitZh: fit.zh,
+            weatherFitEn: fit.en,
+            environment: io.kind,
+            indoorOutdoor: io.kind,
+            sourceTitle: g.title,
+            sourceUrl: g.url,
+          },
+          i,
+          cmd.lang,
+        ),
+      );
     }
   }
 
@@ -1345,7 +1439,7 @@ export function buildCrossAppRecommendationRows(
 
   return prefetched.recommendations.map((rec, i) => {
     const values: Record<string, string> = {
-      [firstField]: rec.name.slice(0, 140),
+      [firstField]: (rec.title || rec.name).slice(0, 140),
     };
     if (catField) {
       values[catField.id] =
@@ -1363,7 +1457,7 @@ export function buildCrossAppRecommendationRows(
       if (distText) values[distField.id] = distText.slice(0, 150);
     }
     if (fitField) {
-      const rawFit = (lang === "zh" ? rec.weatherFitZh : rec.weatherFitEn) ?? "";
+      const rawFit = (lang === "zh" ? rec.weatherFitZh : rec.weatherFitEn) ?? rec.contextFit ?? "";
       if (rawFit) {
         values[fitField.id] =
           fitField.type === "choice" && fitField.options.length > 0
@@ -1374,11 +1468,490 @@ export function buildCrossAppRecommendationRows(
       }
     }
     if (notesField) {
-      values[notesField.id] = rec.highlights.slice(0, 155);
+      values[notesField.id] = (rec.summary || rec.highlights).slice(0, 155);
     }
     return {
       id: rec.id || `research-rec-${i + 1}`,
       values,
     };
   });
+}
+
+function isGenericCityCentroidHit(
+  hit: Pick<PlaceSearchItem, "name" | "category">,
+  targetCity?: string,
+): boolean {
+  const cat = (hit.category || "").toLowerCase();
+  if (cat === "locality" || cat === "city" || cat === "subregion" || cat === "region") {
+    return true;
+  }
+  if (targetCity) {
+    const n = hit.name.trim();
+    if (n === targetCity || n === `${targetCity}市`) return true;
+  }
+  return false;
+}
+
+function conflictsWithTargetCity(address: string | undefined, targetCity?: string): boolean {
+  if (!address || !targetCity) return false;
+  if (address.includes(targetCity)) return false;
+  for (const otherCity of CN_CITIES) {
+    if (otherCity !== targetCity && address.includes(otherCity)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Post-Curation Accurate Geolocation & Distance Binding:
+ * Resolves coordinates for LLM-curated items using each item's clean `placeQuery`
+ * scoped near the anchor city/coordinates, rejecting out-of-city namesakes and
+ * out-of-bounds hits (> 50 km), and computes verified Haversine distance, cardinal
+ * direction, and travel-time estimates relative to the anchor.
+ */
+export async function enrichCuratedItemsWithGeolocation(
+  items: readonly ResearchVenueRecommendation[],
+  anchor: ResearchAnchor | undefined,
+  opts: {
+    broadCity?: string;
+    signal?: AbortSignal;
+    env?: NodeJS.ProcessEnv;
+    timeoutMs?: number;
+  } = {},
+): Promise<ResearchVenueRecommendation[]> {
+  if (!anchor || items.length === 0) return items.slice();
+  const env = opts.env ?? process.env;
+  const targetCity = opts.broadCity || anchor.city;
+  const timeoutMs = opts.timeoutMs ?? 4500;
+  const geoSignal = opts.signal
+    ? AbortSignal.any([opts.signal, AbortSignal.timeout(timeoutMs)])
+    : AbortSignal.timeout(timeoutMs);
+
+  return await Promise.all(
+    items.map(async (item): Promise<ResearchVenueRecommendation> => {
+      // Skip non-spatial items or items that already carry verified coordinates
+      if (item.environment === "general" && !item.placeQuery) return item;
+      if (typeof item.lat === "number" && typeof item.lng === "number") {
+        const distanceKm = haversineDistanceKm(anchor, { lat: item.lat, lng: item.lng });
+        if (distanceKm <= 50) {
+          const dir = cardinalDirection(anchor, { lat: item.lat, lng: item.lng });
+          const prox = buildProximityLabels(anchor.label, distanceKm, dir);
+          return {
+            ...item,
+            distanceKm,
+            directionZh: dir.zh,
+            directionEn: dir.en,
+            proximityLabelZh: prox.zh,
+            proximityLabelEn: prox.en,
+          };
+        }
+      }
+
+      const rawPlace = (item.placeQuery || item.title || item.name).trim();
+      if (!rawPlace) return item;
+
+      const queries: string[] = [];
+      const prefixed =
+        targetCity && !rawPlace.includes(targetCity)
+          ? `${targetCity} ${rawPlace}`
+          : rawPlace;
+      queries.push(prefixed);
+      if (item.addressHint && !queries.includes(`${targetCity ?? ""} ${item.addressHint}`.trim())) {
+        queries.push(`${targetCity ?? ""} ${item.addressHint}`.trim());
+      }
+      if (prefixed !== rawPlace) queries.push(rawPlace);
+
+      try {
+        for (const q of queries) {
+          const res = (await invokeServicePlugin(
+            {
+              pluginId: "maps-routing",
+              method: "search_places",
+              op: "invoke",
+              args: {
+                query: q,
+                limit: 3,
+                near: { lat: anchor.lat, lng: anchor.lng },
+              },
+            },
+            geoSignal,
+            env,
+          )) as { items?: PlaceSearchItem[] };
+
+          const hit = (res.items ?? []).find((cand) => {
+            if (!Number.isFinite(cand.lat) || !Number.isFinite(cand.lng)) return false;
+            if (isGenericCityCentroidHit(cand, targetCity)) return false;
+            if (conflictsWithTargetCity(cand.address, targetCity)) return false;
+            const d = haversineDistanceKm(anchor, { lat: cand.lat, lng: cand.lng });
+            return d >= 0.05 && d <= 50;
+          });
+
+          if (hit) {
+            const distanceKm = haversineDistanceKm(anchor, {
+              lat: hit.lat,
+              lng: hit.lng,
+            });
+            const dir = cardinalDirection(anchor, { lat: hit.lat, lng: hit.lng });
+            const prox = buildProximityLabels(anchor.label, distanceKm, dir);
+            return {
+              ...item,
+              lat: hit.lat,
+              lng: hit.lng,
+              ...(hit.address ? { address: hit.address } : {}),
+              distanceKm,
+              directionZh: dir.zh,
+              directionEn: dir.en,
+              proximityLabelZh: prox.zh,
+              proximityLabelEn: prox.en,
+            };
+          }
+        }
+      } catch {
+        /* non-fatal: keep curated item without coordinates */
+      }
+
+      return item;
+    }),
+  );
+}
+
+/**
+ * Builds a rich, quality-first PApp curation request (~4,000–7,500 chars budget)
+ * passing cleaned backend evidence, weather forecast, anchor location, and user preferences
+ * to the active LLM Agent.
+ */
+export function buildPAppCurationRequest(
+  cmd: Pick<Command, "text" | "today" | "lang" | "personal" | "surfaceContext" | "viewport" | "modelId" | "effort" | "localDir">,
+  prefetched: CrossAppPrefetchedData,
+  plan?: CrossAppResearchPlan,
+): PAppCurationRequest {
+  const evidenceBudget = 5600;
+  let usedChars = 0;
+  const evidence: PAppCurationRequest["evidence"] = [];
+
+  for (let i = 0; i < Math.min(8, prefetched.guides.length); i += 1) {
+    const g = prefetched.guides[i];
+    const cleanBody = cleanLeadGenText(g.contentExcerpt || g.snippet).replace(/\s+/g, " ");
+    const remaining = Math.max(180, Math.min(820, evidenceBudget - usedChars));
+    const excerpt = cleanBody.slice(0, remaining);
+    if (!excerpt) continue;
+    usedChars += excerpt.length;
+    evidence.push({
+      index: i,
+      title: g.title.slice(0, 120),
+      url: g.url,
+      source: g.source,
+      excerpt,
+    });
+    if (usedChars >= evidenceBudget) break;
+  }
+
+  const weatherSummary = prefetched.weather
+    ? {
+        city: prefetched.weather.city,
+        unit: prefetched.weather.unit,
+        current: prefetched.weather.current,
+        today: prefetched.weather.today ?? prefetched.weather.daily?.[0],
+        tomorrow: prefetched.weather.tomorrow ?? prefetched.weather.daily?.[1],
+        daily: prefetched.weather.daily?.slice(0, 3),
+      }
+    : undefined;
+
+  return {
+    pappTask: "curate",
+    lang: cmd.lang,
+    query: cmd.text,
+    today: cmd.today,
+    ...(plan?.temporalTarget ? { temporalTarget: plan.temporalTarget } : {}),
+    ...(cmd.lang === "zh" && prefetched.targetDateLabelZh
+      ? { targetDateLabel: prefetched.targetDateLabelZh }
+      : prefetched.targetDateLabelEn
+        ? { targetDateLabel: prefetched.targetDateLabelEn }
+        : {}),
+    ...(prefetched.anchor
+      ? {
+          anchor: {
+            label: prefetched.anchor.label,
+            displayName: prefetched.anchor.displayName,
+            ...(prefetched.anchor.city ? { city: prefetched.anchor.city } : {}),
+            lat: prefetched.anchor.lat,
+            lng: prefetched.anchor.lng,
+          },
+        }
+      : {}),
+    ...(weatherSummary ? { weather: weatherSummary } : {}),
+    evidence,
+    ...(prefetched.extraNotes?.length ? { extraNotes: prefetched.extraNotes.slice(0, 6) } : {}),
+    ...(cmd.personal || cmd.surfaceContext?.uiChoices || cmd.viewport
+      ? {
+          userPreferences: {
+            ...(cmd.personal?.soul ? { soul: cmd.personal.soul } : {}),
+            ...(cmd.personal?.preferences ? { preferences: cmd.personal.preferences } : {}),
+            ...(cmd.surfaceContext?.uiChoices ? { uiChoices: cmd.surfaceContext.uiChoices } : {}),
+            ...(cmd.viewport ? { viewport: cmd.viewport } : {}),
+          },
+        }
+      : {}),
+    ...(cmd.modelId ? { modelId: cmd.modelId } : {}),
+    ...(cmd.effort ? { effort: cmd.effort } : {}),
+    ...(cmd.localDir ? { localDir: cmd.localDir } : {}),
+  };
+}
+
+/**
+ * Runs LLM-driven semantic curation on clean multi-source evidence via the active Agent
+ * (`Codex`, `Claude`, `Antigravity`, `OpenAI-compatible`, etc.), then binds accurate
+ * post-curation POI coordinates & Haversine distances relative to the anchor.
+ */
+export async function curatePAppWithProvider(
+  provider: Pick<ModelProvider, "id" | "infer">,
+  cmd: Command,
+  research: CrossAppResearchResult,
+  opts: {
+    signal: AbortSignal;
+    env?: NodeJS.ProcessEnv;
+    reportUsage?: (header: string) => void;
+    onProgress?: (update: ResearchProgressUpdate) => void;
+  },
+): Promise<CrossAppPrefetchedData | null> {
+  if (provider.id === "demo-stream") return null;
+  if (
+    research.prefetched.guides.length === 0 &&
+    !research.prefetched.weather &&
+    !(research.prefetched.extraNotes?.length)
+  ) {
+    return null;
+  }
+
+  opts.onProgress?.({
+    stage: "synthesize",
+    label: "Curating interactive PApp recommendations…",
+    labelZh: "正在语义筛选攻略并生成互动应用卡片…",
+    plugins: [provider.id],
+  });
+
+  const req = buildPAppCurationRequest(cmd, research.prefetched, research.plan);
+  let rawOutput: unknown;
+  try {
+    rawOutput = await provider.infer(req, opts.signal, opts.reportUsage);
+  } catch {
+    return null;
+  }
+  if (opts.signal.aborted) return null;
+
+  const curated = parseLlmCurationOutput(
+    rawOutput,
+    research.prefetched.guides,
+    cmd.lang,
+  );
+  if (!curated) return null;
+
+  // Post-Curation Accurate Geolocation & Distance Binding
+  let enrichedRecs = curated.recommendations;
+  if (research.prefetched.anchor) {
+    opts.onProgress?.({
+      stage: "enrich",
+      label: "Resolving verified map coordinates & distances…",
+      labelZh: "正在精准匹配推荐地点坐标与距离…",
+      plugins: ["maps-routing"],
+    });
+    enrichedRecs = await enrichCuratedItemsWithGeolocation(
+      curated.recommendations,
+      research.prefetched.anchor,
+      {
+        broadCity: research.plan.broadCity || research.prefetched.anchor.city,
+        signal: opts.signal,
+        env: opts.env,
+      },
+    );
+  }
+
+  // Ensure every item carries a concise weather-fit badge when weather is present
+  const targetDay = pickTargetWeatherDay(
+    research.prefetched.weather,
+    research.plan.temporalTarget,
+  );
+  const finalRecs = enrichedRecs.map((item) => {
+    if (item.contextFit || item.weatherFitZh || item.weatherFitEn || !targetDay) {
+      return item;
+    }
+    const envKind =
+      item.environment === "indoor" ||
+      item.environment === "outdoor" ||
+      item.environment === "mixed"
+        ? item.environment
+        : "mixed";
+    const fit = weatherFitForVenue(envKind, targetDay);
+    return {
+      ...item,
+      contextFit: cmd.lang === "zh" ? fit.zh : fit.en,
+      weatherFitZh: fit.zh,
+      weatherFitEn: fit.en,
+    };
+  });
+
+  return {
+    ...research.prefetched,
+    headline: curated.headline,
+    curatedByLlm: true,
+    suggestedViewMode: curated.suggestedViewMode,
+    suggestedSortBy: curated.suggestedSortBy,
+    recommendations: finalRecs,
+    ...(cmd.lang === "zh"
+      ? { takeawayZh: curated.takeaway }
+      : { takeawayEn: curated.takeaway }),
+  };
+}
+
+/**
+ * Dual-Actor PA Co-Operation:
+ * Translates a follow-up user prompt on an active PApp into declarative `pappActions`
+ * using the active LLM Agent, automatically geocoding any newly added spatial items.
+ */
+export async function actuatePAppWithProvider(
+  provider: Pick<ModelProvider, "id" | "infer">,
+  cmd: Command,
+  opts: {
+    signal: AbortSignal;
+    env?: NodeJS.ProcessEnv;
+    reportUsage?: (header: string) => void;
+  },
+): Promise<{ pappActions: PAppAction[]; assistantActionSummary: string } | null> {
+  const pappState = cmd.surfaceContext?.pappState;
+  if (!pappState || provider.id === "demo-stream") return null;
+
+  const req: PAppActuationRequest = {
+    pappTask: "actuate",
+    lang: cmd.lang,
+    text: cmd.text,
+    today: cmd.today,
+    pappState,
+    ...(cmd.personal || cmd.surfaceContext?.uiChoices || cmd.viewport
+      ? {
+          userPreferences: {
+            ...(cmd.personal?.soul ? { soul: cmd.personal.soul } : {}),
+            ...(cmd.personal?.preferences ? { preferences: cmd.personal.preferences } : {}),
+            ...(cmd.surfaceContext?.uiChoices ? { uiChoices: cmd.surfaceContext.uiChoices } : {}),
+            ...(cmd.viewport ? { viewport: cmd.viewport } : {}),
+          },
+        }
+      : {}),
+    ...(cmd.modelId ? { modelId: cmd.modelId } : {}),
+    ...(cmd.effort ? { effort: cmd.effort } : {}),
+    ...(cmd.localDir ? { localDir: cmd.localDir } : {}),
+  };
+
+  let raw: unknown;
+  try {
+    raw = await provider.infer(req, opts.signal, opts.reportUsage);
+  } catch {
+    return null;
+  }
+  if (opts.signal.aborted) return null;
+
+  const parsed = llmPAppActuationSchema.safeParse(raw);
+  if (!parsed.success) return null;
+
+  const anchor = pappState.anchor
+    ? {
+        label: pappState.anchor.label,
+        displayName: pappState.anchor.label,
+        lat: pappState.anchor.lat,
+        lng: pappState.anchor.lng,
+        ...(pappState.anchor.city ? { city: pappState.anchor.city } : {}),
+      }
+    : undefined;
+
+  const normalizedActions: PAppAction[] = [];
+  for (const act of parsed.data.actions) {
+    if (act.type === "set_filter") {
+      normalizedActions.push({
+        type: "set_filter",
+        ...(act.category !== null ? { category: act.category } : { category: null }),
+        ...(act.environment !== null
+          ? { environment: act.environment }
+          : {}),
+      });
+    } else if (act.type === "update_banner") {
+      normalizedActions.push({
+        type: "update_banner",
+        ...(act.headline ? { headline: act.headline } : {}),
+        ...(act.takeaway ? { takeaway: act.takeaway } : {}),
+        ...(act.assistantActionSummary
+          ? { assistantActionSummary: act.assistantActionSummary }
+          : { assistantActionSummary: parsed.data.assistantActionSummary }),
+      });
+    } else if (act.type === "upsert_items") {
+      // Sanitize & auto-geocode any newly upserted spatial items
+      const sanitizedItems = act.items.map((it, idx) =>
+        sanitizeCuratedPAppItem(
+          {
+            id: it.id,
+            title: it.title,
+            name: it.title,
+            placeQuery: it.placeQuery || undefined,
+            addressHint: it.addressHint || undefined,
+            category: it.category,
+            environment: it.environment,
+            summary: it.summary,
+            highlights: it.summary,
+            tags: it.tags,
+            contextFit: it.contextFit || undefined,
+            detailHighlights: it.highlights,
+            bestTime: it.bestTime || undefined,
+            tips: it.tips || undefined,
+          },
+          idx,
+          cmd.lang,
+        ),
+      );
+      const geocoded = anchor
+        ? await enrichCuratedItemsWithGeolocation(sanitizedItems, anchor, {
+            broadCity: anchor.city,
+            signal: opts.signal,
+            env: opts.env,
+          })
+        : sanitizedItems;
+      normalizedActions.push({
+        type: "upsert_items",
+        items: geocoded.map((g) => ({
+          id: g.id,
+          title: g.title || g.name,
+          ...(g.placeQuery ? { placeQuery: g.placeQuery } : {}),
+          ...(g.addressHint ? { addressHint: g.addressHint } : {}),
+          category: g.category,
+          ...(g.environment ? { environment: g.environment } : {}),
+          summary: g.summary || g.highlights,
+          ...(g.tags ? { tags: g.tags } : {}),
+          ...(g.contextFit ? { contextFit: g.contextFit } : {}),
+          ...(g.detailHighlights ? { highlights: g.detailHighlights } : {}),
+          ...(g.bestTime ? { bestTime: g.bestTime } : {}),
+          ...(g.tips ? { tips: g.tips } : {}),
+          ...(typeof g.lat === "number" ? { lat: g.lat } : {}),
+          ...(typeof g.lng === "number" ? { lng: g.lng } : {}),
+          ...(typeof g.distanceKm === "number" ? { distanceKm: g.distanceKm } : {}),
+          ...(g.directionZh ? { directionZh: g.directionZh } : {}),
+          ...(g.directionEn ? { directionEn: g.directionEn } : {}),
+          ...(g.proximityLabelZh ? { proximityLabelZh: g.proximityLabelZh } : {}),
+          ...(g.proximityLabelEn ? { proximityLabelEn: g.proximityLabelEn } : {}),
+        })),
+      });
+    } else {
+      normalizedActions.push(act);
+    }
+  }
+
+  // Ensure banner carries the transparent PA action summary if not explicitly set
+  if (!normalizedActions.some((a) => a.type === "update_banner")) {
+    normalizedActions.push({
+      type: "update_banner",
+      assistantActionSummary: parsed.data.assistantActionSummary,
+    });
+  }
+
+  return {
+    pappActions: normalizedActions,
+    assistantActionSummary: parsed.data.assistantActionSummary,
+  };
 }

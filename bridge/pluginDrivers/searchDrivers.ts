@@ -4,7 +4,11 @@ import type {
   SearchResultItem,
 } from "../../src/servicePluginTypes.ts";
 import {
+  cleanLeadGenText,
+  countLeadGenSpamSignals,
   extractArticleFromHtml,
+  isLeadGenSpamText,
+  isSeoMultiPipeTitle,
   parseBingHtml,
   parseDuckDuckGoHtml,
   parseRssOrAtomFeed,
@@ -213,13 +217,19 @@ function extractIntentAndLocationTokens(query: string): {
 }
 
 export function isGenericPortalNoise(
-  item: Pick<SearchResultItem, "title" | "url" | "snippet">,
+  item: Pick<SearchResultItem, "title" | "url" | "snippet" | "contentExcerpt">,
   query: string,
 ): boolean {
   const title = (item.title || "").trim();
   const url = (item.url || "").trim();
   const snippet = (item.snippet || "").trim();
+  const excerpt = (item.contentExcerpt || "").trim();
   if (!title || !url) return true;
+
+  // Reject SEO multi-pipe keyword-stuffed pages and tour-agency / WeChat lead-gen spam
+  if (isSeoMultiPipeTitle(title)) return true;
+  if (isLeadGenSpamText(title) || isLeadGenSpamText(snippet)) return true;
+  if (excerpt && countLeadGenSpamSignals(excerpt) >= 2) return true;
 
   const { intentTokens, wantsSpecificGuide } = extractIntentAndLocationTokens(query);
 
@@ -343,8 +353,19 @@ export function filterAndRerankSearchResults(
     if (wantsSpecificGuide && GUIDE_SIGNAL_RE.test(bodyLow)) {
       score += 3.0;
     }
-    if (/xiaohongshu\.com|zhihu\.com|dianping\.com|mafengwo\.cn|ctrip\.com|bendibao\.com|163\.com|sohu\.com|toutiao\.com/i.test(item.url)) {
-      score += 1.5;
+    if (/xiaohongshu\.com|zhihu\.com|dianping\.com|mafengwo\.cn|bendibao\.com/i.test(item.url)) {
+      score += 1.8;
+    } else if (/ctrip\.com|163\.com|sohu\.com|toutiao\.com/i.test(item.url) && intentHits > 0) {
+      score += 0.5;
+    }
+    // Penalize obvious off-season tourism roundup posts when user asks for a specific holiday/season
+    const asksWinterHoliday = /圣诞|平安夜|跨年|元旦|冬|christmas|winter/i.test(query);
+    if (
+      asksWinterHoliday &&
+      /(?:三四月间|春季踏青|赏樱|春游|暑假|暑期|夏令营|十一月|国庆假期|中秋)/.test(bodyLow) &&
+      !/圣诞|平安夜|跨年|christmas/i.test(bodyLow)
+    ) {
+      score -= 8.0;
     }
     // Heavily demote location-only results when specific intent tokens exist
     if (intentTokens.length > 0 && intentHits === 0) {
@@ -444,9 +465,9 @@ export async function enrichSearchResultsWithContent(
     maxChars?: number;
   } = {},
 ): Promise<SearchResultItem[]> {
-  const maxItems = Math.max(1, Math.min(6, opts.maxItems ?? 4));
-  const perUrlTimeoutMs = opts.perUrlTimeoutMs ?? 3000;
-  const maxChars = opts.maxChars ?? 1000;
+  const maxItems = Math.max(1, Math.min(8, opts.maxItems ?? 6));
+  const perUrlTimeoutMs = opts.perUrlTimeoutMs ?? 3200;
+  const maxChars = opts.maxChars ?? 1100;
 
   if (items.length === 0) return [];
   if (isOfflinePluginsMode(ctx.env)) {
@@ -462,8 +483,11 @@ export async function enrichSearchResultsWithContent(
 
   const topSlice = items.slice(0, maxItems);
   const enrichedTop = await Promise.all(
-    topSlice.map(async (item): Promise<SearchResultItem> => {
-      if (item.contentExcerpt && item.contentExcerpt.length >= 160) return item;
+    topSlice.map(async (item): Promise<SearchResultItem | null> => {
+      if (item.contentExcerpt && item.contentExcerpt.length >= 160) {
+        if (countLeadGenSpamSignals(item.contentExcerpt) >= 2) return null;
+        return item;
+      }
       try {
         const res = await safeFetchText(item.url, {
           signal: ctx.signal,
@@ -475,16 +499,26 @@ export async function enrichSearchResultsWithContent(
             Accept: "text/html,application/xhtml+xml,text/plain;q=0.8",
           },
         });
+        // Reject pages whose raw body is heavily polluted by travel-agency / WeChat lead-gen ads
+        const rawTextCheck = stripTags(res.text).slice(0, 6000);
+        const rawSpamSignals = countLeadGenSpamSignals(rawTextCheck);
         const article = extractArticleFromHtml(res.text, res.finalUrl);
+        if (rawSpamSignals >= 3 && article.paragraphs.length <= 4) {
+          return null;
+        }
         const bodyJoined = article.paragraphs
           .filter((p) => p.length >= 16)
           .join(" ")
           .replace(/\s+/g, " ")
           .trim();
-        const combined = bodyJoined || article.excerpt || item.snippet;
+        const combined = cleanLeadGenText(bodyJoined || article.excerpt || item.snippet);
+        if (rawSpamSignals >= 3 && combined.length < 80) {
+          return null;
+        }
         if (combined && combined.length >= Math.max(40, item.snippet.length)) {
           return {
             ...item,
+            snippet: cleanLeadGenText(item.snippet) || item.snippet,
             contentExcerpt: combined.slice(0, maxChars),
             ...(article.publishedAt && !item.publishedAt
               ? { publishedAt: article.publishedAt }
@@ -498,7 +532,10 @@ export async function enrichSearchResultsWithContent(
     }),
   );
 
-  return [...enrichedTop, ...items.slice(maxItems)];
+  return [
+    ...enrichedTop.filter((it): it is SearchResultItem => it !== null),
+    ...items.slice(maxItems),
+  ];
 }
 
 async function fetchDdgSource(
@@ -727,7 +764,7 @@ export async function searchWebRaw(
 
   const sliced = ranked.slice(0, limit);
   if (opts.enrichTopResults) {
-    return await enrichSearchResultsWithContent(sliced, ctx, { maxItems: Math.min(4, sliced.length) });
+    return await enrichSearchResultsWithContent(sliced, ctx, { maxItems: Math.min(6, sliced.length) });
   }
   return sliced;
 }
@@ -853,7 +890,7 @@ export async function invokeSocialGuides(
     const sliced = ranked.slice(0, limit);
     const finalItems = enrichTopResults
       ? await enrichSearchResultsWithContent(sliced, ctx, {
-          maxItems: Math.min(4, sliced.length),
+          maxItems: Math.min(6, sliced.length),
         })
       : sliced;
 

@@ -1,4 +1,10 @@
-import { BridgeError } from "../codex.ts";
+import {
+  BridgeError,
+  PAPP_ACTUATE_RULES,
+  PAPP_CURATE_RULES,
+  isPAppBridgeRequest,
+  validatePAppBridgeOutput,
+} from "../codex.ts";
 import { say } from "../locale.ts";
 import { readRuntimeConfigForEnv } from "../runtimeConfig.ts";
 import {
@@ -144,15 +150,23 @@ async function postCompletions(
     ...(stream ? { Accept: "text/event-stream, application/json" } : {}),
     ...(cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {}),
   };
-  const optimized = isCommandPayload(data)
-    ? buildPrefixStablePrompt({
-        mode: "stream",
-        data,
-        staticPrefixOverride: STREAM_SYSTEM_PROMPT,
-        env,
-      })
-    : null;
-  const systemContent = optimized ? optimized.staticPrefix : STREAM_SYSTEM_PROMPT;
+  const pappReq = isPAppBridgeRequest(data) ? data : null;
+  const optimized =
+    !pappReq && isCommandPayload(data)
+      ? buildPrefixStablePrompt({
+          mode: "stream",
+          data,
+          staticPrefixOverride: STREAM_SYSTEM_PROMPT,
+          env,
+        })
+      : null;
+  const systemContent = pappReq
+    ? pappReq.pappTask === "curate"
+      ? PAPP_CURATE_RULES
+      : PAPP_ACTUATE_RULES
+    : optimized
+      ? optimized.staticPrefix
+      : STREAM_SYSTEM_PROMPT;
   const userContent = optimized ? optimized.dynamicSuffix : JSON.stringify(data);
   const response = await fetch(completionsUrl(cfg.apiBase), {
     method: "POST",
@@ -225,6 +239,13 @@ export function createOpenAICompatibleProvider(
       const content = firstChoiceField(body, "message");
       if (!content.trim()) throw new BridgeError("invalid");
       const cleaned = stripCodeFences(content);
+      if (isPAppBridgeRequest(data)) {
+        try {
+          return validatePAppBridgeOutput(data, JSON.parse(cleaned));
+        } catch {
+          throw new BridgeError("invalid");
+        }
+      }
       try {
         return { intent: parsePureIntent(JSON.parse(cleaned)) };
       } catch {

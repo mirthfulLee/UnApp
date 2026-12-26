@@ -50,7 +50,7 @@ import { extensions } from "./extensions/index";
 import { ConversationButton, Transcript } from "./Transcript.tsx";
 import { Composer } from "./Composer";
 import { useRequests } from "./useRequests";
-import { Commands, Hotkeys, hint, type Action } from "./Commands";
+import { Hotkeys, hint, type Action } from "./Commands";
 import {
   archive,
   defaultPin,
@@ -148,6 +148,9 @@ import type {
   SettingsTab,
 } from "./RuntimeSettingsPanel";
 
+const Commands = lazy(() =>
+  import("./CommandsPalette").then((m) => ({ default: m.Commands })),
+);
 const PersonalCenter = lazy(() =>
   import("./PersonalCenter").then((m) => ({ default: m.PersonalCenter })),
 );
@@ -1645,7 +1648,18 @@ export function App() {
     surfaceTask.kind === "decision" ? (
       hasMultiPa ? (
         <Lazy>
-          <DecisionBoard task={surfaceTask} update={surfaceUpdate} />
+          <DecisionBoard
+            task={surfaceTask}
+            update={surfaceUpdate}
+            onSurfaceStateChange={
+              panePrefix === "left:" ? queue.reportSurfaceState : undefined
+            }
+            onAskPa={
+              panePrefix === "left:"
+                ? (prompt) => queue.submit(prompt, surfaceTask.id)
+                : undefined
+            }
+          />
         </Lazy>
       ) : (
         <div className="empty">
@@ -1694,6 +1708,11 @@ export function App() {
           }
           onSurfaceStateChange={
             panePrefix === "left:" ? queue.reportSurfaceState : undefined
+          }
+          onAskPa={
+            panePrefix === "left:"
+              ? (prompt) => queue.submit(prompt, surfaceTask.id)
+              : undefined
           }
           workspaceTargets={workspaceJumpTargets}
           onOpenWorkspaceTask={handleOpenWorkspaceTask}
@@ -2437,14 +2456,16 @@ export function App() {
         </Lazy>
       )}
       {(overlay === "commands" || overlay === "help") && (
-        <Commands
-          key={overlay}
-          actions={
-            overlay === "help" ? actions : actions.filter((a) => a.id !== "palette")
-          }
-          help={overlay === "help"}
-          close={close}
-        />
+        <Lazy>
+          <Commands
+            key={overlay}
+            actions={
+              overlay === "help" ? actions : actions.filter((a) => a.id !== "palette")
+            }
+            help={overlay === "help"}
+            close={close}
+          />
+        </Lazy>
       )}
       {overlay === "transcript" && viewedTask && (
         <Transcript

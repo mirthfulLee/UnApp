@@ -4,13 +4,22 @@
   margin-bottom: 18px;
 }
 
+.cabRoot.compact {
+  gap: 10px;
+}
+
 .cabHeroCard {
-  background: linear-gradient(135deg, rgba(17, 129, 106, 0.08), rgba(72, 114, 189, 0.07));
+  background: linear-gradient(135deg, rgba(17, 129, 106, 0.08), rgba(72, 114, 189, 0.06));
   border: 1px solid var(--line);
   border-radius: 14px;
-  padding: 16px 18px;
+  padding: 14px 16px;
   display: grid;
   gap: 10px;
+}
+
+.cabRoot.compact .cabHeroCard {
+  padding: 11px 14px;
+  gap: 8px;
 }
 
 .cabHeroTop {
@@ -18,21 +27,86 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px 14px;
+}
+
+.cabHeroLead {
+  display: grid;
+  gap: 5px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.cabHeroTitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cabHeroTitle {
+  font-size: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+}
+
+.cabDaySwitch {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface, #fff);
+  padding: 2px;
+  gap: 2px;
+}
+
+.cabDayBtn {
+  border: none;
+  background: transparent;
+  color: var(--sub);
+  font-size: 11.5px;
+  padding: 2px 9px;
+  min-height: 22px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.cabDayBtn.on {
+  background: #11816a;
+  color: #fff;
+  font-weight: 600;
 }
 
 .cabWeatherPill {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   background: var(--surface, #fff);
   border: 1px solid var(--line);
   border-radius: 12px;
-  padding: 8px 14px;
+  padding: 6px 10px 6px 12px;
+}
+
+.cabExpandBtn {
+  border: none;
+  background: transparent;
+  color: var(--sub);
+  padding: 4px;
+  min-height: 24px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+}
+
+.cabExpandBtn:hover {
+  background: var(--soft, #f3f5f6);
+  color: var(--ink);
 }
 
 .cabTempRange {
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 700;
   color: var(--ink);
   letter-spacing: -0.02em;
@@ -41,28 +115,238 @@
 .cabWeatherMeta {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 14px;
-  font-size: 13px;
+  align-items: center;
+  gap: 6px 14px;
+  font-size: 12.5px;
+  color: var(--sub);
+}
+
+.cabWeatherMeta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cabComfortInline {
+  color: #0d5f41;
+  background: rgba(17, 129, 106, 0.1);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 12px;
+}
+
+.cabWeatherForecastStrip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+}
+
+.cabForecastDay {
+  background: var(--surface, #fff);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 7px 10px;
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.cabForecastDay strong {
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.cabForecastDay small {
   color: var(--sub);
 }
 
 .cabTakeaway {
   margin: 0;
-  font-size: 14px;
-  line-height: 1.6;
+  font-size: 13.5px;
+  line-height: 1.5;
   color: var(--ink);
 }
 
-.cabComfortTip {
+/* Transparent PA Action Feedback Pill */
+.cabPaFeedback {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(17, 129, 106, 0.09);
+  border: 1px solid rgba(17, 129, 106, 0.25);
+  font-size: 13px;
+  color: #0d5f41;
+}
+
+.cabPaFeedbackText {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  font-weight: 500;
+}
+
+.cabIconClose {
+  border: none;
+  background: transparent;
+  color: inherit;
+  padding: 3px;
+  min-height: 22px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Interactive Control Bar */
+.cabControlBar {
+  display: grid;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface, #fff);
+  border: 1px solid var(--line);
+}
+
+.cabControlTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.cabSegmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  background: var(--soft, #f3f5f6);
+  padding: 3px;
+  border-radius: 10px;
+}
+
+.cabSegBtn {
+  border: none;
+  background: transparent;
+  color: var(--sub);
   font-size: 12.5px;
-  color: #0d5f41;
-  background: rgba(17, 129, 106, 0.1);
-  border-radius: 8px;
+  font-weight: 500;
   padding: 5px 10px;
-  width: fit-content;
+  min-height: 30px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.cabSegBtn.on {
+  background: var(--surface, #fff);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.07);
+}
+
+.cabCountPill {
+  background: #11816a;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 999px;
+  padding: 0 6px;
+  line-height: 1.5;
+}
+
+.cabSortWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cabFilterRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.cabChipGroup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cabChip {
+  border: 1px solid var(--line);
+  background: var(--surface, #fff);
+  color: var(--sub);
+  font-size: 12px;
+  padding: 3px 10px;
+  min-height: 27px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.cabChip:hover {
+  border-color: #11816a;
+  color: var(--ink);
+}
+
+.cabChip.on {
+  background: rgba(17, 129, 106, 0.12);
+  border-color: #11816a;
+  color: #0d5f41;
+  font-weight: 600;
+}
+
+.cabShortlistBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(217, 119, 6, 0.08);
+  border: 1px solid rgba(217, 119, 6, 0.25);
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.cabShortlistBar span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Split Layout for Desktop Map-Sync Mode */
+.cabMainStack {
+  display: grid;
+  gap: 12px;
+}
+
+.cabSplitLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+@media (min-width: 960px) {
+  .cabSplitLayout {
+    grid-template-columns: minmax(320px, 0.95fr) minmax(360px, 1.05fr);
+  }
+
+  .cabMapStickyPane {
+    position: sticky;
+    top: 12px;
+  }
 }
 
 .cabSectionHead {
@@ -75,7 +359,7 @@
 
 .cabSectionHead h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: 15px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -83,24 +367,52 @@
 
 .cabRecGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(275px, 1fr));
   gap: 12px;
+}
+
+.cabRecGrid.singleCol {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cabRoot.compact .cabRecGrid {
+  gap: 9px;
 }
 
 .cabRecCard {
   background: var(--surface, #fff);
   border: 1px solid var(--line);
   border-radius: 12px;
-  padding: 14px;
+  padding: 13px 14px;
   display: grid;
-  gap: 8px;
+  gap: 10px;
   align-content: space-between;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+}
+
+.cabRoot.compact .cabRecCard {
+  padding: 10px 12px;
+  gap: 7px;
+}
+
+.cabRecCard:hover {
+  border-color: rgba(17, 129, 106, 0.55);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.04);
 }
 
 .cabRecCard.active {
   border-color: #11816a;
   box-shadow: 0 0 0 2px rgba(17, 129, 106, 0.14);
+}
+
+.cabRecCard.starred {
+  border-color: rgba(217, 119, 6, 0.45);
+}
+
+.cabRecContent {
+  display: grid;
+  gap: 7px;
 }
 
 .cabRecTitleRow {
@@ -110,27 +422,82 @@
   gap: 8px;
 }
 
-.cabRecTitleRow h3 {
+.cabRecTitleMain {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.cabPinIndex {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: rgba(45, 104, 196, 0.12);
+  color: #24529a;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cabRecTitleMain h3 {
   margin: 0;
   font-size: 15px;
-  line-height: 1.35;
+  line-height: 1.3;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cabRecTitleRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+
+.cabStarBtn {
+  border: none;
+  background: transparent;
+  color: var(--sub);
+  padding: 3px;
+  min-height: 26px;
+  min-width: 26px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cabStarBtn:hover {
+  background: var(--soft, #f3f5f6);
+  color: #d97706;
+}
+
+.cabStarBtn.on {
+  color: #d97706;
 }
 
 .cabBadgeRow {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
 }
 
 .cabBadge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  padding: 2px 8px;
+  gap: 3.5px;
+  font-size: 11.5px;
+  padding: 2px 7.5px;
   border-radius: 999px;
   background: rgba(17, 129, 106, 0.08);
   color: #0d5f41;
+  max-width: 100%;
 }
 
 .cabBadge.dist {
@@ -143,30 +510,195 @@
   color: var(--sub);
 }
 
-.cabRecBody {
+.cabBadge.env {
+  background: rgba(100, 116, 139, 0.1);
+  color: var(--sub);
+}
+
+.cabBadge.fit {
+  background: rgba(17, 129, 106, 0.09);
+  color: #0d5f41;
+}
+
+/* Strictly scannable 2-line max primary micro-copy */
+.cabRecSummary {
   margin: 0;
   font-size: 13px;
-  line-height: 1.55;
+  line-height: 1.5;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.cabTagRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.cabMicroTag {
+  font-size: 11.5px;
   color: var(--sub);
+  background: var(--soft, #f5f7f8);
+  padding: 1px 7px;
+  border-radius: 6px;
 }
 
 .cabRecActions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  padding-top: 4px;
+  gap: 6px;
+  padding-top: 2px;
 }
 
-.cabRecActions button,
-.cabRecActions a {
-  min-height: 30px;
-  padding: 4px 10px;
-  font-size: 12.5px;
+.cabActionBtn {
+  min-height: 28px;
+  padding: 3px 9px;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4.5px;
+}
+
+.cabActionBtn.starred {
+  border-color: #d97706;
+  color: #b45309;
+}
+
+.cabEmptyState {
+  padding: 24px 16px;
+  text-align: center;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  color: var(--sub);
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+}
+
+.cabEmptyState p {
+  margin: 0;
+  font-size: 13.5px;
+}
+
+/* Secondary Progressive-Disclosure Detail Drawer */
+.cabDetailDrawer {
+  background: var(--surface, #fff);
+  border: 1.5px solid #11816a;
+  border-radius: 14px;
+  padding: 16px 18px;
+  display: grid;
+  gap: 12px;
+  box-shadow: 0 8px 24px rgba(17, 129, 106, 0.09);
+}
+
+.cabDetailHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cabDetailTitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cabDetailTitleRow h3 {
+  margin: 0;
+  font-size: 17px;
+  color: var(--ink);
+}
+
+.cabDetailLead {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink);
+}
+
+.cabDetailBullets {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--ink);
+}
+
+.cabDetailMetaGrid {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--soft, #f6f8f9);
+}
+
+.cabDetailMetaItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.cabDetailMetaItem svg {
+  flex: 0 0 auto;
+  margin-top: 3px;
+}
+
+.cabDetailFooter {
+  display: grid;
+  gap: 10px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+
+.cabDetailSources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.cabDetailSourceChip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--soft, #f3f5f6);
 }
 
+.cabDetailSourceChip .linkBtn {
+  border: none;
+  background: transparent;
+  color: #11816a;
+  font-size: 12px;
+  padding: 0;
+  min-height: 20px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cabDetailSourceChip a {
+  color: var(--sub);
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Interactive Map Panel */
 .cabMapPanel {
   background: var(--surface, #fff);
   border: 1px solid var(--line);
@@ -178,11 +710,15 @@
 
 .cabMapCanvas {
   width: 100%;
-  height: 280px;
+  height: 360px;
   border-radius: 10px;
   overflow: hidden;
   border: 1px solid var(--line);
   background: #edf3f4;
+}
+
+.cabMapCanvas.compact {
+  height: 250px;
 }
 
 .cabRouteBar {

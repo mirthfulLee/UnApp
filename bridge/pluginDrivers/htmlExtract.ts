@@ -120,6 +120,96 @@ export function extractSpecTable(html: string): Record<string, string> {
   return specs;
 }
 
+const SEO_PIPE_RE = /[|｜]/g;
+
+const LEAD_GEN_EXACT_RE =
+  /(?:长按复制微信|复制微信(?:号|搜索|添加)?|添加微信|加微信|微信同号|微信号[：:\s]*[A-Za-z0-9_-]{4,}|扫码咨询|扫码加微|私信领攻略|24小时热线|咨询热线|免费咨询|免费规划|金牌领队|金牌导游|本地(?:金牌)?领队|纯玩无购物|纯玩团|无强制购物|跟团游|跟团报价|跟团费用|人均只需|人均只要|人均仅需|旅行社|国际旅行|许可证号\s*[：:]?\s*[A-Za-z0-9-]*|L-[A-Z]{2,4}-\d{4,6}|趣哇旅游|宝国国际|品质纯玩|精品小团|私人定制游|管家式服务)/gi;
+
+const HOTLINE_PHONE_RE =
+  /(?:(?:☎️|📞|☎|📱|热线|电话|微信|咨询|联系|导游|领队)[^\n。！？!?]{0,16}(?:1[3-9]\d{9}|400[-\s]?\d{3,4}[-\s]?\d{3,4})|(?:1[3-9]\d{9})[^\n。！？!?]{0,16}(?:微信|同号|咨询|长按|复制|热线|领队|导游))/gi;
+
+const INLINE_PROMO_CLAUSE_RE =
+  /(?:【[^】]*(?:复制|微信|热线|咨询|扫码|添加)[^】]*】|☎️[^，。！？!?\n]{0,40}|📞[^，。！？!?\n]{0,40}|许可证号[：:\s]*[A-Za-z0-9-]+)/gi;
+
+export function isSeoMultiPipeTitle(title: string): boolean {
+  if (!title) return false;
+  const pipes = title.match(SEO_PIPE_RE);
+  if (!pipes) return false;
+  if (pipes.length >= 3) return true;
+  // Two pipes packed with generic hotel/tour agency keyword stuffing
+  if (
+    pipes.length >= 2 &&
+    /(?:旅行社|跟团|自由行|酒店预订|门票价格|报价|旅游攻略大全|几日游|纯玩)/.test(title)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function countLeadGenSpamSignals(text: string): number {
+  if (!text) return 0;
+  let count = 0;
+  const exactMatches = text.match(LEAD_GEN_EXACT_RE);
+  if (exactMatches) count += exactMatches.length;
+  const phoneMatches = text.match(HOTLINE_PHONE_RE);
+  if (phoneMatches) count += phoneMatches.length * 2;
+  return count;
+}
+
+export function isLeadGenSpamText(text: string): boolean {
+  if (!text) return false;
+  if (HOTLINE_PHONE_RE.test(text)) {
+    HOTLINE_PHONE_RE.lastIndex = 0;
+    return true;
+  }
+  HOTLINE_PHONE_RE.lastIndex = 0;
+  if (LEAD_GEN_EXACT_RE.test(text)) {
+    LEAD_GEN_EXACT_RE.lastIndex = 0;
+    return true;
+  }
+  LEAD_GEN_EXACT_RE.lastIndex = 0;
+  return false;
+}
+
+export function cleanLeadGenText(text: string): string {
+  if (!text) return "";
+  return text
+    .replace(INLINE_PROMO_CLAUSE_RE, " ")
+    .replace(HOTLINE_PHONE_RE, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function stripLeadGenParagraphs(paragraphs: readonly string[]): {
+  clean: string[];
+  removedCount: number;
+  spamRatio: number;
+} {
+  if (paragraphs.length === 0) {
+    return { clean: [], removedCount: 0, spamRatio: 0 };
+  }
+  const clean: string[] = [];
+  let removedCount = 0;
+  for (const raw of paragraphs) {
+    const p = raw.trim();
+    if (!p) continue;
+    if (isLeadGenSpamText(p)) {
+      removedCount += 1;
+      continue;
+    }
+    const scrubbed = cleanLeadGenText(p);
+    if (scrubbed.length >= 12) {
+      clean.push(scrubbed);
+    }
+  }
+  const total = clean.length + removedCount;
+  return {
+    clean,
+    removedCount,
+    spamRatio: total > 0 ? removedCount / total : 0,
+  };
+}
+
 export function extractArticleFromHtml(
   html: string,
   url: string,
@@ -139,30 +229,35 @@ export function extractArticleFromHtml(
     cleaned.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i);
   const bodyHtml = articleBodyMatch ? articleBodyMatch[1] : cleaned;
 
-  const paragraphs: string[] = [];
+  const rawParagraphs: string[] = [];
   const pRe = /<(?:p|h2|h3|li|blockquote)\b[^>]*>([\s\S]*?)<\/(?:p|h2|h3|li|blockquote)>/gi;
   let m: RegExpExecArray | null;
-  while ((m = pRe.exec(bodyHtml)) !== null && paragraphs.length < 40) {
+  while ((m = pRe.exec(bodyHtml)) !== null && rawParagraphs.length < 48) {
     const text = stripTags(m[1]);
-    if (text.length >= 16 && !paragraphs.includes(text)) {
-      paragraphs.push(text.slice(0, 1200));
+    if (text.length >= 16 && !rawParagraphs.includes(text)) {
+      rawParagraphs.push(text.slice(0, 1200));
     }
   }
-  if (paragraphs.length === 0) {
+  if (rawParagraphs.length === 0) {
     const fallback = stripTags(bodyHtml);
     if (fallback) {
-      for (const chunk of fallback.split(/(?<=[。！？.!?])\s+/).slice(0, 20)) {
+      for (const chunk of fallback.split(/(?<=[。！？.!?])\s+/).slice(0, 24)) {
         const trimmed = chunk.trim();
-        if (trimmed.length >= 12) paragraphs.push(trimmed.slice(0, 1200));
+        if (trimmed.length >= 12) rawParagraphs.push(trimmed.slice(0, 1200));
       }
     }
   }
 
-  const excerpt =
+  const { clean: paragraphs } = stripLeadGenParagraphs(rawParagraphs);
+
+  const rawExcerpt =
     meta["og:description"] ||
     meta.description ||
     paragraphs[0]?.slice(0, 280) ||
     "";
+  const excerpt = isLeadGenSpamText(rawExcerpt)
+    ? paragraphs[0]?.slice(0, 280) || ""
+    : cleanLeadGenText(rawExcerpt);
   const wordCount = paragraphs.reduce((acc, p) => acc + p.length, 0);
 
   return {

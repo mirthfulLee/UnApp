@@ -13,7 +13,14 @@ import {
   type Command,
   type ReasoningEffort,
 } from "../src/protocol.ts";
-import { BridgeError, buildIntentSchemaJson, buildPromptForData } from "./codex.ts";
+import {
+  BridgeError,
+  buildIntentSchemaJson,
+  buildPromptForData,
+  isPAppBridgeRequest,
+  validatePAppBridgeOutput,
+  type BridgeInferData,
+} from "./codex.ts";
 import { say } from "./locale.ts";
 import {
   buildSandboxedEnv,
@@ -401,7 +408,7 @@ function buildStreamPrompt(data: Command): string {
 }
 
 export async function executeAgy(
-  data: Collaboration | Assignment | Command | Batch,
+  data: BridgeInferData,
   opts: AntigravityCliOptions,
   signal: AbortSignal,
   reportUsage?: (header: string) => void,
@@ -410,9 +417,10 @@ export async function executeAgy(
   const clientInfo = resolveAgyClient({ env });
   if (!clientInfo.found) throw new BridgeError("unavailable");
 
-  const collaboration = "phase" in data ? data : undefined;
-  const batch = "evidence" in data ? data : undefined;
-  const delegating = "brief" in data;
+  const pappReq = isPAppBridgeRequest(data) ? data : undefined;
+  const collaboration = !("pappTask" in data) && "phase" in data ? data : undefined;
+  const batch = !("pappTask" in data) && "evidence" in data ? data : undefined;
+  const delegating = !("pappTask" in data) && "brief" in data;
 
   const isolatedSchema = await createIsolatedCwd("unapp-agy-schema-");
   const workspace = await resolveReadOnlyWorkspaceCwd(
@@ -498,6 +506,7 @@ export async function executeAgy(
       throw new BridgeError(classifyCliFailure(handle.getStderr()));
 
     const validateStructured = (val: unknown) => {
+      if (pappReq) return validatePAppBridgeOutput(pappReq, val);
       if (collaboration) return checked(collaboration, val);
       if (delegating) return draftSchema.parse(val);
       if (batch) return checkedChanges(batch, val);
@@ -518,7 +527,7 @@ export async function executeAgy(
     try {
       return validateStructured(JSON.parse(cleaned));
     } catch {
-      if (!collaboration && !delegating && !batch) {
+      if (!pappReq && !collaboration && !delegating && !batch) {
         return parseIntentOrOpsText(
           cleaned,
           "lang" in data && data.lang === "zh" ? "zh" : "en",
