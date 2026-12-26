@@ -58,6 +58,14 @@ async function assertCleanUiAndNoOverflow(page: Page, label: string, checkMobile
   }
 }
 
+async function openExamplesAndServices(page: Page): Promise<void> {
+  await page.keyboard.press("ControlOrMeta+k");
+  const palette = page.locator(".commandModal");
+  await expect(palette).toBeVisible();
+  await palette.locator("input").fill("Examples & services");
+  await palette.locator('[data-cmd-id="goal"]').click();
+}
+
 test.describe("Phase 4C: Native App Multi-Level Drilldown & 0-Token Detail/Route Deep-Fetch", () => {
   let serverProc: ChildProcess | null = null;
   let tmpDir = "";
@@ -140,8 +148,8 @@ test.describe("Phase 4C: Native App Multi-Level Drilldown & 0-Token Detail/Route
     await page.goto(`${ORIGIN}/?scope=p4c-shop-${Date.now()}`);
     await expect(page.locator("[data-pa]")).toBeVisible();
 
-    // Open Shopping via Examples & services -> Shopping (0 LLM tokens!)
-    await page.getByRole("button", { name: "Examples & services", exact: true }).click();
+    // Open Shopping via Command Palette -> Examples & services -> Shopping (0 LLM tokens!)
+    await openExamplesAndServices(page);
     await page.getByRole("button", { name: "Shopping", exact: true }).click();
 
     const shopRoot = page.locator("[data-shopping-drilldown]");
@@ -238,8 +246,8 @@ test.describe("Phase 4C: Native App Multi-Level Drilldown & 0-Token Detail/Route
     await page.goto(`${ORIGIN}/?scope=p4c-map-${Date.now()}`);
     await expect(page.locator("[data-pa]")).toBeVisible();
 
-    // Open Directions / Map view via Examples & services -> Directions (0 LLM tokens!)
-    await page.getByRole("button", { name: "Examples & services", exact: true }).click();
+    // Open Directions / Map view via Command Palette -> Examples & services -> Directions (0 LLM tokens!)
+    await openExamplesAndServices(page);
     await page.getByRole("button", { name: "Directions", exact: true }).click();
 
     const mapRoot = page.locator("[data-map-drilldown]");
@@ -361,7 +369,7 @@ test.describe("Phase 4C: Native App Multi-Level Drilldown & 0-Token Detail/Route
     await expect(page.locator("[data-pa]")).toBeVisible();
 
     // A) Article Search -> Clean In-App Reader Drilldown (0-Token)
-    await page.getByRole("button", { name: "Examples & services", exact: true }).click();
+    await openExamplesAndServices(page);
     await page.getByRole("button", { name: "Web search", exact: true }).click();
     const artRoot = page.locator("[data-article-drilldown]");
     await expect(artRoot).toBeVisible({ timeout: 12000 });
@@ -384,7 +392,7 @@ test.describe("Phase 4C: Native App Multi-Level Drilldown & 0-Token Detail/Route
       });
     });
     await page.locator("[data-new-view]").click();
-    await page.getByRole("button", { name: "Examples & services", exact: true }).click();
+    await openExamplesAndServices(page);
     await page.getByRole("button", { name: "Mail inbox", exact: true }).click();
     const mailRoot = page.locator("[data-mail-drilldown]");
     await expect(mailRoot).toBeVisible({ timeout: 12000 });

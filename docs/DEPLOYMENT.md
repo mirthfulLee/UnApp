@@ -17,7 +17,7 @@ UnApp encrypts granted MCP connector capabilities (`local-files`, `github`, exte
 - **Strict security boundaries**:
   - One-time two-phase write confirmation tokens (`write_preview` / `preview`) are **never** persisted — a server restart invalidates any unconfirmed write immediately.
   - Revoking (`revoke`) or disconnecting (`disconnect`) a service erases its encrypted entry immediately.
-  - Use **Settings → Runtime & connectors → Clear persisted authorizations** to wipe all saved MCP & OAuth grants at once.
+  - Use **Settings → Service Market → Access & Saved Permissions → Clear persisted authorizations** to wipe all saved MCP & OAuth grants at once.
 
 ### Environment Overrides (Isolation & Testing)
 - `UNAPP_VAULT_DIR=/path/to/dir`: Store `vault.key` and `vault.enc.json` in an isolated directory.

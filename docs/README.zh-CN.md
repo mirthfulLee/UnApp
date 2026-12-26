@@ -10,7 +10,7 @@
 
 | 文档 | 内容概览 | English |
 | --- | --- | --- |
-| [工作区、Pin 与快捷键](WORKSPACE.zh-CN.md) | 意图发起与恢复微应用、固定项、请求排队编辑、公开主题视图与快捷键表。 | [Workspace & Shortcuts](WORKSPACE.md) |
+| [工作区、Pin 与快捷键](WORKSPACE.zh-CN.md) | 双主体 PApp、快照与右侧时间轴、分叉、左右分屏、离线 `.html` 分享、右键菜单与快捷键表。 | [Workspace & Shortcuts](WORKSPACE.md) |
 | [部署、加密库与 macOS 常驻](DEPLOYMENT.zh-CN.md) | AES-256-GCM 加密授权持久化、局域网/Tailscale 多端鉴权、Pinned 静默刷新与 LaunchAgent CLI。 | [Deployment Guide](DEPLOYMENT.md) |
 
 ---
@@ -19,11 +19,11 @@
 
 | 文档 | 内容概览 | English |
 | --- | --- | --- |
-| [核心架构总览](ARCHITECTURE.zh-CN.md) | Core 与 Extensions 解耦边界、四级界面生成阶梯、轻量 AG-UI 运行时、SQLite 持久化与 5 分钟代码库地图。 | [Architecture Overview](ARCHITECTURE.md) |
+| [核心架构总览](ARCHITECTURE.zh-CN.md) | `UnApp → PA → PApp` 范式、Core 与 Extensions 边界、四级生成阶梯、AG-UI 运行时、Schema v2 SQLite 同步与 5 分钟代码库地图。 | [Architecture Overview](ARCHITECTURE.md) |
 | [经典 App 骨架](ARCHETYPES.zh-CN.md) | 纯 UI 协议、8 套带版本 v1 骨架（`progress`、`budget`、`inbox`、`board`、`explore`、`schedule`、`doc`、`chart`）、`Archetype + Delta` 与拖拽路由。 | [Classic Archetypes](ARCHETYPES.md) |
 | [数据与视图分离](DATASETS.zh-CN.md) | 四层分离（`ViewSpec`、`Dataset`、`DataBinding`、`ViewState`）、独立注水、局部容错与撤销即清。 | [Data-View Separation](DATASETS.md) |
 | [流式协议与统一后端架构](STREAMING.zh-CN.md) | SSE Op Patch 信封、`DirtyStateTracker`、统一后端注册表（`ACP`、`codex app-server`、`claude`、`ag-ui`、`openai-compatible`）、共享只读沙箱与配置向后迁移。 | [Streaming & Unified Backends](STREAMING.md) |
-| [多视图导航与受控覆盖层](NAVIGATION.zh-CN.md) | 声明式 `views`、`navStack` 返回栈、Radix 受控覆盖层（`modal`/`drawer`/`confirm`）、跨应用跳转与关闭即中止动态槽位。 | [Multi-View Navigation](NAVIGATION.md) |
+| [多视图导航与受控覆盖层](NAVIGATION.zh-CN.md) | 统一 PApp 内部后退/前进路由（`⌘[`/`⌘]`）、全画布多页面流转、`navStack`、Radix 受控覆盖层与按需动态槽位。 | [Multi-View Navigation](NAVIGATION.md) |
 | [多端自适应渲染](RESPONSIVE.zh-CN.md) | 桌面/平板/手机三档断点、组件形态适配矩阵、动态缩放零重挂载、按端 `uiChoices` 分档与 `viewport` 提示。 | [Responsive Rendering](RESPONSIVE.md) |
 
 ---
@@ -32,7 +32,7 @@
 
 | 文档 | 内容概览 | English |
 | --- | --- | --- |
-| [受控 MCP 连接器](MCP_CONNECTORS.zh-CN.md) | `local-files` 与 `github` 连接器、`realpath`/符号链接/敏感文件防线、两阶段写确认（`write_preview` → `confirm`）与撤销即清。 | [Managed MCP Connectors](MCP_CONNECTORS.md) |
+| [受控 MCP 连接器](MCP_CONNECTORS.zh-CN.md) | 7 大类 26+ 服务市场、本机授权只读目录、`local-files` 与 `github` 连接器、两阶段写确认与撤销即清。 | [Managed MCP Connectors](MCP_CONNECTORS.md) |
 | [跨服务工作流与外部 MCP](MCP.zh-CN.md) | 多服务工作流编排、内置 stdio 示例服务、OSRM 实测驾车路线与 `~/.config/unapp/services.json` 外部只读 HTTPS 覆盖。 | [Service Workflows](MCP.md) |
 | [Google Workspace 只读连接器](GOOGLE.zh-CN.md) | Google Workspace 官方只读 MCP 端点、Web OAuth + PKCE 配置、最小权限范围与会话令牌边界。 | [Google Connector](GOOGLE.md) |
 | [Google 离线 Mock](GOOGLE-MOCK.zh-CN.md) | 零外网确定性模拟适配器（`/api/mock-google`）与故障场景回放。 | [Google Offline Mock](GOOGLE-MOCK.md) |

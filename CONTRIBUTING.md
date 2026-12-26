@@ -22,17 +22,22 @@ unapp/
 │   ├── ui/               # Pure, side-effect-free protocols (protocol, archetypes, datasets, stream, navigation, responsive, guards)
 │   ├── data/             # Four-layer Dataset store & DataBinding event channel
 │   ├── runtime/          # Lightweight zero-telemetry MIT AG-UI React runtime (@ag-ui/client)
-│   ├── storage/          # Async StorageAdapter (BrowserStorageAdapter + ServerStorageAdapter)
+│   ├── storage/          # Async StorageAdapter (BrowserStorageAdapter, ServerStorageAdapter, dirty-check controller)
 │   ├── extensions/       # ExtensionRegistry + built-in pluggable extensions (soul, multi-pa, harness-evolution)
 │   ├── harness/          # Declarative L1/L2 harness surface, immutable kernel, trace collector, shadow replay ledger
 │   ├── services/         # Pure MCP service contracts
-│   └── *.tsx / *.ts      # Core Workspace, StudioView, lazy daily views (schedule/doc/chart), panels, i18n
+│   └── *.tsx / *.ts      # Core Workspace, StudioView, CrossAppBriefing, intra-PApp router, timeline rail, Service Market, Usage panel, ErrorBoundary, i18n
 ├── bridge/
-│   ├── providers/        # Multi-provider abstraction (codex, antigravity, openai-compatible, demo-stream)
+│   ├── providers/        # Unified agent catalog & drivers (codex, antigravity/acp, claude, ag-ui, openai-compatible)
+│   ├── pluginDrivers/    # Built-in 7-category service plugin drivers (search, shopping, travel, IMAP mail, HTML reader)
+│   ├── servicePlugins.ts # 26+ built-in & custom service plugin host with SSRF guard
+│   ├── crossAppResearch.ts # Multi-hop cross-app research & curation pipeline
+│   ├── agentUsage.ts     # Read-only subscription quota probes & 0600 local usage ledger
+│   ├── promptOptimizer.ts # Prefix-stable prompt caching & compact delta optimizer
 │   ├── host.ts           # Loopback MCP Host & two-phase write confirmation gate
 │   ├── localFiles.ts     # Whitelisted local workspace MCP connector
 │   ├── githubMcp.ts      # Offline mock + live REST GitHub MCP connector
-│   ├── workspaceDb.ts    # Node 24 built-in node:sqlite partitioned persistence
+│   ├── workspaceDb.ts    # Node 24 built-in node:sqlite Schema v2 partitioned persistence
 │   ├── sessionVault.ts   # AES-256-GCM restart-safe authorization vault
 │   ├── accessAuth.ts     # Fail-closed multi-device personal auth & CSRF/Origin guard
 │   └── runtimeConfig.ts  # 0600 runtime settings store (~/.config/unapp/runtime.json)

@@ -97,7 +97,7 @@ UnApp 通过四级渐进阶梯响应用户意图——能本地瞬时完成绝�
 位于 `bridge/` 的服务端模块统一受回环边界与可选多端个人鉴权（`bridge/accessAuth.ts`）保护：
 
 - **统一后端目录、模型发现、Prefix-Stable 省 Token 引擎与流式桥接（`bridge/providers/catalog.ts`、`bridge/modelCatalog.ts`、`bridge/promptOptimizer.ts`、`bridge/sandboxRunner.ts`）**：以单一去重注册表收口全部 18 个正式产品后端，划分为**本地订阅 Agent**（15 个独立条目：Antigravity 以 `agy acp` 为主力、Codex 走原生 `codex app-server` 真增量流式、Claude Code 支持 ACP 与只读 `claude` CLI 回退，外加 12 个精选 ACP Agent）与**协议端点**（`openai-compatible`、基于 MIT `@ag-ui/antigravity` 的独立 `ag-ui` 端点、`acp-custom`），并配套零推理只读模型与思考强度目录接口（`GET /api/agents/models?agentId=<id>`）、前缀稳定化提示词缓存（多轮重复系统提示开销降低 `-91.6%`）、授权目录只读沙箱与全驱动 `{ agentId, modelId, effort, localDir }` 透传；底层共享只读子进程沙箱（`bridge/sandboxRunner.ts`）与 `AcpLaunchSpec` + `AcpDialect` 方言层（`bridge/acpDialect.ts`）。内部 `demo-stream` 测试桩仅在设置 `UNAPP_ENABLE_TEST_DEMO=1` 的自动化测试环境中启用，正式产品界面默认隐藏。通过 `/api/runtime/settings` 实时配置并写入 `~/.config/unapp/runtime.json`（权限 `0600`），自动无损迁移旧版配置。详见 [STREAMING.zh-CN.md](STREAMING.zh-CN.md)。
-- **服务插件宿主与受管 MCP Host（`bridge/plugins/*`、`bridge/host.ts`）**：承载 7 大类 26+ 国内外内置服务插件（检索、购物比价、地图出行、新闻知识、纯 TLS 只读 IMAP 邮箱、效率协作与自定义插件），内建统一 SSRF 防护与 0-Token 详情/路线富化驱动，并与 stdio 连接器（`local-files`、`github` 及流程示例服务）、Google OAuth + PKCE（`/api/google`）、离线 Mock（`/api/mock-google`）及部署端外部只读 HTTPS MCP 覆盖统一收口。所有写操作强制经由两阶段确认（`write_preview` → `confirm`）。详见 [MCP_CONNECTORS.zh-CN.md](MCP_CONNECTORS.zh-CN.md)。
+- **服务插件宿主、跨应用调研、用量账本与受管 MCP Host（`bridge/servicePlugins.ts`、`bridge/pluginDrivers/*`、`bridge/crossAppResearch.ts`、`bridge/agentUsage.ts`、`bridge/host.ts`）**：承载 7 大类 26+ 国内外内置服务插件（检索、购物比价、地图出行、新闻知识、纯 TLS 只读 IMAP 邮箱、效率协作与自定义插件），内建统一 SSRF 防护、0-Token 详情/路线富化驱动、多跳跨应用调研策展与脱敏订阅额度/本地用量接口（`GET /api/agents/usage`），并与 stdio 连接器（`local-files`、`github` 及流程示例服务）、Google OAuth + PKCE（`/api/google`）、离线 Mock（`/api/mock-google`）及部署端外部只读 HTTPS MCP 覆盖统一收口。所有写操作强制经由两阶段确认（`write_preview` → `confirm`）。详见 [MCP_CONNECTORS.zh-CN.md](MCP_CONNECTORS.zh-CN.md)。
 - **加密授权库（`bridge/sessionVault.ts`）**：使用 Node.js 原生 AES-256-GCM 将已授权 MCP 能力与 Google OAuth 令牌加密落盘至 `~/.config/unapp/vault.enc.json`（权限 `0600`）；一次性写确认令牌绝不持久化。详见 [DEPLOYMENT.zh-CN.md](DEPLOYMENT.zh-CN.md)。
 
 ---
@@ -111,23 +111,23 @@ UnApp 通过四级渐进阶梯响应用户意图——能本地瞬时完成绝�
 | `BrowserStorageAdapter` | `src/storage/browser.ts` | 同步 `localStorage` 离线/回退适配器，100% 兼容纯浏览器模式与单元测试。 |
 | `ServerStorageAdapter` | `src/storage/server.ts` | 回环 `/api/workspace/*` 客户端，具备写入序列化与乐观锁校验（`expectedVersion`），遇到 `404` 或网络异常平滑回退浏览器存储。 |
 
-### 服务端 SQLite 工作区库（`bridge/workspaceDb.ts`）
+### 服务端 SQLite 工作区库与 Schema v2 同步（`bridge/workspaceDb.ts`、`src/storage/index.ts`）
 - **驱动**：Node.js 24 内置 `node:sqlite`（`DatabaseSync`），与示例日历 SQLite 库完全独立。
-- **默认路径**：`~/.local/share/unapp/workspace.sqlite`（测试或独立部署可通过 `UNAPP_WORKSPACE_DB=/path/to/file.sqlite` 隔离）。
-- **分区主键**：**`(scope_id, pa_id, workspace_key)`** — 严格按作用域、PA 与工作区键隔离任务、Pinned 视图、记录、场景、`uiChoices`、`datasets` 与 `harness_json`。
+- **默认路径**：`~/.local/share/unapp/workspace.sqlite`（测试或独立部署可通过 `UNAPP_WORKSPACE_DB=/path/to/file.sqlite` 隔离；macOS LaunchAgent 默认固定至 `~/.config/unapp/workspace.sqlite`）。
+- **分区主键**：**`(scope_id, pa_id, workspace_key)`** — 严格按作用域、PA 与工作区键隔离 PApps、Pinned 视图、快照、记录、场景、`uiChoices`、`datasets` 与 `harness_json`。
+- **Workspace Schema v2（`UNAPP_WORKSPACE_SCHEMA_VERSION = 2`）**：全新配置与重置工作区均从零样板任务的纯净欢迎页启动（`blankWorkspace()`）；`boot()` 与 `WorkspaceDatabase.readState()` 会自动识别不兼容的旧版数据并干净重置为 v2 空态。
+- **服务端权威水合与脏检查去重自动保存**：启动时（`StorageController.connectAndHydrate()`），若服务端 SQLite 已存在有效分区快照（`exists === true && version > 0`），新打开的浏览器上下文以服务端数据为权威来源，绝不反向覆盖已有记录；写入前通过规范摘要（`computeSaveDigest`）比对，内容无变化时自动跳过冗余的 `PUT /api/workspace/state` 写入。
 - **乐观并发控制**：`PUT /api/workspace/state` 在 `BEGIN IMMEDIATE` 事务中校验 `expectedVersion`，版本冲突返回 HTTP `409 Conflict` 与 `{ error: "conflict", currentVersion, updatedAt, state }`。
 - **HTTP 接口**：
   - `GET /api/workspace/status` — 健康与启用状态检查（`200 OK`）
-  - `GET /api/workspace/state` — 读取分区快照、`uiChoices`、`datasets`、`harness` 与 `version`
+  - `GET /api/workspace/state` — 读取分区 v2 快照、`uiChoices`、`datasets`、`harness` 与 `version`
   - `PUT /api/workspace/state` — 乐观锁写入（`200 OK` 或 `409 Conflict`）
   - `DELETE /api/workspace/state` — 彻底清理已删除 PA 的分区工作区状态
-  - `POST /api/workspace/migrate` — 显式浏览器数据迁移接口
   - `POST /api/workspace/mode` — 切换当前作用域的 SQLite 持久化模式
 
-### 显式迁移与密钥红线
-用户可在 **设置 → 迁移浏览器数据到 SQLite** 显式触发迁移（`POST /api/workspace/migrate`）：
-- **迁移内容**：PA 分区下的 `workspace.1`（任务、Pinned 视图、记录、旧场景、任务 datasets）与 `ui-choices.1`。
-- **本地重建**：易失缓存（`templates.2`、`semantic.1`）不复制，迁移后清空并在下次使用时重建。
+### 持久化范围与密钥红线
+- **写入 SQLite**：PA 分区下的 v2 工作区状态（PApps、Pinned 视图、快照、记录、场景、数据集）、`uiChoices` 与可选 `harness` 账本。
+- **本地按需重建**：易失缓存（`templates.2`、`semantic.1`）仅保留在本地并按需重建。
 - **严禁写入 SQLite**：OAuth 令牌、Cookie、API Key、MCP 临时授权状态、写预览一次性 token、纯内存附件以及 `sessionStorage` 临时发送队列（`outbox.1`、`preparing.1`）。
 
 ---
@@ -139,15 +139,17 @@ UnApp 通过四级渐进阶梯响应用户意图——能本地瞬时完成绝�
 | `src/ui/` | 无副作用纯协议层（`protocol.ts`、`archetypes.ts`、`datasets.ts`、`stream.ts`、`navigation.ts`、`responsive.ts`、`guards.ts`）。 |
 | `src/data/` | 数据集状态库（`store.ts`）与响应式 `DataBinding` 事件通道（`channel.ts`）。 |
 | `src/runtime/` | 轻量 MIT AG-UI React 上下文与钩子（`agentContext.tsx`、`agentSubscription.ts`）。 |
-| `src/storage/` | 异步 `StorageAdapter` 契约、浏览器/服务端适配器与显式迁移逻辑。 |
+| `src/storage/` | 异步 `StorageAdapter` 契约、`BrowserStorageAdapter`、`ServerStorageAdapter` 与 `StorageController`（服务端权威水合与摘要去重自动保存）。 |
 | `src/extensions/` | `ExtensionRegistry` 与三大内置扩展（`soul`、`multi-pa`、`harness-evolution`）。 |
 | `src/harness/` | 声明式 L1/L2 `HarnessSurfaceSpec`、不可变安全内核、结构轨迹缓冲与离线 Shadow Replay 账本。 |
 | `src/StudioView.tsx`、`src/StudioDailyViews.tsx`、`src/StudioOverlays.tsx`、`src/AppDrilldownViews.tsx` | 核心可塑性微应用渲染器、懒加载高频骨架（`schedule`/`doc`/`chart`）、Radix 受控覆盖层与 0-Token 多级页面下钻视图（商品/资讯/邮件）。 |
-| `src/checkpoints.ts`、`src/BookmarkHistoryModal.tsx`、`src/shareSnapshot.ts`、`src/ServiceStorePanel.tsx` | 有界检查点、永久快照与 PA 主动自动快照、多粒度分叉（Fork）、懒加载独立可交互 `.html` 分享导出与懒加载 7 大类服务市场界面。 |
-| `src/attachments.ts`、`src/surfaceContext.ts`、`src/pinnedRefresh.ts` | 纯内存多模态附件、有界活跃界面上下文与可见性门控 Pinned 后台刷新。 |
-| `bridge/plugins/`、`bridge/promptOptimizer.ts` | 7 大类 26+ 服务插件宿主、双层详情/路线富化驱动、纯 TLS 只读 IMAP 客户端与 Prefix-Stable 省 Token 引擎。 |
+| `src/CrossAppBriefing.tsx`、`src/CrossAppBriefingScreens.tsx`、`src/pappRouter.ts`、`src/PAppRouteBar.tsx`、`src/leafletMap.ts` | 双主体交互式 `PApp` 简报画布（`卡片 ⇄ 地图 ⇄ 备选清单`）、独立全画布子页（`detail`/`route`/`reader`/`compare`）、统一 PApp 内部后退/前进路由器与共享 Leaflet 地图生命周期 Hook。 |
+| `src/PAppBuildingStage.tsx`、`src/PAppTimelineRail.tsx`、`src/pappEvolution.ts`、`src/evolutionGate.ts`、`src/SidebarContextMenus.tsx` | 0ms 乐观实时构建舞台、桌面端右侧交互与彩色快照时间轴、跨阶段形态重构、三门控使用频次自演化策略与统一 `PApp`/`PA` 右键快捷菜单。 |
+| `src/checkpoints.ts`、`src/BookmarkHistoryModal.tsx`、`src/shareSnapshot.ts`、`src/ServiceStorePanel.tsx`、`src/AgentUsagePanel.tsx`、`src/ErrorBoundary.tsx` | 有界检查点、纯快照与 PA 自动快照管理、多粒度分叉（Fork）、懒加载独立可交互 `.html` 分享导出、7 大类服务市场界面、实时订阅用量与额度看板及双语错误边界（配合 `src/main.tsx` 中的 `vite:preloadError` 热更新分块恢复）。 |
+| `src/attachments.ts`、`src/surfaceContext.ts`、`src/pinnedRefresh.ts` | 纯内存多模态附件、有界活跃界面上下文（`pappState`）与可见性门控 Pinned 后台刷新。 |
+| `bridge/servicePlugins.ts`、`bridge/pluginDrivers/`、`bridge/crossAppResearch.ts`、`bridge/agentUsage.ts`、`bridge/promptOptimizer.ts` | 7 大类 26+ 服务插件宿主与驱动（检索、购物、出行、纯 TLS 只读 IMAP、正文阅读）、多跳跨应用调研策展引擎、只读订阅额度探测与 `0600` 用量账本、Prefix-Stable 省 Token 引擎。 |
 | `bridge/providers/`、`bridge/sandboxRunner.ts`、`bridge/codexAppServer.ts`、`bridge/acp*.ts` | 统一 Agent 注册表（`catalog.ts`）、共享只读子进程沙箱（`sandboxRunner.ts`）、原生 `codex app-server` 流式客户端（`codexAppServer.ts`）、`AcpLaunchSpec` + `AcpDialect`（`acpDialect.ts`、`acpRegistry.ts`、`acp.ts`）、独立 `ag-ui`（`agUi.ts`）、`openaiCompatible.ts`、`demoStream.ts` 与 `streamOps.ts`。 |
 | `bridge/host.ts`、`bridge/localFiles.ts`、`bridge/githubMcp.ts` | 受管 MCP Host、两阶段写确认门禁与 `local-files` / `github` 连接器。 |
-| `bridge/workspaceDb.ts`、`bridge/sessionVault.ts`、`bridge/accessAuth.ts`、`bridge/runtimeConfig.ts` | SQLite 持久化、AES-256-GCM 加密库、Fail-Closed 多端鉴权与 `0600` 运行时配置。 |
+| `bridge/workspaceDb.ts`、`bridge/sessionVault.ts`、`bridge/accessAuth.ts`、`bridge/runtimeConfig.ts` | Schema v2 SQLite 持久化、AES-256-GCM 加密库、Fail-Closed 多端鉴权与 `0600` 运行时配置。 |
 | `scripts/macos-service.mjs`、`deploy/` | 零硬编码路径 macOS LaunchAgent CLI 与模板，以及 Linux/WSL systemd 配置。 |
 | `tests/` | 离线 Node 单元测试（`*.test.ts`）与确定性 Playwright 浏览器回归（`*.spec.ts`）。 |

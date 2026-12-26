@@ -158,8 +158,9 @@ test("W12 Protected multi-device auth, encrypted vault restart persistence, and 
     await expect(p.locator('[data-mcp-connector="local-files"]')).toBeVisible();
     await expect(p.locator("main")).toContainText("notes/initial.md");
 
-    // Pin the local-files view with 1m auto-refresh interval
-    await p.getByRole("button", { name: "Pin", exact: true }).click();
+    // Pin the local-files view with 1m auto-refresh interval via top-right ⋯ SurfaceActionMenu
+    await p.locator("[data-surface-menu-trigger]").click();
+    await p.locator("[data-surface-pin]").click();
     await p.locator("[data-pin-modal-interval]").selectOption("1m");
     await p.getByRole("button", { name: /App with records/i }).click();
     await expect(p.locator("[data-pinned-refresh-all]")).toBeVisible();

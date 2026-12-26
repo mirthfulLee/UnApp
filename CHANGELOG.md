@@ -8,6 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+- **Clean-Slate Workspace Schema v2, Server-Authoritative SQLite Sync & Hot-Reload Resilience (`src/model.ts`, `src/storage/index.ts`, `bridge/workspaceDb.ts`, `src/ErrorBoundary.tsx`, `src/main.tsx`, `src/leafletMap.ts`)**:
+  - Upgraded persisted workspace storage to **Workspace Schema v2** (`UNAPP_WORKSPACE_SCHEMA_VERSION = 2`) with a clean zero-task Welcome Screen on fresh start and workspace reset (`blankWorkspace()`), moving prototype fixture builders into `src/demoFixtures.ts`.
+  - Enforced server-authoritative SQLite hydration (`StorageController.connectAndHydrate()`) so fresh browser contexts read existing partitioned SQLite state instead of overwriting it, and added deterministic canonical digest deduplication (`computeSaveDigest`) to skip redundant `PUT /api/workspace/state` writes.
+  - Removed the obsolete manual browser-to-SQLite migration path (`src/storage/migrate.ts`, `POST /api/workspace/migrate`, and the Settings migration button), legacy bookmark compatibility shims (pure Snapshot-only schema and `data-snapshot-*` attributes), the legacy `<ConnectionsContent>` / `connectorGuides` block in Settings → Service Market, and the redundant above-composer `Conversation` button (`src/Transcript.tsx`).
+  - Added `vite:preloadError` guarded one-shot chunk recovery in `src/main.tsx` and inline bilingual `ErrorBoundary` guards (`src/ErrorBoundary.tsx`) around root, main PApp stage, and lazy overlays.
+  - Extracted the shared Leaflet lifecycle hook (`src/leafletMap.ts`) across `Navigation.tsx` and `CrossAppBriefing.tsx`, lazy-loaded templates/semantic cache, aligned Welcome Screen footer to a clean 2-row layout (3 starter prompts + single centered **Explore examples** action), fixed Settings single-tab active highlight sync, and trimmed the main entry bundle to ~428 kB.
+
 ### Added
 - **Intra-PApp Multi-Page Router, Dedicated Sub-Screens & Native Back / Forward Shortcuts (`src/pappRouter.ts`, `src/PAppRouteBar.tsx`, `src/CrossAppBriefingScreens.tsx`, `src/ui/navigation.ts`)**:
   - Added a unified per-`PApp` (and per-pane in Split View) Back / Forward route history stack (`pushPAppRoute`, `goBackPAppRoute`, `goForwardPAppRoute`, `jumpToPAppBreadcrumb`) preserving filter, sort, shortlist, and scroll state across every transition.
@@ -25,7 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Usage-Frequency & New-Signal Gated PA Self-Evolution (`src/evolutionGate.ts`, `src/reflection.ts`, `src/harness/ledger.ts`)**:
   - Added a 3-gate automatic consolidation policy across Soul reflection and Harness evolution requiring active recent usage (`>= 6` completed turns or `>= 3` distinct PApps in 72h) and meaningful unconsolidated evidence since the last cycle, performing a 0-token silent skip during sparse usage while keeping manual triggers unrestricted.
 - **Snapshots, PA Proactive Auto-Snapshots, 0ms Live `PApp` Building Stage & Dual-Mode Multi-Turn Morphing (`src/pappMorphCore.ts`, `src/pappEvolution.ts`, `src/PAppBuildingStage.tsx`, `src/optimisticPApp.ts`)**:
-  - Upgraded `Bookmark / 书签` to **`Snapshot / 快照`** with 100% lossless migration of legacy bookmarks and added PA proactive auto-snapshots (`snapshotSource: "pa"`) whenever a follow-up prompt morphs a `PApp` into a new phase, complete with clickable provenance pills.
+  - Standardized **`Snapshot / 快照`** across PApp history and added PA proactive auto-snapshots (`snapshotSource: "pa"`) whenever a follow-up prompt morphs a `PApp` into a new phase, complete with clickable provenance pills.
   - Added 0ms optimistic `PApp` shell transition from the blank welcome screen with a lazy-loaded live building stage, elapsed timer, stage streaming, `2.5s` SSE progress heartbeats, and in-place Stop / Retry controls.
 - **Unified Right-Click Context Menus (`PApp` & `PA` Rail), Mandatory Delete Confirmation & Overlay `z-index` Isolation (`src/SidebarContextMenus.tsx`, `src/DeleteConfirmModal.tsx`, `src/identity.ts`, `bridge/workspaceDb.ts`)**:
   - Replaced exposed sidebar delete buttons with a single trailing `⋯` button and matching right-click (`onContextMenu`) portaled context menu for every `PApp` (**Pin/Unpin**, **Rename…**, **Snapshots…**, **Conversation log…**, **Fork PApp**, **Open in split view**, **Delete PApp…**), plus a mandatory **Delete Confirmation Modal** guarding all `PApp` and `PA` deletions.
@@ -66,7 +74,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Native Multi-Level Drill-Down Views & Zero-Token Enrichment (`src/AppDrilldownViews.tsx`, `src/Navigation.tsx`, `src/pluginClient.ts`)**:
   - Added zero-token multi-level drill-down across Shopping (cards wall → specs/pros-cons detail → 2–4 item comparison matrix), Interactive Maps (persistent Leaflet map pins → place details & live weather → same-map driving/cycling/walking route polylines), ad-free Article Reader, read-only IMAP Mail Reader, and universal `StudioView` row drill-down.
 - **7-Category Service Market (26+ Plugins), Authorized Local Folder Sandboxes & Prefix-Stable Prompt Optimizer**:
-  - Added the lazy-loaded **Service Market** (`src/ServiceStorePanel.tsx`, `bridge/plugins/*`) spanning 7 categories and 26+ built-in global/regional plugins (including pure TLS read-only IMAP mail and custom service plugins) with dual entry points on the PA rail and Settings.
+  - Added the lazy-loaded **Service Market** (`src/ServiceStorePanel.tsx`, `bridge/servicePlugins.ts`, `bridge/pluginDrivers/*`) spanning 7 categories and 26+ built-in global/regional plugins (including pure TLS read-only IMAP mail and custom service plugins) with dual entry points on the PA rail and Settings.
   - Added authorized multi-folder read-only `localDir` management and per-window composer folder picker so local agents can read whitelisted directories natively inside read-only sandboxes.
   - Added prefix-stable prompt optimization (`bridge/promptOptimizer.ts`) reducing multi-turn repeated system-prompt token overhead by up to `91.6%`.
 - **Three-Tier Headerless Spatial Shell & Everyday Copy**:

@@ -348,8 +348,9 @@ test("Mobile viewport hint is sent in demo-stream request and Pinned app expands
   await expect(select(p, "Record layout")).toHaveValue("cards");
   await assertNoHorizontalOverflow(p);
 
-  // Pin the generated app on Mobile
-  await button(p, "Pin").click();
+  // Pin the generated app on Mobile via top-right ⋯ SurfaceActionMenu
+  await p.locator("[data-surface-menu-trigger]").click();
+  await p.locator("[data-surface-pin]").click();
   await p.getByRole("button", { name: /App with records/ }).click();
 
   // Switch back to Desktop -> pinned app renders spaciously with zero overflow

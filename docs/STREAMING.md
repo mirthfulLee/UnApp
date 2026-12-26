@@ -123,7 +123,7 @@ Codex runs over `codex app-server --stdio` JSON-RPC 2.0 for real incremental str
 
 ## 5. Configuration & Lossless Migration (`bridge/runtimeConfig.ts`)
 
-Runtime settings can be edited live in **Settings → Runtime & connectors** (persisted to `~/.config/unapp/runtime.json` with `0600` permissions; secrets are write-only and never echoed) or overridden via environment variables:
+Runtime settings can be edited live in **Settings → AI Assistants** (persisted to `~/.config/unapp/runtime.json` with `0600` permissions; secrets are write-only and never echoed) or overridden via environment variables. Live model catalogs are exposed via `GET /api/agents/models?agentId=<id>` (`bridge/modelCatalog.ts`), and read-only subscription quota windows plus `0600` local UnApp usage ledgers (`Today / 7d / 30d`) are served via `GET /api/agents/usage` (`bridge/agentUsage.ts`):
 
 ```bash
 # Select any unified catalog agent ID directly:

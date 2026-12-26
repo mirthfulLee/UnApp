@@ -17,7 +17,7 @@ UnApp 使用 Node.js 原生 **AES-256-GCM**（`bridge/sessionVault.ts`，零第�
 - **严格安全边界**：
   - 两阶段写确认的一次性 `token` / `preview` **绝不持久化**，服务重启后未完成写操作一律自动失效；
   - 撤销授权（`revoke`）或断开连接（`disconnect`）时立即同步擦除内存与加密库记录；
-  - 可在 **设置 → 运行时与连接器设置 → 清空持久化授权** 一键清空全部已保存的 MCP 与 OAuth 授权。
+  - 可在 **设置 → 服务市场 → 访问与已存权限 → 清空已存授权** 一键清空全部已保存的 MCP 与 OAuth 授权。
 
 ### 环境变量隔离（测试与多实例）
 - `UNAPP_VAULT_DIR=/path/to/dir`：将 `vault.key` 与 `vault.enc.json` 隔离到指定目录；

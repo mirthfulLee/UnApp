@@ -1,7 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
+import { freshScope, TEST_ORIGIN } from "./testOrigin.ts";
 
 test.use({
-  baseURL: "http://127.0.0.1:4217",
+  baseURL: TEST_ORIGIN,
   viewport: { width: 1440, height: 1040 },
 });
 
@@ -9,7 +10,7 @@ const button = (p: Page, name: string | RegExp) =>
   p.getByRole("button", { name, exact: typeof name === "string" });
 
 async function send(p: Page, text: string, fresh = true) {
-  if (fresh) await button(p, "New task").click();
+  if (fresh) await p.locator("[data-new-view]").click();
   await p.locator("[data-pa]").fill(text);
   await p.locator("[data-pa]").press("Enter");
 }
@@ -25,11 +26,11 @@ test.beforeEach(async ({ page: p }) => {
   });
   await p.route("**/*", (r) => {
     const url = new URL(r.request().url());
-    if (url.origin !== "http://127.0.0.1:4217") return r.abort();
+    if (url.origin !== TEST_ORIGIN) return r.abort();
     return r.continue();
   });
-  await p.goto("/");
-  await button(p, "New task").waitFor();
+  await p.goto(`/?scope=${freshScope("ds")}`);
+  await p.locator("[data-new-view]").waitFor();
 });
 
 test("Explorer Dataset hydration & local fault tolerance preserve filter, layout, and prior snapshot on same readKey", async ({
@@ -161,9 +162,12 @@ test("Flow per-block hydration, local fault tolerance, and immediate MCP revocat
     return r.continue();
   });
 
-  // Create a custom Flow containing both inbox (mail) and sheet (files).
-  await button(p, "Settings").click();
-  await button(p, "Examples & services").click();
+  // Create a custom Flow containing both inbox (mail) and sheet (files) via Command Palette -> Examples & services.
+  await p.keyboard.press("ControlOrMeta+k");
+  const palette = p.locator(".commandModal");
+  await expect(palette).toBeVisible();
+  await palette.locator("input").fill("Examples & services");
+  await palette.locator('[data-cmd-id="goal"]').click();
   await p.locator(".manualFlow summary").click();
   await p.getByRole("checkbox", { name: "Meeting invitation" }).check();
   await p.getByRole("checkbox", { name: "Spreadsheet" }).check();
@@ -271,7 +275,8 @@ test("Pinned view auto-refreshes via Dataset channel and legacy workspace migrat
   );
 
   // Pin with Refresh on open and reload browser to verify automatic dataset refresh.
-  await button(p, "Pin").click();
+  await p.locator("[data-surface-menu-trigger]").click();
+  await p.locator("[data-surface-pin]").click();
   await p.getByRole("button", { name: /Refresh on open/ }).click();
   await button(p, "List").click();
 

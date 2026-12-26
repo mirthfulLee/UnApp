@@ -2,18 +2,18 @@
 
 [Back to README](../README.md) · [Docs Index](README.md) · [简体中文](SEMANTIC-CACHE.zh-CN.md)
 
-English is the default. Both English and Chinese requests work in either interface language. To try this without connecting an account, choose Local demo and use **New task** for each step.
+English is the default. Both English and Chinese requests work in either interface language. Built-in templates run instantaneously at L0 with zero external model calls — use **+ New PApp** for each step:
 
 1. Submit **Create a reading tracker**. Add a fictional record.
-2. Submit **Help me track my reading progress**. The interface starts empty. Return to the first task through History to find its record. **帮我追踪课程进度** uses the progress structure with course fields.
+2. Submit **Help me track my reading progress**. The new PApp starts empty; switch back to the first PApp in **Recent** to find its record. **帮我追踪课程进度** uses the progress structure with course fields.
 3. Submit **Create a home budget**, then **Monitor my travel expenses capped at 2345 in table view**. The new travel budget uses the requested CNY limit and layout. **帮我建一个旅游花费看板，预算是3300元，带图表** is another example.
 4. **Settings → Clear interface cache** clears both structural indexes for this PA. Records, pins, preferences and drafts stay in the workspace. After clearing, create a standard tracker or budget to enable semantic lookup for that family again.
 
 ## Matching and privacy
 
-The [router](../src/templates.ts) handles named tasks, standard templates and exact reuse first. On a miss in an eligible mode, [semanticLookup](../src/semanticCache.ts) checks the current PA's structural index. A successful built-in template save seeds a family. An empty or stale index, a missing decoder, a blocked storage API or a cancelled lookup produces no semantic result. Existing installations need no data migration. A new successful template save may be needed before the first semantic hit.
+The [router](../src/templates.ts) handles named PApps, standard templates and exact reuse first. On a miss in an eligible mode, [semanticLookup](../src/semanticCache.ts) checks the current PA's structural index. A successful built-in template save seeds a family. An empty or stale index, a missing decoder, a blocked storage API or a cancelled lookup produces no semantic result. Existing installations need no data migration. A new successful template save may be needed before the first semantic hit.
 
-The [offline trainer](../tests/semanticCacheTrain.ts) learns 16-dimensional word and Chinese character-pair embeddings with a shared softmax objective on synthetic bilingual phrases. Six Studio subjects share two structures. A seventh class represents nearby unsupported tasks. The bundled [int8 weights](../src/semanticCache/model.ts) are decoded in memory at first eligible lookup. No remote model, model download, account, user training data or network request is involved in lookup. A miss returns to the normal app path. In Codex mode the normal path can still send the request to Codex. Use Local demo for offline checks.
+The [offline trainer](../tests/semanticCacheTrain.ts) learns 16-dimensional word and Chinese character-pair embeddings with a shared softmax objective on synthetic bilingual phrases. Six Studio subjects share two structures. A seventh class represents nearby unsupported tasks. The bundled [int8 weights](../src/semanticCache/model.ts) are decoded in memory at first eligible lookup. No remote model, model download, account, user training data or network request is involved in lookup. A miss returns to the normal app path and routes to your configured AI assistant.
 
 Cosine similarity only proposes a subject. The best score must be at least 0.70 and lead by 0.20. The [independent validator](../src/semanticCache/validate.ts) must match the whole request and confirm the same subject. Only explicit slots are returned. An amount must describe a positive integer CNY budget or cap up to 999,999,999. A payment, another currency, an open or edit command, negation, mixed subjects, extra actions or a conflicting option causes a miss. Inputs over 192 UTF-16 units are skipped. Unsupported paraphrases can miss even at high similarity.
 

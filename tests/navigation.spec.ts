@@ -11,7 +11,7 @@ const button = (p: Page, name: string) =>
   p.getByRole("button", { name, exact: true });
 
 async function send(p: Page, text: string, fresh = true) {
-  if (fresh) await button(p, "New").click();
+  if (fresh) await p.locator("[data-new-view]").click();
   await p.locator("[data-pa]").fill(text);
   await p.locator("[data-pa]").press("Enter");
 }
@@ -32,7 +32,7 @@ test("Inbox: detail drawer, full detail sub-view + breadcrumbs back preserve sea
 }) => {
   await isolateOffline(p);
   await p.goto(`/?scope=${freshScope("nav")}`);
-  await button(p, "New").waitFor();
+  await p.locator("[data-new-view]").waitFor();
 
   await send(p, "Create a GitHub notifications inbox");
   await expect(p.locator('.studio[data-archetype="inbox"]')).toBeVisible();
@@ -145,7 +145,7 @@ test("Board: click card opens detail drawer, controlled edit modal saves with in
 }) => {
   await isolateOffline(p);
   await p.goto(`/?scope=${freshScope("nav")}`);
-  await button(p, "New").waitFor();
+  await p.locator("[data-new-view]").waitFor();
 
   await send(p, "Create an issue tracking board");
   await expect(p.locator('.studio[data-archetype="board"]')).toBeVisible();
@@ -228,7 +228,7 @@ test("Explore: compare modal & sub-view stream on-demand demo-stream locally, ab
   });
 
   await p.goto(`/?delayMs=140&scope=${freshScope("nav-dyn")}`);
-  await button(p, "New").waitFor();
+  await p.locator("[data-new-view]").waitFor();
 
   await send(p, "Create a hotel comparison tool with budget 2000");
   await expect(p.locator('.studio[data-archetype="explore"]')).toBeVisible();
@@ -341,7 +341,7 @@ test("Cross-app jump with read-only params, one-click return, Pin reload persist
   p.on("console", (msg) => consoleMessages.push(msg.text()));
 
   await p.goto(`/?extensions=none&scope=${freshScope("nav-core")}`);
-  await button(p, "New").waitFor();
+  await p.locator("[data-new-view]").waitFor();
   await expect(p.locator('.shell[data-extensions="none"]')).toBeVisible();
 
   // App 1: GitHub Notifications (Pin it)
@@ -350,7 +350,8 @@ test("Cross-app jump with read-only params, one-click return, Pin reload persist
   await button(p, "Add record").click();
   await p.locator('.stForm input[name="subject"]').fill("Harbor release notes");
   await button(p, "Save").click();
-  await button(p, "Pin").click();
+  await p.locator("[data-surface-menu-trigger]").click();
+  await p.locator("[data-surface-pin]").click();
   await p.locator(".modal .settingsList button").first().click();
 
   // App 2: Hotel Compare (Pin it)
@@ -366,7 +367,8 @@ test("Cross-app jump with read-only params, one-click return, Pin reload persist
   await p.locator('.stForm input[name="price"]').fill("800");
   await p.locator('.stForm input[name="score"]').fill("8.0");
   await button(p, "Save").click();
-  await button(p, "Pin").click();
+  await p.locator("[data-surface-menu-trigger]").click();
+  await p.locator("[data-surface-pin]").click();
   await p.locator(".modal .settingsList button").first().click();
 
   // Switch back to GitHub Notifications, enter search term "Harbor", then cross-app jump to Hotel Compare

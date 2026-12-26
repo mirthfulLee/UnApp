@@ -1,7 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
+import { freshScope, TEST_ORIGIN } from "./testOrigin.ts";
 
 test.use({
-  baseURL: "http://127.0.0.1:4217",
+  baseURL: TEST_ORIGIN,
   viewport: { width: 1440, height: 1040 },
 });
 
@@ -10,8 +11,8 @@ const button = (p: Page, name: string) =>
 const select = (p: Page, name: string) =>
   p.getByRole("combobox", { name, exact: true });
 
-async function send(p: Page, text: string, fresh = true, zh = false) {
-  if (fresh) await button(p, zh ? "新任务" : "New task").click();
+async function send(p: Page, text: string, fresh = true, _zh = false) {
+  if (fresh) await p.locator("[data-new-view]").click();
   await p.locator("[data-pa]").fill(text);
   await p.locator("[data-pa]").press("Enter");
 }
@@ -28,15 +29,16 @@ test.beforeEach(async ({ page: p }) => {
   await p.route("**/*", (r) => {
     const url = new URL(r.request().url());
     if (
-      url.origin !== "http://127.0.0.1:4217" ||
+      url.origin !== TEST_ORIGIN ||
       (url.pathname.startsWith("/api/") &&
-        !["/api/status", "/api/intent"].includes(url.pathname))
+        !["/api/status", "/api/intent"].includes(url.pathname) &&
+        !url.pathname.startsWith("/api/workspace/"))
     )
       return r.abort();
     return r.continue();
   });
-  await p.goto("/");
-  await button(p, "New task").waitFor();
+  await p.goto(`/?scope=${freshScope("arch")}`);
+  await p.locator("[data-new-view]").waitFor();
 });
 
 test("Inbox archetype + Delta (EN): filter, detail triage, incremental patch, undo and Pin persistence", async ({
@@ -97,7 +99,9 @@ test("Inbox archetype + Delta (EN): filter, detail triage, incremental patch, un
   await expect(p.locator(".stRow")).toHaveCount(2);
 
   // Pin & reload persistence
-  await button(p, "Pin").click();
+  await p.locator("[data-surface-menu-trigger]").click();
+  await p.locator("[data-surface-pin]").click();
+  await p.getByRole("button", { name: /App with records/i }).click();
   await p.reload();
   await expect(p.locator('.studio[data-archetype="inbox"].cards')).toBeVisible();
   await expect(p.locator(".stRow")).toHaveCount(2);
@@ -184,8 +188,10 @@ test("Classic archetypes + Delta in Chinese (ZH): inbox, board and explore end-t
     return r.abort();
   });
 
-  await p.locator("header .language").selectOption("zh");
-  await button(p, "新任务").waitFor();
+  await p.locator("[data-settings-trigger]").click();
+  await p.locator('[data-runtime-lang="zh"]').click();
+  await p.keyboard.press("Escape");
+  await expect(p.locator("[data-new-view]")).toHaveText("新建 PApp");
 
   // 1. GitHub 通知收件箱 + 优先级筛选 + 紧凑表格
   await send(p, "做个 GitHub 通知收件箱，加一个优先级筛选，按紧凑表格展示", true, true);
@@ -202,7 +208,9 @@ test("Classic archetypes + Delta in Chinese (ZH): inbox, board and explore end-t
   await expect(p.locator(".stStatusTabs button", { hasText: "已完成" })).toContainText("1");
 
   // Pin & reload in Chinese
-  await button(p, "固定").click();
+  await p.locator("[data-surface-menu-trigger]").click();
+  await p.locator("[data-surface-pin]").click();
+  await p.getByRole("button", { name: /应用及记录/ }).click();
   await p.reload();
   await expect(p.locator('.studio[data-archetype="inbox"].table')).toBeVisible();
   await expect(p.locator(".stRow")).toContainText("评审 Archetype PR");

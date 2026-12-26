@@ -774,10 +774,12 @@ export const privateBridge: Plugin = {
         }
         res.setHeader("X-Unapp-Usage", "none");
         const streamingIntent = isStreamIntentUrl(req.url);
+        const isStatusProbe = req.url === "/api/status";
         const mcp =
           req.url === "/api/mcp" ||
           req.url === "/api/google" ||
           req.url === "/api/mock-google";
+        const skipForegroundLock = mcp || isStatusProbe;
         const isForegroundJob =
           req.url === "/api/intent" || streamingIntent || req.url === "/api/delegate";
         if (isForegroundJob && foreground) {
@@ -791,9 +793,9 @@ export const privateBridge: Plugin = {
           }
           if (res.destroyed || req.destroyed) return;
         }
-        if (!mcp && foreground) return send(res, { error: "busy" });
+        if (!skipForegroundLock && foreground) return send(res, { error: "busy" });
         const coordinating = req.url === "/api/coordinate";
-        if (!mcp && team.size && (!coordinating || team.size >= 2))
+        if (!skipForegroundLock && team.size && (!coordinating || team.size >= 2))
           return send(res, { error: "busy" });
         const reflecting = req.url === "/api/reflect";
         if (reflecting && background) return send(res, { error: "busy" });
@@ -803,7 +805,7 @@ export const privateBridge: Plugin = {
           team.add(controller);
           background?.abort();
         } else if (reflecting) background = controller;
-        else if (!mcp) {
+        else if (!skipForegroundLock) {
           foreground = controller;
           if (isForegroundJob) background?.abort();
         }

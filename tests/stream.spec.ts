@@ -216,6 +216,7 @@ test("Failed stream does not pollute caches, while out-of-order and malicious fr
 
   // 2. Malicious frame (embedded rows + grant) is rejected without polluting the valid stream
   await p.goto(`/?stream=demo-stream&delayMs=30&fault=malicious&scope=${freshScope("stream-mal")}`);
+  await p.locator("[data-new-view]").click();
   await p.locator("[data-pa]").waitFor();
   await send(p, "Build a Bug Triage board");
   await expect(p.locator('.studio[data-streaming="false"]')).toBeVisible({

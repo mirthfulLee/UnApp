@@ -123,7 +123,7 @@ Codex 通过 `codex app-server --stdio` JSON-RPC 2.0 协议实现真增量流式
 
 ## 5. 配置与向后兼容迁移（`bridge/runtimeConfig.ts`）
 
-所有后端与端点均可在 **设置 → 运行时与连接器设置** 实时切换保存（私有落盘于 `~/.config/unapp/runtime.json`，权限 `0600`，密钥仅写不回显），也可通过环境变量覆盖：
+所有后端与端点均可在 **设置 → AI 助手** 实时切换保存（私有落盘于 `~/.config/unapp/runtime.json`，权限 `0600`，密钥仅写不回显），也可通过环境变量覆盖；零推理只读模型目录通过 `GET /api/agents/models?agentId=<id>`（`bridge/modelCatalog.ts`）提供，只读订阅额度窗口与 `0600` 本地用量账本（`今日 / 近 7 天 / 近 30 天`）通过 `GET /api/agents/usage`（`bridge/agentUsage.ts`）提供：
 
 ```bash
 # 直接指定统一注册表中的任意 Agent ID：

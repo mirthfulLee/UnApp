@@ -4,9 +4,9 @@
 
 UnApp lets you set default layout (`table` / `cards`) and spacing density (`compact` / `comfortable`) per viewport tier (Desktop / Tablet / Mobile — see [Responsive Rendering](RESPONSIVE.md)) and optionally learn component-level preferences across similar apps.
 
-## Try it in Local demo
+## Try it locally
 
-1. In **Settings → Interface defaults**, choose **Cards** and **Compact**. A fresh browser uses English and **Auto**. Auto uses the design's layout and comfortable spacing when there are no more specific choices.
+1. In **Settings → General → Interface defaults**, choose **Cards** and **Compact**. A fresh profile uses English and **Auto**. Auto uses the design's layout and comfortable spacing when there are no more specific choices.
 2. Create a reading tracker. Choose **Table** under **Layout**. Under **Spacing for**, choose **Metrics** and set **Density** to **Comfortable**. Records stay compact. Change the scope to **Records** or **Chart** to adjust those independently.
 3. Create a course tracker and repeat both choices. Create a project tracker. It opens with a table, comfortable metrics and compact records. **Create another project tracker in cards** changes only the requested layout. **Build a travel budget** keeps the PA defaults until a more specific budget preference applies.
 4. Change the default density. Settings retain the learned combinations listed below the learning switch. The new default fills gaps in future apps. Existing and pinned apps retain their saved presentation, records, filters, sort order, drafts and original language.

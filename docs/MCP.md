@@ -8,7 +8,7 @@ UnApp supports multi-service workflow composition via the loopback MCP Host (`br
 
 ## 1. Entry Points & Workflow Steps
 
-Use **Plan attendance**, **New task → Combine services manually**, or a prompt such as *"Plan meeting attendance from an invite, check conflicts, compare routes and add to calendar"*. A generated plan selects typed workflow steps only; all actions on the board execute through the MCP SDK, never through the language model directly.
+Open **Explore examples** on the Welcome Screen or submit a prompt such as *"Plan meeting attendance from an invite, check conflicts, compare routes and add to calendar"*. A generated plan selects typed workflow steps only; all actions on the board execute through the MCP SDK, never through the language model directly.
 
 1. Open **MCP services** to inspect built-in local stdio samples (invites, sample SQLite calendar, `bridge/meeting.csv` budget table, and optional live OSRM driving routes). Connect and grant only the minimum access required.
 2. Load an invitation, check calendar conflicts, pick an origin, and compare routes. Built-in transit entries are offline fixtures; optional live driving queries public OSRM coordinates (no live traffic, no personal/meeting data sent).

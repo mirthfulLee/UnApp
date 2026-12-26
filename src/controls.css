@@ -106,7 +106,9 @@ progress::-webkit-progress-value {
 .modal.drawer {
   z-index: 900;
 }
-.modal.deleteConfirmModal {
+.modal.deleteConfirmModal,
+.modal.stOverlayConfirm,
+.modal[data-overlay-presentation="confirm"] {
   z-index: 1500;
 }
 .tip {
