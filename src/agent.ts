@@ -43,8 +43,6 @@ import {
   compileArchetype,
 } from "./ui/archetypes.ts";
 import {
-  parseCsvToChartRows,
-  parseMarkdownToDocRows,
   routeAttachmentArchetype,
   setEphemeralMiniRows,
   toWireAttachment,
@@ -79,6 +77,8 @@ import {
 } from "./discover.ts";
 import type { PAppAction } from "./pappContract.ts";
 import type { CrossAppPrefetchedData } from "./crossAppResearchTypes.ts";
+import type { EvolutionMeta } from "./pappMorphCore.ts";
+import { buildActiveSurfaceContext } from "./surfaceContext.ts";
 import type { z } from "zod/v4";
 
 export async function lookup<T extends Tool>(
@@ -154,9 +154,10 @@ function applyStreamFinalization(
 
 export class LocalAgent extends AbstractAgent {
   modelPatch?: import("./studioPatch.ts").PatchIntent;
+  evolutionMeta?: EvolutionMeta;
   onWaiting?: () => void;
   onStreamPreview?: (preview: StreamPreviewState | null) => void;
-  onStreamProgress?: (label: string | null) => void;
+  onStreamProgress?: (label: string | null, stage?: string) => void;
   dirtyTracker?: DirtyStateTracker;
   streamMode?: StreamMode;
   attachments?: DraftAttachment[];
@@ -203,6 +204,11 @@ export class LocalAgent extends AbstractAgent {
       input.forwardedProps.localDir.trim()
         ? input.forwardedProps.localDir.trim()
         : undefined;
+    const preferredSurfaceId =
+      typeof input.forwardedProps?.shellTaskId === "string" &&
+      input.forwardedProps.shellTaskId.trim()
+        ? input.forwardedProps.shellTaskId.trim()
+        : undefined;
     const effectiveStreamMode: StreamMode =
       this.streamMode ??
       (input.forwardedProps?.streamMode as StreamMode | undefined) ??
@@ -238,6 +244,7 @@ export class LocalAgent extends AbstractAgent {
           }
         }
         this.modelPatch = undefined;
+        this.evolutionMeta = undefined;
         const state: Workspace = input.state;
         const currentTask = active(state);
         const runAttachments = this.attachments;
@@ -260,6 +267,9 @@ export class LocalAgent extends AbstractAgent {
               },
             });
             const compiled = compileArchetype(selection, lang);
+            const { parseCsvToChartRows, parseMarkdownToDocRows } = await import(
+              "./attachmentParsers.ts"
+            );
             const parsedRows =
               attRoute.archetype === "doc"
                 ? parseMarkdownToDocRows(att.name, attText, compiled.spec)
@@ -346,13 +356,37 @@ export class LocalAgent extends AbstractAgent {
           source?: string,
           opts?: { surfaceId?: string; deferCache?: boolean },
         ) => {
+          let morphedRows: import("./studio.ts").Row[] | undefined;
+          if (
+            !fresh &&
+            currentTask &&
+            (currentTask.kind === "mini" || currentTask.kind === "decision") &&
+            currentTask.research &&
+            (intent.action === "archetype" || intent.action === "design")
+          ) {
+            const { projectMorphedRowsFromResearch } = await import("./pappEvolution.ts");
+            const nextSpec =
+              intent.action === "archetype"
+                ? compileArchetype(intent.archetype, lang).spec
+                : intent.spec;
+            const nextArchId =
+              intent.action === "archetype" ? intent.archetype.id : undefined;
+            morphedRows = projectMorphedRowsFromResearch(
+              currentTask.research,
+              nextSpec,
+              nextArchId,
+              lang,
+              text,
+            );
+          }
           const draft = preview(state, intent, fresh, source, {
-            surfaceId: opts?.surfaceId,
+            surfaceId: opts?.surfaceId ?? (fresh ? preferredSurfaceId : undefined),
             registry: this.extensions,
             agentId: windowAgentId,
             modelId: windowModelId,
             effort: windowEffort,
             localDir: windowLocalDir,
+            ...(morphedRows ? { morphedRows } : {}),
           });
           const created = active(draft.next);
           if (
@@ -422,8 +456,14 @@ export class LocalAgent extends AbstractAgent {
           if (controller.signal.aborted) return { aborted: true as const };
           let rawResearch: CrossAppPrefetchedData | undefined;
           let rawPAppActions: PAppAction[] = [];
+          let rawEvolution: EvolutionMeta | undefined;
           if (value && typeof value === "object") {
-            const vRec = value as { research?: unknown; pappActions?: unknown };
+            const vRec = value as {
+              research?: unknown;
+              pappActions?: unknown;
+              evolutionMode?: unknown;
+              proactiveSnapshotTitle?: unknown;
+            };
             if (vRec.research !== undefined) {
               const { parseCrossAppResearchData } = await import("./crossAppHydrate.ts");
               rawResearch = parseCrossAppResearchData(vRec.research);
@@ -431,6 +471,15 @@ export class LocalAgent extends AbstractAgent {
             if (vRec.pappActions !== undefined) {
               const { parsePAppActions } = await import("./pappContract.ts");
               rawPAppActions = parsePAppActions(vRec.pappActions);
+            }
+            if (vRec.evolutionMode === "morph" || vRec.evolutionMode === "refine") {
+              rawEvolution = {
+                mode: vRec.evolutionMode,
+                ...(typeof vRec.proactiveSnapshotTitle === "string" &&
+                vRec.proactiveSnapshotTitle.trim()
+                  ? { proactiveSnapshotTitle: vRec.proactiveSnapshotTitle.trim() }
+                  : {}),
+              };
             }
           }
           if (
@@ -441,6 +490,7 @@ export class LocalAgent extends AbstractAgent {
               intent: undefined as Intent | undefined,
               pappActions: rawPAppActions,
               research: rawResearch,
+              evolutionMeta: rawEvolution,
             };
           }
           const intentPayload =
@@ -455,6 +505,7 @@ export class LocalAgent extends AbstractAgent {
             intent,
             research: rawResearch,
             ...(rawPAppActions.length ? { pappActions: rawPAppActions } : {}),
+            ...(rawEvolution ? { evolutionMeta: rawEvolution } : {}),
           };
         };
 
@@ -469,13 +520,26 @@ export class LocalAgent extends AbstractAgent {
               intent?: Intent;
               research?: CrossAppPrefetchedData;
               pappActions?: PAppAction[];
+              evolutionMeta?: EvolutionMeta;
               surfaceId?: string;
               finalized?: StreamFinalized;
               lastProvisional?: Mini;
             }
         > => {
-          const isPatch = !fresh && currentTask?.kind === "mini";
-          const surfaceId = isPatch ? currentTask.id : uid();
+          const surfaceCtxForStream = !fresh
+            ? buildActiveSurfaceContext(state, { live: this.liveSurface })
+            : undefined;
+          let isMorphTurn = false;
+          if (!fresh && surfaceCtxForStream) {
+            const { classifyMultiTurnEvolution } = await import("./pappEvolution.ts");
+            isMorphTurn =
+              classifyMultiTurnEvolution(text, surfaceCtxForStream).mode === "morph";
+          }
+          const isPatch = !fresh && currentTask?.kind === "mini" && !isMorphTurn;
+          const surfaceId =
+            !fresh && currentTask
+              ? currentTask.id
+              : preferredSurfaceId ?? uid();
           const runId = this.flight?.id ?? uid();
           const baseRevision = isPatch
             ? Number(Reflect.get(currentTask, "patchRevision")) || 0
@@ -515,7 +579,7 @@ export class LocalAgent extends AbstractAgent {
               const applied = applyStreamEvent(session, rawEvent);
               if (!applied.accepted) return;
               if (applied.event?.type === "progress") {
-                this.onStreamProgress?.(applied.event.label);
+                this.onStreamProgress?.(applied.event.label, applied.event.stage);
                 return;
               }
               if (applied.firstOp && metricId) markFirstOpUi(metricId);
@@ -565,8 +629,14 @@ export class LocalAgent extends AbstractAgent {
             const rawRes = streamRes.json;
             let jsonResearch: CrossAppPrefetchedData | undefined;
             let jsonPAppActions: PAppAction[] = [];
+            let jsonEvolution: EvolutionMeta | undefined;
             if (rawRes && typeof rawRes === "object") {
-              const rRec = rawRes as { research?: unknown; pappActions?: unknown };
+              const rRec = rawRes as {
+                research?: unknown;
+                pappActions?: unknown;
+                evolutionMode?: unknown;
+                proactiveSnapshotTitle?: unknown;
+              };
               if (rRec.research !== undefined) {
                 const { parseCrossAppResearchData } = await import("./crossAppHydrate.ts");
                 jsonResearch = parseCrossAppResearchData(rRec.research);
@@ -574,6 +644,15 @@ export class LocalAgent extends AbstractAgent {
               if (rRec.pappActions !== undefined) {
                 const { parsePAppActions } = await import("./pappContract.ts");
                 jsonPAppActions = parsePAppActions(rRec.pappActions);
+              }
+              if (rRec.evolutionMode === "morph" || rRec.evolutionMode === "refine") {
+                jsonEvolution = {
+                  mode: rRec.evolutionMode,
+                  ...(typeof rRec.proactiveSnapshotTitle === "string" &&
+                  rRec.proactiveSnapshotTitle.trim()
+                    ? { proactiveSnapshotTitle: rRec.proactiveSnapshotTitle.trim() }
+                    : {}),
+                };
               }
             }
             if (
@@ -584,6 +663,7 @@ export class LocalAgent extends AbstractAgent {
                 fallback: false,
                 pappActions: jsonPAppActions,
                 research: jsonResearch,
+                ...(jsonEvolution ? { evolutionMeta: jsonEvolution } : {}),
                 surfaceId,
               };
             }
@@ -598,6 +678,7 @@ export class LocalAgent extends AbstractAgent {
                   intent: parsed.data.intent,
                   research: jsonResearch,
                   ...(jsonPAppActions.length ? { pappActions: jsonPAppActions } : {}),
+                  ...(jsonEvolution ? { evolutionMeta: jsonEvolution } : {}),
                   surfaceId,
                 }
               : failStream({ error: messages.invalid });
@@ -623,11 +704,21 @@ export class LocalAgent extends AbstractAgent {
             const { parsePAppActions } = await import("./pappContract.ts");
             committedPAppActions = parsePAppActions(session.committedPAppActions);
           }
+          const committedEvolution: EvolutionMeta | undefined =
+            session.committedEvolutionMode
+              ? {
+                  mode: session.committedEvolutionMode,
+                  ...(session.committedProactiveSnapshotTitle
+                    ? { proactiveSnapshotTitle: session.committedProactiveSnapshotTitle }
+                    : {}),
+                }
+              : undefined;
           if (committedPAppActions.length > 0 && session.committedIntent === undefined) {
             return {
               fallback: false,
               pappActions: committedPAppActions,
               research: committedResearch,
+              ...(committedEvolution ? { evolutionMeta: committedEvolution } : {}),
               surfaceId,
               lastProvisional,
             };
@@ -638,6 +729,7 @@ export class LocalAgent extends AbstractAgent {
               intent: parsePureIntent({ intent: session.committedIntent }),
               research: committedResearch,
               ...(committedPAppActions.length ? { pappActions: committedPAppActions } : {}),
+              ...(committedEvolution ? { evolutionMeta: committedEvolution } : {}),
               surfaceId,
               lastProvisional,
             };
@@ -648,6 +740,7 @@ export class LocalAgent extends AbstractAgent {
             intent: { action: "design", spec: finalized.spec },
             research: committedResearch,
             ...(committedPAppActions.length ? { pappActions: committedPAppActions } : {}),
+            ...(committedEvolution ? { evolutionMeta: committedEvolution } : {}),
             surfaceId,
             finalized,
             lastProvisional,
@@ -808,6 +901,7 @@ export class LocalAgent extends AbstractAgent {
             intent = fetched.intent;
             researchData = fetched.research;
             pappActionsData = fetched.pappActions;
+            this.evolutionMeta = fetched.evolutionMeta;
           } else {
             if (res.outcome) return finish(res.outcome);
             if (!res.intent && !res.pappActions?.length) {
@@ -816,6 +910,7 @@ export class LocalAgent extends AbstractAgent {
             intent = res.intent;
             researchData = res.research;
             pappActionsData = res.pappActions;
+            this.evolutionMeta = res.evolutionMeta;
             streamedSurfaceId = res.surfaceId;
             streamedFinalized = res.finalized;
             streamedProvisional = res.lastProvisional;
@@ -829,6 +924,7 @@ export class LocalAgent extends AbstractAgent {
           intent = fetched.intent;
           researchData = fetched.research;
           pappActionsData = fetched.pappActions;
+          this.evolutionMeta = fetched.evolutionMeta;
         }
 
         // Dual-Actor PA Co-Operation: directly actuate the active PApp without wiping user selections
@@ -859,8 +955,20 @@ export class LocalAgent extends AbstractAgent {
           currentTask?.kind === "mini" &&
           intent.action !== "patch" &&
           intent.action !== "clarify"
-        )
-          return finish({ error: messages.invalid });
+        ) {
+          let allowBoldMorph = this.evolutionMeta?.mode === "morph";
+          if (!allowBoldMorph && (intent.action === "archetype" || intent.action === "design")) {
+            const { classifyMultiTurnEvolution } = await import("./pappEvolution.ts");
+            const ctxNow = buildActiveSurfaceContext(state, { live: this.liveSurface });
+            allowBoldMorph = classifyMultiTurnEvolution(text, ctxNow).mode === "morph";
+          }
+          if (
+            !allowBoldMorph ||
+            (intent.action !== "archetype" && intent.action !== "design")
+          ) {
+            return finish({ error: messages.invalid });
+          }
+        }
         if (intent.action === "answer") {
           const advisor = this.extensions.getRoutingAdvisor();
           const flight = this.flight;

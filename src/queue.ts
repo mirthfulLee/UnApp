@@ -1,9 +1,14 @@
 import { checkpoint } from "./collaboration.ts";
 import { recordTaskCheckpoint } from "./checkpoints.ts";
+import {
+  autoSnapshotBeforeMorph,
+  detectStructuralMorph,
+  type EvolutionMeta,
+} from "./pappMorphCore.ts";
 import { scoped } from "./identity.ts";
 import { recordTurn } from "./transcript.ts";
 import { active, openTask, type Workspace, type Task } from "./model.ts";
-import { local } from "./i18n.ts";
+import { lang, local } from "./i18n.ts";
 import {
   reasoningEfforts,
   SAFE_MODEL_ID_RE,
@@ -25,6 +30,7 @@ export function sendMode(): Policy {
 const jobSchema = z.strictObject({
   id: z.uuid(),
   source: z.string().max(64),
+  shellTaskId: z.string().max(64).optional(),
   text: z.string().min(1).max(280),
   coordination: checkpoint.optional(),
   mode: z.enum(["demo", "codex"]),
@@ -47,6 +53,9 @@ export function recoverQueue(): Job[] {
 }
 export function forRun(state: Workspace, job: Job) {
   const base = structuredClone(state);
+  if (job.shellTaskId && !job.source) {
+    base.tasks = base.tasks.filter((t) => t.id !== job.shellTaskId);
+  }
   base.active = job.source;
   if (job.source) {
     if (!active(base) || active(base).archived)
@@ -88,6 +97,8 @@ function content({
   localDir,
   checkpoints,
   forkedFrom,
+  lastPaAutoSnapshot,
+  building,
   ...rest
 }: Task) {
   return rest;
@@ -108,8 +119,20 @@ export function commitRun(
   base: Workspace,
   result: Workspace,
   job: Job,
+  evolutionMeta?: EvolutionMeta,
 ) {
   const next = structuredClone(live);
+  const shellIdx =
+    job.shellTaskId && !job.source
+      ? next.tasks.findIndex((t) => t.id === job.shellTaskId)
+      : -1;
+  // If an optimistic building PApp shell was deleted by the user while running, never resurrect it
+  if (job.shellTaskId && !job.source && shellIdx === -1) {
+    return next;
+  }
+  const shellTask = shellIdx >= 0 ? next.tasks[shellIdx] : undefined;
+  let replacedShell = false;
+
   for (const key of ["events", "personal"] as const) {
     if (same(base[key], result[key])) continue;
     if (!same(live[key], base[key])) conflict();
@@ -120,6 +143,35 @@ export function commitRun(
     const before = base.tasks.find((t) => t.id === changed.id);
     const index = next.tasks.findIndex((t) => t.id === changed.id);
     if (!before) {
+      if (shellTask && !replacedShell && changed.id === result.active) {
+        const curShellIdx = next.tasks.findIndex((t) => t.id === shellTask.id);
+        if (index !== -1 && index !== curShellIdx) conflict();
+        const hydrated: Task = {
+          ...changed,
+          ...(shellTask.position !== undefined
+            ? { position: shellTask.position }
+            : {}),
+          ...(shellTask.pin ? { pin: shellTask.pin } : {}),
+          ...(shellTask.alias ? { alias: shellTask.alias } : {}),
+          ...(shellTask.agentId && !changed.agentId
+            ? { agentId: shellTask.agentId }
+            : {}),
+          ...(shellTask.modelId && !changed.modelId
+            ? { modelId: shellTask.modelId }
+            : {}),
+          ...(shellTask.effort && !changed.effort
+            ? { effort: shellTask.effort }
+            : {}),
+          ...(shellTask.localDir && !changed.localDir
+            ? { localDir: shellTask.localDir }
+            : {}),
+        };
+        delete hydrated.building;
+        if (curShellIdx >= 0) next.tasks[curShellIdx] = hydrated;
+        else next.tasks.push(hydrated);
+        replacedShell = true;
+        continue;
+      }
       if (index !== -1) conflict();
       next.tasks.push(changed);
       continue;
@@ -131,11 +183,12 @@ export function commitRun(
     if (!now || now.archived !== before.archived) conflict();
     if (!same(content(before), content(changed))) {
       if (!same(content(now), content(before))) conflict();
-      next.tasks[index] = {
+      const morphCheck = detectStructuralMorph(now, changed, evolutionMeta);
+      const merged: Task = {
         ...changed,
         input: now.input,
         position: now.position,
-        alias: now.alias,
+        alias: morphCheck.isMorph ? undefined : now.alias,
         pin: now.pin,
         archived: now.archived,
         ...(now.agentId ? { agentId: now.agentId } : {}),
@@ -144,12 +197,34 @@ export function commitRun(
         ...(now.localDir ? { localDir: now.localDir } : {}),
         ...(now.checkpoints ? { checkpoints: now.checkpoints } : {}),
         ...(now.forkedFrom ? { forkedFrom: now.forkedFrom } : {}),
+        ...(now.lastPaAutoSnapshot && !morphCheck.isMorph
+          ? { lastPaAutoSnapshot: now.lastPaAutoSnapshot }
+          : {}),
       };
+      if (!merged.alias) delete merged.alias;
+      if (morphCheck.isMorph) {
+        autoSnapshotBeforeMorph(merged, now, {
+          title: evolutionMeta?.proactiveSnapshotTitle,
+          note: evolutionMeta?.proactiveSnapshotNote,
+          lang,
+        });
+      }
+      next.tasks[index] = merged;
     }
     if (before.note !== changed.note) next.tasks[index].note = changed.note;
   }
-  if (live.active === job.source && (job.source || !live.goal) && result.active)
+
+  // If semantic cache reopened an existing task (so shell wasn't replaced), clean up the placeholder shell
+  if (shellTask && !replacedShell) {
+    next.tasks = next.tasks.filter((t) => t.id !== shellTask.id);
+  }
+
+  const shouldFocusResult = shellTask
+    ? live.active === shellTask.id && Boolean(result.active)
+    : live.active === job.source && (job.source || !live.goal) && Boolean(result.active);
+  if (shouldFocusResult && result.active) {
     openTask(next, result.active);
+  }
   if (!job.source) next.question = result.question;
   recordTurn(next, base, result, job);
   const committedTarget = next.tasks.find((t) => t.id === result.active);

@@ -51,8 +51,8 @@ export function Commands({
             autoFocus
             role="combobox"
             placeholder={local(
-              "Search commands, PApps, and bookmarks",
-              "搜索命令、PApp 和书签",
+              "Search commands, PApps, and snapshots",
+              "搜索命令、PApp 和快照",
             )}
             aria-expanded="true"
             aria-label={local("Search commands and PApps", "搜索命令和 PApp")}

@@ -1,3 +1,4 @@
+import { classifyMultiTurnEvolution } from "../../src/pappEvolution.ts";
 import {
   BridgeError,
   PAPP_ACTUATE_RULES,
@@ -311,13 +312,17 @@ export function createOpenAICompatibleProvider(
         baseRevision: ctx.baseRevision,
         seq: ++seq,
       });
+      const isMorph =
+        Boolean(data.app) &&
+        classifyMultiTurnEvolution(data.text, data.surfaceContext).mode === "morph";
+      const isPatchMode = Boolean(data.app) && !isMorph;
       const validatorSession = createStreamSession({
         runId: ctx.runId,
         surfaceId: ctx.surfaceId,
         baseRevision: ctx.baseRevision,
         lang: ctx.lang,
-        mode: data.app ? "patch" : "create",
-        initialSpec: data.app,
+        mode: isPatchMode ? "patch" : "create",
+        initialSpec: isPatchMode ? data.app : undefined,
       });
 
       const ensureStarted = () => {
@@ -326,7 +331,7 @@ export function createOpenAICompatibleProvider(
         const startEv = streamEventSchema.parse({
           type: "start",
           ...envBase(),
-          mode: data.app ? "patch" : "create",
+          mode: isPatchMode ? "patch" : "create",
           provider: "openai-compatible",
         });
         if (!applyStreamEvent(validatorSession, startEv).accepted)

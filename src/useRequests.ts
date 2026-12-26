@@ -19,9 +19,14 @@ import { local, tr } from "./i18n";
 import {
   active,
   uid,
+  type PAppBuildingStageEntry,
   type WindowModelSelection,
   type Workspace,
 } from "./model";
+import {
+  appendBuildingStageEntry,
+  createOptimisticBuildingPApp,
+} from "./optimisticPApp";
 import { tree, type Mini } from "./studio";
 import { remember } from "./templates";
 import { DirtyStateTracker } from "./ui/stream";
@@ -62,6 +67,9 @@ export function useRequests(
   const [progressiveId, stage] = useState("");
   const [streaming, setStreaming] = useState<StreamingSurface | null>(null);
   const [streamProgress, setStreamProgress] = useState<string>("");
+  const [buildingStages, setBuildingStages] = useState<
+    Record<string, PAppBuildingStageEntry[]>
+  >({});
   const [formDraft, setFormDraft] = useState<Record<string, string>>({});
   const dirtyRef = useRef<DirtyStateTracker>(new DirtyStateTracker());
   // Memory-only per-job attachments (NEVER written to sessionStorage/localStorage/SQLite)
@@ -200,10 +208,13 @@ export function useRequests(
     const windowModelId = explicitAgentId ? undefined : windowSelection.modelId;
     const windowEffort = explicitAgentId ? undefined : windowSelection.effort;
     const windowLocalDir = windowSelection.localDir?.trim() || undefined;
+    const shellTaskId = !source ? uid() : undefined;
+    const now = Date.now();
     const job: Job = {
       id: uid(),
       text,
       source,
+      ...(shellTaskId ? { shellTaskId } : {}),
       mode,
       ...(windowAgentId ? { agentId: windowAgentId } : {}),
       ...(windowModelId ? { modelId: windowModelId } : {}),
@@ -215,21 +226,91 @@ export function useRequests(
     }
     if (recovery) early.transfer(recovery, job);
     beginUi(job.id);
-    if (!example)
+    if (shellTaskId) {
+      setBuildingStages((prev) => ({
+        ...prev,
+        [shellTaskId]: [
+          {
+            stage: "understand",
+            label: local(
+              "Understanding request and planning services…",
+              "正在理解需求并规划服务…",
+            ),
+            at: now,
+          },
+        ],
+      }));
       edit((s) => {
-        if (source) {
-          active(s).input = "";
-          active(s).note = "";
-        } else {
-          s.goal = "";
-          s.question = "";
+        createOptimisticBuildingPApp(s, {
+          id: shellTaskId,
+          prompt: text,
+          agentId: windowAgentId,
+          modelId: windowModelId,
+          effort: windowEffort,
+          localDir: windowLocalDir,
+          now,
+        });
+      });
+    } else if (!example) {
+      edit((s) => {
+        const target = s.tasks.find((t) => t.id === source) ?? active(s);
+        if (target) {
+          target.input = "";
+          target.note = "";
         }
       });
+    }
     warn("");
     if (running && items[0]?.id === running.id && once === "interrupt") {
       cancel();
       change([job, ...items.slice(1)]);
     } else change([...items, job]);
+  }
+  function retryBuildingTask(taskId: string) {
+    if (review) return;
+    const live = agent.state as Workspace;
+    const target = live.tasks.find((t) => t.id === taskId && t.building);
+    if (!target?.building) return;
+    const promptText = target.building.prompt.trim();
+    if (!promptText || !valid(promptText, mode)) return;
+    const items = latest.current;
+    if (items.some((j) => j.shellTaskId === taskId)) return;
+    if (items.length >= 24) {
+      warn(local("Queue full. Remove a request first.", "队列已满，请先移除一项。"));
+      return;
+    }
+    const now = Date.now();
+    const initialStage: PAppBuildingStageEntry = {
+      stage: "understand",
+      label: local("Retrying request…", "正在重新发起请求…"),
+      at: now,
+    };
+    setBuildingStages((prev) => ({ ...prev, [taskId]: [initialStage] }));
+    edit((s) => {
+      const cur = s.tasks.find((t) => t.id === taskId);
+      if (cur?.building) {
+        cur.building = {
+          status: "building",
+          prompt: promptText,
+          startedAt: now,
+          stages: [initialStage],
+        };
+      }
+    });
+    const job: Job = {
+      id: uid(),
+      text: promptText,
+      source: "",
+      shellTaskId: taskId,
+      mode,
+      ...(target.agentId ? { agentId: target.agentId } : {}),
+      ...(target.modelId ? { modelId: target.modelId } : {}),
+      ...(target.effort ? { effort: target.effort } : {}),
+      ...(target.localDir ? { localDir: target.localDir } : {}),
+    };
+    beginUi(job.id);
+    warn("");
+    change([...items, job]);
   }
   function cancel() {
     early.end();
@@ -253,6 +334,20 @@ export function useRequests(
     const items = latest.current;
     if (!running || items[0]?.id !== running.id) return;
     cancel();
+    if (running.shellTaskId) {
+      const stoppedShellId = running.shellTaskId;
+      const stopMsg = local("Generation stopped", "已停止生成");
+      edit((s) => {
+        const cur = s.tasks.find((t) => t.id === stoppedShellId);
+        if (cur?.building) {
+          cur.building = { ...cur.building, status: "error", error: stopMsg };
+        }
+      });
+      change(items.slice(1));
+      pause(items.length > 1);
+      warn(local("Stopped", "已停止"));
+      return;
+    }
     let restored = false;
     edit((s) => {
       restored = restoreDraft(s, running);
@@ -281,7 +376,9 @@ export function useRequests(
     const runningTargeted = Boolean(
       activeJob &&
         running?.id === activeJob.id &&
-        (idSet.has(activeJob.source) || idSet.has(activeJob.id)),
+        (idSet.has(activeJob.source) ||
+          idSet.has(activeJob.id) ||
+          (activeJob.shellTaskId ? idSet.has(activeJob.shellTaskId) : false)),
     );
     const streamingTargeted = Boolean(streaming && idSet.has(streaming.task.id));
     if (runningTargeted || streamingTargeted) {
@@ -292,15 +389,32 @@ export function useRequests(
       review &&
       (idSet.has(review.job.source) ||
         idSet.has(review.job.id) ||
+        (review.job.shellTaskId ? idSet.has(review.job.shellTaskId) : false) ||
         idSet.has(review.result.active))
     ) {
       ask(undefined);
     }
 
+    setBuildingStages((prev) => {
+      let changed = false;
+      const copy = { ...prev };
+      for (const id of idSet) {
+        if (id in copy) {
+          delete copy[id];
+          changed = true;
+        }
+      }
+      return changed ? copy : prev;
+    });
+
     const remaining: Job[] = [];
     let droppedAny = false;
     for (const j of latest.current) {
-      if (idSet.has(j.source) || idSet.has(j.id)) {
+      if (
+        idSet.has(j.source) ||
+        idSet.has(j.id) ||
+        (j.shellTaskId ? idSet.has(j.shellTaskId) : false)
+      ) {
         droppedAny = true;
         const droppedAtts = jobAttachmentsRef.current.get(j.id);
         if (droppedAtts) {
@@ -357,7 +471,11 @@ export function useRequests(
     warn("");
     pause(false);
   }
-  function settle(job: Job, message?: string) {
+  function settle(
+    job: Job,
+    message?: string,
+    opts?: { removeShellOnCancel?: boolean },
+  ) {
     const usedAtts = jobAttachmentsRef.current.get(job.id);
     if (usedAtts) {
       revokeAttachmentUrls(usedAtts);
@@ -366,10 +484,47 @@ export function useRequests(
     early.end();
     setStreaming(null);
     setStreamProgress("");
+    if (job.shellTaskId && !message) {
+      const doneId = job.shellTaskId;
+      setBuildingStages((prev) => {
+        if (!(doneId in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[doneId];
+        return copy;
+      });
+    }
     let restored = true;
     if (message) {
       clearDirty();
       finishUi(job.id, "error");
+      if (job.shellTaskId) {
+        const failedShellId = job.shellTaskId;
+        if (opts?.removeShellOnCancel) {
+          setBuildingStages((prev) => {
+            if (!(failedShellId in prev)) return prev;
+            const copy = { ...prev };
+            delete copy[failedShellId];
+            return copy;
+          });
+          edit((s) => {
+            s.tasks = s.tasks.filter((t) => t.id !== failedShellId);
+            if (s.active === failedShellId) s.active = "";
+            s.goal ||= job.text;
+          });
+        } else {
+          edit((s) => {
+            const cur = s.tasks.find((t) => t.id === failedShellId);
+            if (cur?.building) {
+              cur.building = { ...cur.building, status: "error", error: message };
+            }
+          });
+        }
+        warn(message);
+        const rest = latest.current.filter((j) => j.id !== job.id);
+        change(rest);
+        pause(false);
+        return;
+      }
       warn(message);
       edit((s) => {
         restored = restoreDraft(s, job);
@@ -390,9 +545,16 @@ export function useRequests(
     const id = p.job.id;
     const path: UiPath = current.current?.path ?? "model";
     const pendingCache = current.current?.pendingCache;
+    const evolutionMeta = current.current?.evolutionMeta;
     const live = agent.state as Workspace;
-    // Never resurrect a PApp that was deleted while its follow-up run was in flight
+    // Never resurrect a PApp that was deleted while its run was in flight
     if (p.job.source && !live.tasks.some((t) => t.id === p.job.source)) {
+      setStreaming(null);
+      setStreamProgress("");
+      finishUi(id, "error");
+      return;
+    }
+    if (p.job.shellTaskId && !live.tasks.some((t) => t.id === p.job.shellTaskId)) {
       setStreaming(null);
       setStreamProgress("");
       finishUi(id, "error");
@@ -403,7 +565,7 @@ export function useRequests(
     const patch = current.current?.modelPatch;
     const next = patch
       ? rebase(live, p.base, p.job, patch)
-      : commitRun(live, p.base, p.result, p.job);
+      : commitRun(live, p.base, p.result, p.job, evolutionMeta);
     const target = next.tasks.find((t) => t.id === p.result.active);
     if (target?.kind === "mini") {
       Object.assign(target, dirtyRef.current.mergeInto(target));
@@ -453,6 +615,7 @@ export function useRequests(
       settle(
         review.job,
         approved ? undefined : local("Change cancelled.", "已取消改动。"),
+        approved ? undefined : { removeShellOnCancel: true },
       );
     } catch (e) {
       settle(review.job, (e as Error).message);
@@ -495,8 +658,20 @@ export function useRequests(
       if (current.current === client)
         setStreaming(preview ? { jobId: job.id, ...preview } : null);
     };
-    client.onStreamProgress = (label) => {
-      if (current.current === client) setStreamProgress(label ?? "");
+    client.onStreamProgress = (label, stage) => {
+      if (current.current !== client) return;
+      setStreamProgress(label ?? "");
+      if (job.shellTaskId && label) {
+        const targetShellId = job.shellTaskId;
+        setBuildingStages((prev) => ({
+          ...prev,
+          [targetShellId]: appendBuildingStageEntry(
+            prev[targetShellId] ?? [],
+            stage || "progress",
+            label,
+          ),
+        }));
+      }
     };
     let startedDirectory: string | undefined;
     client.onWaiting = () => {
@@ -531,6 +706,7 @@ export function useRequests(
             newGoal: !job.source || active(base)?.kind === "decision",
             mode: job.mode,
             streamMode,
+            ...(job.shellTaskId ? { shellTaskId: job.shellTaskId } : {}),
             ...(job.agentId ? { agentId: job.agentId } : {}),
             ...(job.modelId ? { modelId: job.modelId } : {}),
             ...(job.effort ? { effort: job.effort } : {}),
@@ -583,6 +759,8 @@ export function useRequests(
     progressiveId,
     streaming,
     streamProgress,
+    buildingStages,
+    retryBuildingTask,
     editStreaming,
     formDraft,
     markDraftField,

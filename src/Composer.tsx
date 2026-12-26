@@ -10,9 +10,12 @@ import {
   type KeyboardEvent,
 } from "react";
 import {
+  AlertCircle,
   ArrowUp,
   FileText,
   FolderOpen,
+  Info,
+  LoaderCircle,
   Paperclip,
   Settings,
   Square,
@@ -22,20 +25,23 @@ import {
   Zap,
   Play,
   X,
-  CircleHelp,
 } from "lucide-react";
 import { local, tr } from "./i18n";
 import { type Workspace } from "./model";
 import { displayName } from "./workspace";
 import { labels, type Mode } from "./protocol";
 import {
-  formatAttachmentBytes,
   formatAttachmentSummary,
-  readDraftAttachment,
   revokeAttachmentUrl,
   revokeAttachmentUrls,
   type DraftAttachment,
 } from "./attachments";
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 import { IconButton } from "./ui";
 import type { Requests } from "./useRequests";
 import {
@@ -214,6 +220,7 @@ export function Composer({
   async function addFiles(incoming: Iterable<File | Blob>) {
     const list = Array.from(incoming);
     if (!list.length) return;
+    const { readDraftAttachment } = await import("./attachmentReader");
     let count = attachmentsRef.current.length;
     const added: DraftAttachment[] = [];
     let firstErr = "";
@@ -287,17 +294,22 @@ export function Composer({
   }
 
   const { field } = useMessage(value, set, submit);
-  const source = (id: string) => {
-    const item = s.tasks.find((t) => t.id === id);
-    return item ? displayName(item) : tr("新任务");
+  const source = (id: string, shellTaskId?: string) => {
+    const item =
+      s.tasks.find((t) => t.id === id) ??
+      (shellTaskId ? s.tasks.find((t) => t.id === shellTaskId) : undefined);
+    return item ? displayName(item) : local("New PApp", "新 PApp");
   };
   const running = q.running;
+  const isViewingRunningBuild = Boolean(
+    task?.building && running && running.shellTaskId === task.id,
+  );
   const msg =
     q.error ||
-    (running
+    (running && !isViewingRunningBuild
       ? labels[running.mode] +
         " · " +
-        source(running.source) +
+        source(running.source, running.shellTaskId) +
         " · " +
         (q.streamProgress || tr("正在处理…") + " " + running.text)
       : q.held && !q.paused
@@ -416,8 +428,18 @@ export function Composer({
         </div>
       )}
       {msg && (
-        <div role="status" className="response">
-          <CircleHelp size={16} />
+        <div
+          role="status"
+          className={"response" + (running && !q.error ? " processing" : "")}
+          data-composer-status={running && !q.error ? "running" : q.error ? "error" : "note"}
+        >
+          {q.error ? (
+            <AlertCircle size={15} />
+          ) : running ? (
+            <LoaderCircle size={15} className="spin" />
+          ) : (
+            <Info size={15} />
+          )}
           <span title={msg}>{msg}</span>
         </div>
       )}
@@ -487,7 +509,7 @@ export function Composer({
                 <strong title={att.name}>{att.name}</strong>
                 <small>
                   {att.width && att.height ? `${att.width}×${att.height} · ` : ""}
-                  {formatAttachmentBytes(att.size)}
+                  {formatBytes(att.size)}
                   {att.truncated && (
                     <span className="attTruncated" data-attachment-truncated="true">
                       {" · "}
@@ -540,12 +562,12 @@ export function Composer({
                 key={job.id}
                 q={q}
                 text={q.revision.text}
-                title={`${i + 1}. ${labels[job.mode]} · ${source(job.source)}`}
+                title={`${i + 1}. ${labels[job.mode]} · ${source(job.source, job.shellTaskId)}`}
               />
             ) : (
               <div key={job.id} className="row">
                 <span title={job.text}>
-                  {i + 1}. {labels[job.mode]} · {source(job.source)} ·{" "}
+                  {i + 1}. {labels[job.mode]} · {source(job.source, job.shellTaskId)} ·{" "}
                   {job.text}
                 </span>
                 <IconButton

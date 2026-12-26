@@ -7,18 +7,22 @@ import { lastValueFrom, toArray } from "rxjs";
 import { z } from "zod/v4";
 import { LocalAgent } from "../src/agent.ts";
 import {
-  classifyAttachmentFile,
   clearEphemeralMiniRows,
   getEphemeralMiniRows,
   MAX_IMAGE_BYTES,
   MAX_TEXT_READ_BYTES,
-  parseCsvToChartRows,
-  parseMarkdownToDocRows,
-  parseSafeMarkdownBlocks,
-  readDraftAttachment,
   toWireAttachment,
   type DraftAttachment,
 } from "../src/attachments.ts";
+import {
+  classifyAttachmentFile,
+  readDraftAttachment,
+} from "../src/attachmentReader.ts";
+import {
+  parseCsvToChartRows,
+  parseMarkdownToDocRows,
+  parseSafeMarkdownBlocks,
+} from "../src/attachmentParsers.ts";
 import {
   archetypeCatalog,
   archetypeIds,

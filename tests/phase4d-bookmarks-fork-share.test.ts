@@ -6,7 +6,6 @@ import { commitRun, type Job } from "../src/queue.ts";
 import {
   MAX_AUTO_CHECKPOINTS,
   bookmarkTaskState,
-  forkTaskFromWorkspace,
   getTaskBookmarks,
   getTaskCheckpoints,
   materializeCheckpointTask,
@@ -14,6 +13,7 @@ import {
   removeTaskBookmark,
   renameTaskBookmark,
 } from "../src/checkpoints.ts";
+import { forkTaskFromWorkspace } from "../src/checkpointsFork.ts";
 import {
   buildShareFileName,
   buildShareSnapshotPayload,

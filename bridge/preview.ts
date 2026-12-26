@@ -5,6 +5,7 @@ import type { Plugin } from "vite";
 import { request } from "../src/collaboration.ts";
 import { languages } from "./locale.ts";
 import { command, assignment, maxBytes, streamCommand, type Command } from "../src/protocol.ts";
+import { classifyMultiTurnEvolution } from "../src/pappEvolution.ts";
 import { reflectionInput } from "../src/reflection.ts";
 import { BridgeError } from "./codex.ts";
 import {
@@ -142,14 +143,62 @@ function parseStreamQuery(url: string): {
 
 const optStr = (v: unknown) => (typeof v === "string" ? v : undefined);
 
-const PURE_STUDIO_SCHEMA_EDIT_RE =
-  /^(?:新增|添加|增加|加|重命名|隐藏|显示).*(?:字段|列|图表|预算上限|统计)|^(?:add|rename|hide|show)\s+(?:a\s+)?(?:field|column|chart|metric|budget)/i;
+export function shouldActuateActivePApp(cmd: Command): boolean {
+  if (!cmd.surfaceContext?.pappState) return false;
+  return classifyMultiTurnEvolution(cmd.text, cmd.surfaceContext).mode === "refine";
+}
 
-function shouldActuateActivePApp(cmd: Command): boolean {
-  return Boolean(
-    cmd.surfaceContext?.pappState &&
-      !PURE_STUDIO_SCHEMA_EDIT_RE.test(cmd.text.trim()),
-  );
+const HEARTBEAT_LABELS_EN = [
+  "Analyzing your request and structuring the PApp…",
+  "Designing interactive layout and controls…",
+  "Polishing details for your PApp…",
+];
+const HEARTBEAT_LABELS_ZH = [
+  "正在构思交互结构并编排模块…",
+  "正在生成专属互动 PApp 视图…",
+  "正在打磨细节与数据联动…",
+];
+
+/**
+ * Starts a lightweight SSE progress heartbeat timer (default 2.5s) during long
+ * model thinking turns. Respects client disconnect and AbortSignal cleanly with
+ * zero timer leaks.
+ */
+export function startSseProgressHeartbeat(opts: {
+  lang: "en" | "zh";
+  signal: AbortSignal;
+  intervalMs?: number;
+  getLastEventAt: () => number;
+  isSuppressed?: () => boolean;
+  emit: (upd: { stage: string; label: string; labelZh: string }) => void;
+}): () => void {
+  const intervalMs = Math.max(50, opts.intervalMs ?? 2500);
+  let tick = 0;
+  let stopped = false;
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    clearInterval(timer);
+    opts.signal.removeEventListener("abort", stop);
+  };
+  const timer = setInterval(() => {
+    if (stopped || opts.signal.aborted) {
+      stop();
+      return;
+    }
+    if (opts.isSuppressed?.()) return;
+    if (Date.now() - opts.getLastEventAt() < intervalMs - 50) return;
+    const idx = tick % HEARTBEAT_LABELS_EN.length;
+    tick += 1;
+    opts.emit({
+      stage: "thinking",
+      label: HEARTBEAT_LABELS_EN[idx],
+      labelZh: HEARTBEAT_LABELS_ZH[idx],
+    });
+  }, intervalMs);
+  timer.unref?.();
+  opts.signal.addEventListener("abort", stop, { once: true });
+  return stop;
 }
 
 function remoteAllowed(req: IncomingMessage): boolean {
@@ -767,57 +816,87 @@ export const privateBridge: Plugin = {
             const isExplicitDemoStream =
               rawWindowAgent === "demo-stream" ||
               requestedProvider === "demo-stream";
-            const provider = isExplicitDemoStream
-              ? demoAllowedNow
-                ? resolveProvider("demo-stream")
-                : await resolveFallbackRealProvider(controller.signal)
-              : rawWindowAgent
-                ? (() => {
-                    const resolved = resolveRequestAgentId(rawWindowAgent);
-                    return resolved
-                      ? resolveAgentProvider(resolved)
-                      : resolveProvider();
-                  })()
-                : query.provider
-                  ? resolveProvider(query.provider)
-                  : parsed.data.provider !== "codex"
-                    ? resolveProvider(parsed.data.provider)
-                    : resolveProvider();
             const streamMeta = parsed.data.stream;
+            const effectiveFault = query.fault ?? streamMeta?.fault;
+            const hasFaultInjection = Boolean(effectiveFault && effectiveFault !== "none");
             const runId = streamMeta?.runId ?? randomUUID();
             const surfaceId = streamMeta?.surfaceId ?? randomUUID();
             const baseRevision = streamMeta?.baseRevision ?? 0;
             const cmd: Command = { ...parsed.data, provider: "codex" };
             delete (cmd as Record<string, unknown>).stream;
+            const evolution = cmd.surfaceContext
+              ? classifyMultiTurnEvolution(cmd.text, cmd.surfaceContext)
+              : { mode: "refine" as const, reason: "fresh" };
+            const isMorphTurn = Boolean(cmd.surfaceContext && evolution.mode === "morph");
+            const proactiveSnapshotTitle = isMorphTurn
+              ? (cmd.surfaceContext?.title || "").trim().slice(0, 28) || undefined
+              : undefined;
             let lastSeq = 0;
+            let lastEventAt = Date.now();
+            let providerEmittedOps = 0;
+            // Immediately flush HTTP 200 SSE headers at T=0ms before provider/plugin work
             beginSse(res);
-            try {
-              const emitResearchProgress = (upd: {
-                stage: string;
-                label: string;
-                labelZh: string;
-              }) => {
-                if (res.destroyed || res.writableEnded || controller.signal.aborted) {
-                  return;
-                }
-                const seq = ++lastSeq;
-                writeSse(
-                  res,
-                  "progress",
-                  {
-                    type: "progress",
-                    runId,
-                    surfaceId,
-                    baseRevision,
-                    seq,
-                    stage: upd.stage,
-                    label: cmd.lang === "zh" ? upd.labelZh : upd.label,
-                  },
+            const emitResearchProgress = (upd: {
+              stage: string;
+              label: string;
+              labelZh: string;
+            }) => {
+              if (res.destroyed || res.writableEnded || controller.signal.aborted) {
+                return;
+              }
+              const seq = ++lastSeq;
+              lastEventAt = Date.now();
+              writeSse(
+                res,
+                "progress",
+                {
+                  type: "progress",
+                  runId,
+                  surfaceId,
+                  baseRevision,
                   seq,
-                );
-              };
+                  stage: upd.stage,
+                  label: cmd.lang === "zh" ? upd.labelZh : upd.label,
+                },
+                seq,
+              );
+            };
+            if (!hasFaultInjection) {
+              emitResearchProgress({
+                stage: "understand",
+                label: "Understanding request and planning services…",
+                labelZh: "正在理解需求并规划服务…",
+              });
+            }
+            const stopHeartbeat = hasFaultInjection
+              ? () => {}
+              : startSseProgressHeartbeat({
+                  lang: cmd.lang,
+                  signal: controller.signal,
+                  getLastEventAt: () => lastEventAt,
+                  isSuppressed: () =>
+                    providerEmittedOps > 0 || res.destroyed || res.writableEnded,
+                  emit: emitResearchProgress,
+                });
+            try {
+              const provider = isExplicitDemoStream
+                ? demoAllowedNow
+                  ? resolveProvider("demo-stream")
+                  : await resolveFallbackRealProvider(controller.signal)
+                : rawWindowAgent
+                  ? (() => {
+                      const resolved = resolveRequestAgentId(rawWindowAgent);
+                      return resolved
+                        ? resolveAgentProvider(resolved)
+                        : resolveProvider();
+                    })()
+                  : query.provider
+                    ? resolveProvider(query.provider)
+                    : parsed.data.provider !== "codex"
+                      ? resolveProvider(parsed.data.provider)
+                      : resolveProvider();
 
-              // Dual-Actor Follow-Up Actuation on Active PApp
+              // Dual-Actor Follow-Up Actuation on Active PApp (same-phase refine only)
               if (provider.id !== "demo-stream" && shouldActuateActivePApp(cmd)) {
                 emitResearchProgress({
                   stage: "synthesize",
@@ -833,6 +912,7 @@ export const privateBridge: Plugin = {
                   },
                 }).catch(() => null);
                 if (actuated && actuated.pappActions.length > 0) {
+                  stopHeartbeat();
                   const startSeq = ++lastSeq;
                   writeSse(
                     res,
@@ -860,6 +940,7 @@ export const privateBridge: Plugin = {
                       seq: commitSeq,
                       ...(actuateUsage ? { usage: actuateUsage } : {}),
                       pappActions: actuated.pappActions,
+                      evolutionMode: "refine",
                     },
                     commitSeq,
                   );
@@ -890,6 +971,7 @@ export const privateBridge: Plugin = {
                     },
                   ).catch(() => null);
                   if (curated) {
+                    stopHeartbeat();
                     const spec = buildCrossAppRecommendationSpec(
                       curated,
                       parsed.data.lang,
@@ -907,6 +989,7 @@ export const privateBridge: Plugin = {
                     );
                     for (const sev of synthEvents) {
                       const nextSeq = ++lastSeq;
+                      lastEventAt = Date.now();
                       const outEv =
                         sev.type === "commit"
                           ? { ...sev, seq: nextSeq, research: curated }
@@ -918,9 +1001,23 @@ export const privateBridge: Plugin = {
                 }
                 attachCommandResearch(cmd, research);
               }
+              if (provider.id !== "demo-stream" && !hasFaultInjection) {
+                emitResearchProgress(
+                  isMorphTurn
+                    ? {
+                        stage: "morph",
+                        label: "Designing next-stage interactive interface…",
+                        labelZh: "正在为你重新设计下一阶段交互界面…",
+                      }
+                    : {
+                        stage: "synthesize",
+                        label: "Building interactive PApp…",
+                        labelZh: "正在生成互动 PApp 界面…",
+                      },
+                );
+              }
               const seqOffset = lastSeq;
               let providerEmittedStart = false;
-              let providerEmittedOps = 0;
               await provider.inferStream(
                 cmd,
                 {
@@ -930,13 +1027,17 @@ export const privateBridge: Plugin = {
                   lang: parsed.data.lang,
                   viewport: parseViewportHint(parsed.data.viewport),
                   delayMs: query.delayMs ?? streamMeta?.delayMs,
-                  fault: query.fault ?? streamMeta?.fault,
+                  fault: effectiveFault,
                 },
                 (ev) => {
                   if (res.destroyed || res.writableEnded || controller.signal.aborted)
                     return;
+                  lastEventAt = Date.now();
                   if (ev.type === "start") providerEmittedStart = true;
                   if (ev.type === "op") providerEmittedOps += 1;
+                  if (ev.type === "commit" || ev.type === "error" || ev.type === "abort") {
+                    stopHeartbeat();
+                  }
 
                   if (
                     ev.type === "commit" &&
@@ -964,19 +1065,44 @@ export const privateBridge: Plugin = {
                       const nextSeq = ++lastSeq;
                       const outEv =
                         sev.type === "commit"
-                          ? { ...sev, seq: nextSeq, research: research.prefetched }
+                          ? {
+                              ...sev,
+                              seq: nextSeq,
+                              research: research.prefetched,
+                              ...(isMorphTurn
+                                ? {
+                                    evolutionMode: "morph" as const,
+                                    ...(proactiveSnapshotTitle
+                                      ? { proactiveSnapshotTitle }
+                                      : {}),
+                                  }
+                                : {}),
+                            }
                           : { ...sev, seq: nextSeq };
                       writeSse(res, outEv.type, outEv, nextSeq);
                     }
                     return;
                   }
 
-                  const nextSeq = Math.max(lastSeq + 1, ev.seq + seqOffset);
-                  lastSeq = nextSeq;
-                  const outEv =
-                    ev.type === "commit" && research
-                      ? { ...ev, seq: nextSeq, research: research.prefetched }
-                      : { ...ev, seq: nextSeq };
+                  const nextSeq = hasFaultInjection
+                    ? ev.seq
+                    : Math.max(lastSeq + 1, ev.seq + seqOffset);
+                  lastSeq = Math.max(lastSeq, nextSeq);
+                  const commitExtras =
+                    ev.type === "commit"
+                      ? {
+                          ...(research ? { research: research.prefetched } : {}),
+                          ...(isMorphTurn
+                            ? {
+                                evolutionMode: "morph" as const,
+                                ...(proactiveSnapshotTitle
+                                  ? { proactiveSnapshotTitle }
+                                  : {}),
+                              }
+                            : {}),
+                        }
+                      : {};
+                  const outEv = { ...ev, seq: nextSeq, ...commitExtras };
                   writeSse(res, outEv.type, outEv, nextSeq);
                 },
                 controller.signal,
@@ -985,6 +1111,7 @@ export const privateBridge: Plugin = {
                 },
               );
             } catch (err) {
+              stopHeartbeat();
               if (!res.destroyed && !res.writableEnded) {
                 const code = controller.signal.aborted
                   ? "timeout"
@@ -1006,6 +1133,7 @@ export const privateBridge: Plugin = {
                 );
               }
             } finally {
+              stopHeartbeat();
               if (!res.destroyed && !res.writableEnded) res.end();
             }
             return;
@@ -1119,27 +1247,43 @@ export const privateBridge: Plugin = {
             (h) => res.setHeader("X-Unapp-Usage", h),
           );
           let answer = rawAnswer;
-          if (
-            req.url === "/api/intent" &&
-            research &&
-            rawAnswer &&
-            typeof rawAnswer === "object" &&
-            "intent" in rawAnswer
-          ) {
-            const rec = rawAnswer as { intent: unknown };
-            const upgradedIntent = shouldUpgradeIntentWithResearch(rec.intent, research)
-              ? {
-                  action: "design" as const,
-                  spec: buildCrossAppRecommendationSpec(
-                    research.prefetched,
-                    (data!.data as Command).lang,
-                  ),
-                }
-              : rec.intent;
-            answer = {
-              intent: upgradedIntent,
-              research: research.prefetched,
-            };
+          if (req.url === "/api/intent" && rawAnswer && typeof rawAnswer === "object") {
+            const cmdData = data!.data as Command;
+            const morphCheck = cmdData.surfaceContext
+              ? classifyMultiTurnEvolution(cmdData.text, cmdData.surfaceContext)
+              : null;
+            const morphExtras =
+              morphCheck?.mode === "morph"
+                ? {
+                    evolutionMode: "morph" as const,
+                    ...(cmdData.surfaceContext?.title
+                      ? {
+                          proactiveSnapshotTitle: cmdData.surfaceContext.title
+                            .trim()
+                            .slice(0, 28),
+                        }
+                      : {}),
+                  }
+                : {};
+            if (research && "intent" in rawAnswer) {
+              const rec = rawAnswer as { intent: unknown };
+              const upgradedIntent = shouldUpgradeIntentWithResearch(rec.intent, research)
+                ? {
+                    action: "design" as const,
+                    spec: buildCrossAppRecommendationSpec(
+                      research.prefetched,
+                      cmdData.lang,
+                    ),
+                  }
+                : rec.intent;
+              answer = {
+                intent: upgradedIntent,
+                research: research.prefetched,
+                ...morphExtras,
+              };
+            } else if (Object.keys(morphExtras).length > 0) {
+              answer = { ...(rawAnswer as Record<string, unknown>), ...morphExtras };
+            }
           }
           send(res, controller.signal.aborted ? { error: "timeout" } : answer);
         } catch (error) {

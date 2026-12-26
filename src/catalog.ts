@@ -155,7 +155,7 @@ export const english: Record<string, string> = {
   "例如：添加待办，整理会议纪要": "For example: Add todo: Prepare notes",
   停止生成: "Stop generating",
   发送指令: "Send request",
-  新任务: "New task",
+  新任务: "New PApp",
   任务空间: "Space",
   日程重排: "Schedule",
   待办清单: "To-do lists",

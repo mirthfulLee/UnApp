@@ -23,7 +23,7 @@ import {
   ensureMcpReadGrant,
   previewMcpWrite,
 } from "./mcpClient.ts";
-import { parseSafeMarkdownBlocks } from "./attachments.ts";
+import { parseSafeMarkdownBlocks } from "./attachmentParsers.ts";
 import type { ControlledWritePreview } from "./services/contracts.ts";
 import type { Field, Mini, Row, Spec } from "./studio.ts";
 import { displayStudioValue } from "./studioFields.tsx";

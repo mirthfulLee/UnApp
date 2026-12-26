@@ -37,7 +37,12 @@ import {
   type ReasoningEffort,
 } from "./protocol.ts";
 import { compose } from "./services.ts";
-import { install, tree, type Mini, type Spec } from "./studio.ts";
+import { compile, install, tree, type Mini, type Spec } from "./studio.ts";
+import { ensureMiniDatasets, syncMiniRowsDataset } from "./data/store.ts";
+import { RESEARCH_BUNDLE_DATASET_ID } from "./crossAppResearchTypes.ts";
+import {
+  migrateMiniRowsForMorph,
+} from "./pappMorphCore.ts";
 import { extensions, type ExtensionRegistry } from "./extensions/index.ts";
 import { lang, tr } from "./i18n.ts";
 import { sceneOf } from "./scenes.ts";
@@ -183,6 +188,7 @@ export function preview(
     modelId?: string;
     effort?: ReasoningEffort;
     localDir?: string;
+    morphedRows?: import("./studio.ts").Row[];
   },
 ) {
   const reg = opts?.registry ?? extensions;
@@ -193,8 +199,102 @@ export function preview(
     throw Error(messages.invalid);
   };
   let review = "";
-  if (!fresh && current.kind === "mini" && intent.action !== "patch")
+  const isBoldMorphIntent =
+    !fresh &&
+    (current?.kind === "mini" || current?.kind === "decision") &&
+    (intent.action === "archetype" || intent.action === "design");
+  if (
+    !fresh &&
+    current.kind === "mini" &&
+    intent.action !== "patch" &&
+    !isBoldMorphIntent
+  )
     throw Error(tr("请描述要调整的界面或字段，记录可直接编辑。"));
+
+  const morphTaskInPlace = (
+    spec: Spec,
+    archetypeRef?: { id: import("./ui/protocol.ts").ArchetypeId; version: 1 },
+  ) => {
+    const outgoing = current;
+    const hasExplicitMorphedRows = Array.isArray(opts?.morphedRows);
+
+    if (outgoing.kind === "mini") {
+      const nextRows = hasExplicitMorphedRows
+        ? opts!.morphedRows!
+        : migrateMiniRowsForMorph(outgoing, spec);
+      outgoing.title = spec.title;
+      delete outgoing.alias;
+      outgoing.source = source;
+      outgoing.surface = compile(outgoing.id, spec);
+      outgoing.layout = spec.layout;
+      outgoing.filter = {};
+      outgoing.search = "";
+      outgoing.month = "";
+      outgoing.order = "最新录入";
+      outgoing.limit = spec.limit ? String(spec.limit.initial) : "";
+      delete outgoing.previous;
+      delete (outgoing as Mini & { hidden?: string[] }).hidden;
+      delete (outgoing as Mini & { hiddenFields?: string[] }).hiddenFields;
+      delete outgoing.research;
+      if (outgoing.datasets && RESEARCH_BUNDLE_DATASET_ID in outgoing.datasets) {
+        delete outgoing.datasets[RESEARCH_BUNDLE_DATASET_ID];
+      }
+      if (archetypeRef) {
+        outgoing.archetype = { ...archetypeRef };
+        outgoing.navigation = defaultNavigationForArchetype(
+          archetypeRef.id,
+          spec,
+          lang,
+        );
+      } else {
+        delete outgoing.archetype;
+        delete outgoing.navigation;
+      }
+      ensureMiniDatasets(outgoing, spec);
+      syncMiniRowsDataset(outgoing, nextRows, spec);
+      return outgoing;
+    }
+
+    // Morphing a Decision (e.g., with CrossAppBriefing research) into a Mini PApp in-place
+    const idx = s.tasks.findIndex((t) => t.id === outgoing.id);
+    const nextRows = hasExplicitMorphedRows ? opts!.morphedRows! : [];
+    const morphed: Mini & import("./model.ts").Task = {
+      kind: "mini",
+      id: outgoing.id,
+      title: spec.title,
+      input: "",
+      note: "",
+      source,
+      surface: compile(outgoing.id, spec),
+      layout: spec.layout,
+      rows: [],
+      month: "",
+      filter: {},
+      search: "",
+      limit: spec.limit ? String(spec.limit.initial) : "",
+      ...(archetypeRef
+        ? {
+            archetype: { ...archetypeRef },
+            navigation: defaultNavigationForArchetype(archetypeRef.id, spec, lang),
+          }
+        : {}),
+      ...(outgoing.position !== undefined ? { position: outgoing.position } : {}),
+      ...(outgoing.pin ? { pin: outgoing.pin } : {}),
+      ...(outgoing.agentId ? { agentId: outgoing.agentId } : {}),
+      ...(outgoing.modelId ? { modelId: outgoing.modelId } : {}),
+      ...(outgoing.effort ? { effort: outgoing.effort } : {}),
+      ...(outgoing.localDir ? { localDir: outgoing.localDir } : {}),
+      ...(outgoing.turns ? { turns: outgoing.turns } : {}),
+      ...(outgoing.checkpoints ? { checkpoints: outgoing.checkpoints } : {}),
+      ...(outgoing.forkedFrom ? { forkedFrom: outgoing.forkedFrom } : {}),
+    };
+    ensureMiniDatasets(morphed, spec);
+    syncMiniRowsDataset(morphed, nextRows, spec);
+    if (idx >= 0) s.tasks[idx] = morphed;
+    else s.tasks.push(morphed);
+    s.active = morphed.id;
+    return morphed;
+  };
 
   const installMini = (spec: Spec) =>
     install(
@@ -257,6 +357,25 @@ export function preview(
     case "archetype": {
       assertPureViewSpec(intent.archetype, "ArchetypeSelection");
       const compiled = compileArchetype(intent.archetype, lang);
+      if (isBoldMorphIntent) {
+        const morphed = morphTaskInPlace(compiled.spec, {
+          id: compiled.id,
+          version: compiled.version,
+        });
+        const v = compiled.view;
+        if (v.order) morphed.order = v.order;
+        if (Object.keys(v.filter).length)
+          morphed.filter = { ...morphed.filter, ...v.filter };
+        if (v.search) morphed.search = v.search;
+        if (v.month) morphed.month = v.month;
+        if (v.limit !== undefined) morphed.limit = v.limit;
+        if (v.hidden?.length)
+          (morphed as Mini & { hidden?: string[] }).hidden = v.hidden.slice();
+        if (compiled.explicitLayout) morphed.layout = compiled.explicitLayout;
+        if (compiled.explicitDensity)
+          (morphed as ChoiceApp).density = compiled.explicitDensity;
+        break;
+      }
       installMini(compiled.spec);
       const task = active(s);
       if (task.kind === "mini") {
@@ -311,6 +430,10 @@ export function preview(
     }
     case "design": {
       assertPureViewSpec(intent.spec, "StudioSpec");
+      if (isBoldMorphIntent) {
+        morphTaskInPlace(intent.spec);
+        break;
+      }
       installMini(intent.spec);
       const task = active(s);
       if (fresh && task.kind === "mini") {

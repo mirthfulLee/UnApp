@@ -1,19 +1,25 @@
 import { useState } from "react";
 import {
-  Bookmark,
-  BookmarkPlus,
+  Camera,
   Check,
   Columns2,
   Eye,
   GitBranch,
   History,
   Pencil,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
 import { local, locale } from "./i18n";
 import type { Task, TaskCheckpoint } from "./model";
-import { getTaskBookmarks, getTaskCheckpoints } from "./checkpoints";
+import {
+  getCheckpointSnapshotAt,
+  getCheckpointSnapshotName,
+  getCheckpointSnapshotSource,
+  getTaskCheckpoints,
+  getTaskSnapshots,
+} from "./checkpoints";
 import { displayName } from "./workspace";
 import { Modal } from "./ui";
 
@@ -54,18 +60,18 @@ export function BookmarkHistoryModal({
   close: () => void;
 }) {
   const checkpoints = getTaskCheckpoints(task);
-  const bookmarks = getTaskBookmarks(task);
-  const defaultBookmarkName = local(
-    `Bookmark ${bookmarks.length + 1}`,
-    `书签 ${bookmarks.length + 1}`,
+  const snapshots = getTaskSnapshots(task);
+  const defaultSnapshotName = local(
+    `Snapshot ${snapshots.length + 1}`,
+    `快照 ${snapshots.length + 1}`,
   );
-  const [draftName, setDraftName] = useState(defaultBookmarkName);
+  const [draftName, setDraftName] = useState(defaultSnapshotName);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
   const [namingStepId, setNamingStepId] = useState<string | null>(null);
   const [stepNameDraft, setStepNameDraft] = useState("");
 
-  const reversedBookmarks = [...bookmarks].reverse();
+  const reversedSnapshots = [...snapshots].reverse();
   const reversedSteps = [...checkpoints].reverse();
 
   const handleCreate = (e: React.FormEvent) => {
@@ -74,13 +80,13 @@ export function BookmarkHistoryModal({
     if (!clean) return;
     onSaveBookmark(clean);
     setDraftName(
-      local(`Bookmark ${bookmarks.length + 2}`, `书签 ${bookmarks.length + 2}`),
+      local(`Snapshot ${snapshots.length + 2}`, `快照 ${snapshots.length + 2}`),
     );
   };
 
   const startRename = (cp: TaskCheckpoint) => {
     setEditingId(cp.id);
-    setEditValue(cp.bookmarkName ?? "");
+    setEditValue(getCheckpointSnapshotName(cp) ?? "");
   };
 
   const commitRename = (cpId: string) => {
@@ -94,23 +100,24 @@ export function BookmarkHistoryModal({
   return (
     <Modal
       title={
-        local("Bookmarks & History", "书签与历史节点") +
+        local("Snapshots & History", "快照与历史") +
         " · " +
         displayName(task)
       }
       kind="bookmarkModal"
       close={close}
     >
-      <div className="bmRoot" data-bookmark-modal="">
+      <div className="bmRoot" data-bookmark-modal="" data-snapshot-modal="">
         <form className="bmCreateForm" onSubmit={handleCreate}>
           <div className="bmCreateRow">
             <input
               className="field"
               data-bookmark-name-input=""
-              aria-label={local("Bookmark name", "书签名称")}
+              data-snapshot-name-input=""
+              aria-label={local("Snapshot name", "快照名称")}
               placeholder={local(
-                "Name current view (e.g. Initial draft, 1500 budget)",
-                "给当前界面命名（如：初版方案、1500预算定稿）",
+                "Name current snapshot (e.g. Initial picks, 1500 budget)",
+                "给当前快照命名（如：海选清单、1500预算定稿）",
               )}
               maxLength={60}
               value={draftName}
@@ -120,16 +127,17 @@ export function BookmarkHistoryModal({
               type="submit"
               className="primary"
               data-bookmark-save-btn=""
+              data-snapshot-save-btn=""
               disabled={!draftName.trim()}
             >
-              <BookmarkPlus size={15} />
-              {local("Save bookmark", "保存书签")}
+              <Camera size={15} />
+              {local("Save snapshot", "保存快照")}
             </button>
           </div>
           <small className="bmHint">
             {local(
-              "Named bookmarks are kept permanently and never pruned.",
-              "命名后的书签将永久保留，不会被自动历史滚动淘汰。",
+              "Saved snapshots (yours and PA auto-snapshots) are kept permanently and never pruned.",
+              "命名快照（手动保存及 PA 自动快照）将永久保留，不会被自动历史滚动淘汰。",
             )}
           </small>
         </form>
@@ -137,26 +145,30 @@ export function BookmarkHistoryModal({
         <section className="bmSection">
           <div className="bmSectionHead">
             <h3>
-              <Bookmark size={14} />
-              {local("Saved bookmarks", "已保存书签")} ({reversedBookmarks.length})
+              <Camera size={14} />
+              {local("Saved snapshots", "已保存快照")} ({reversedSnapshots.length})
             </h3>
           </div>
-          {reversedBookmarks.length === 0 ? (
+          {reversedSnapshots.length === 0 ? (
             <p className="bmEmpty">
               {local(
-                "No named bookmarks yet. Save the current view above to revisit or compare anytime.",
-                "还没有命名书签。在上方为当前界面打上书签，随时无损回看或分屏对比。",
+                "No saved snapshots yet. Save the current view above to revisit, compare, or fork anytime.",
+                "还没有已保存快照。在上方保存当前快照，随时无损回看、分屏对比或分叉。",
               )}
             </p>
           ) : (
-            <div className="bmList" data-bookmark-list="">
-              {reversedBookmarks.map((cp) => {
+            <div className="bmList" data-bookmark-list="" data-snapshot-list="">
+              {reversedSnapshots.map((cp) => {
                 const isViewing = activePreviewId === cp.id;
+                const snapName = getCheckpointSnapshotName(cp) ?? cp.summary;
+                const snapSource = getCheckpointSnapshotSource(cp);
                 return (
                   <div
                     key={cp.id}
                     className={"bmCard" + (isViewing ? " active" : "")}
                     data-bookmark-item={cp.id}
+                    data-snapshot-item={cp.id}
+                    data-snapshot-source={snapSource}
                   >
                     {editingId === cp.id ? (
                       <form
@@ -171,7 +183,8 @@ export function BookmarkHistoryModal({
                           autoFocus
                           maxLength={60}
                           data-bookmark-rename-input={cp.id}
-                          aria-label={local("Rename bookmark", "重命名书签")}
+                          data-snapshot-rename-input={cp.id}
+                          aria-label={local("Rename snapshot", "重命名快照")}
                           value={editValue}
                           onChange={(e) => setEditValue(e.target.value)}
                         />
@@ -179,6 +192,7 @@ export function BookmarkHistoryModal({
                           type="submit"
                           className="secondary"
                           data-bookmark-rename-confirm={cp.id}
+                          data-snapshot-rename-confirm={cp.id}
                           disabled={!editValue.trim()}
                         >
                           <Check size={14} />
@@ -194,10 +208,21 @@ export function BookmarkHistoryModal({
                     ) : (
                       <div className="bmCardHead">
                         <div className="bmCardTitle">
-                          <strong>{cp.bookmarkName}</strong>
+                          <div className="bmCardTitleRow">
+                            <strong>{snapName}</strong>
+                            {snapSource === "pa" && (
+                              <span
+                                className="snapshotPaBadge"
+                                data-snapshot-pa-badge=""
+                              >
+                                <Sparkles size={11} />
+                                {local("PA auto", "PA 自动快照")}
+                              </span>
+                            )}
+                          </div>
                           <small>
-                            {formatTime(cp.bookmarkedAt ?? cp.createdAt)} ·{" "}
-                            {cp.summary}
+                            {formatTime(getCheckpointSnapshotAt(cp))} ·{" "}
+                            {cp.snapshotNote || cp.summary}
                           </small>
                         </div>
                         <div className="bmCardActions">
@@ -205,6 +230,7 @@ export function BookmarkHistoryModal({
                             type="button"
                             className="secondary bmMiniBtn"
                             data-bookmark-preview-btn={cp.id}
+                            data-snapshot-preview-btn={cp.id}
                             onClick={() => {
                               onPreviewCheckpoint(cp.id);
                               close();
@@ -217,6 +243,7 @@ export function BookmarkHistoryModal({
                             type="button"
                             className="secondary bmMiniBtn"
                             data-bookmark-compare-btn={cp.id}
+                            data-snapshot-compare-btn={cp.id}
                             onClick={() => {
                               onCompareCheckpoint(cp.id);
                               close();
@@ -229,6 +256,7 @@ export function BookmarkHistoryModal({
                             type="button"
                             className="secondary bmMiniBtn"
                             data-bookmark-fork-btn={cp.id}
+                            data-snapshot-fork-btn={cp.id}
                             onClick={() => {
                               onForkCheckpoint(cp.id);
                               close();
@@ -241,8 +269,9 @@ export function BookmarkHistoryModal({
                             type="button"
                             className="icon"
                             data-bookmark-rename-btn={cp.id}
-                            aria-label={local("Rename bookmark", "重命名书签")}
-                            title={local("Rename bookmark", "重命名书签")}
+                            data-snapshot-rename-btn={cp.id}
+                            aria-label={local("Rename snapshot", "重命名快照")}
+                            title={local("Rename snapshot", "重命名快照")}
                             onClick={() => startRename(cp)}
                           >
                             <Pencil size={14} />
@@ -251,8 +280,9 @@ export function BookmarkHistoryModal({
                             type="button"
                             className="icon"
                             data-bookmark-remove-btn={cp.id}
-                            aria-label={local("Remove bookmark", "取消书签")}
-                            title={local("Remove bookmark", "取消书签")}
+                            data-snapshot-remove-btn={cp.id}
+                            aria-label={local("Remove snapshot", "移除快照")}
+                            title={local("Remove snapshot", "移除快照")}
                             onClick={() => onRemoveBookmark(cp.id)}
                           >
                             <Trash2 size={14} />
@@ -277,14 +307,16 @@ export function BookmarkHistoryModal({
           {reversedSteps.length === 0 ? (
             <p className="bmEmpty">
               {local(
-                "Automatic snapshots will appear here as this view evolves.",
-                "随着界面更新，这里会自动记录最近 12 步轻量快照。",
+                "Automatic history steps will appear here as this PApp evolves.",
+                "随着 PApp 演化，这里会自动记录最近 12 步轻量历史节点。",
               )}
             </p>
           ) : (
             <div className="bmList" data-checkpoint-list="">
               {reversedSteps.map((cp, idx) => {
                 const stepNum = reversedSteps.length - idx;
+                const cpName = getCheckpointSnapshotName(cp);
+                const isPaSnap = cpName && getCheckpointSnapshotSource(cp) === "pa";
                 return (
                   <div
                     key={cp.id}
@@ -293,9 +325,17 @@ export function BookmarkHistoryModal({
                   >
                     <div className="bmCardHead">
                       <div className="bmCardTitle">
-                        <strong>
-                          #{stepNum} · {cp.bookmarkName || cp.summary}
-                        </strong>
+                        <div className="bmCardTitleRow">
+                          <strong>
+                            #{stepNum} · {cpName || cp.summary}
+                          </strong>
+                          {isPaSnap && (
+                            <span className="snapshotPaBadge">
+                              <Sparkles size={11} />
+                              {local("PA auto", "PA 自动快照")}
+                            </span>
+                          )}
+                        </div>
                         <small>
                           {formatTime(cp.createdAt)}
                           {cp.turnCount > 0
@@ -304,20 +344,21 @@ export function BookmarkHistoryModal({
                         </small>
                       </div>
                       <div className="bmCardActions">
-                        {!cp.bookmarkName && (
+                        {!cpName && (
                           <button
                             type="button"
                             className="secondary bmMiniBtn"
                             data-checkpoint-bookmark-btn={cp.id}
+                            data-checkpoint-snapshot-btn={cp.id}
                             onClick={() => {
                               setNamingStepId(cp.id);
                               setStepNameDraft(
-                                local(`Step ${stepNum}`, `第 ${stepNum} 步定稿`),
+                                local(`Snapshot ${stepNum}`, `第 ${stepNum} 步快照`),
                               );
                             }}
                           >
-                            <BookmarkPlus size={13} />
-                            {local("Bookmark", "加书签")}
+                            <Camera size={13} />
+                            {local("Save snapshot", "存为快照")}
                           </button>
                         )}
                         <button
@@ -362,6 +403,7 @@ export function BookmarkHistoryModal({
                           autoFocus
                           maxLength={60}
                           data-checkpoint-bookmark-input={cp.id}
+                          data-checkpoint-snapshot-input={cp.id}
                           value={stepNameDraft}
                           onChange={(e) => setStepNameDraft(e.target.value)}
                         />

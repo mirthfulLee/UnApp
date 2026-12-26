@@ -1,15 +1,31 @@
 import { local } from "./i18n.ts";
 import {
-  openTask,
   uid,
+  type SnapshotSource,
   type Task,
   type TaskCheckpoint,
-  type TaskForkOrigin,
-  type Workspace,
 } from "./model.ts";
 import { compile, type Mini } from "./studio.ts";
 
 export const MAX_AUTO_CHECKPOINTS = 12;
+
+export function getCheckpointSnapshotName(cp: TaskCheckpoint): string | undefined {
+  const raw = cp.snapshotName ?? cp.bookmarkName;
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  return trimmed || undefined;
+}
+
+export function getCheckpointSnapshotAt(cp: TaskCheckpoint): number {
+  return cp.snapshotAt ?? cp.bookmarkedAt ?? cp.createdAt;
+}
+
+export function getCheckpointSnapshotSource(cp: TaskCheckpoint): SnapshotSource {
+  return cp.snapshotSource === "pa" ? "pa" : "user";
+}
+
+export function isNamedSnapshot(cp: TaskCheckpoint): boolean {
+  return Boolean(getCheckpointSnapshotName(cp));
+}
 
 function taskTitle(task: Task): string {
   return (task.alias || task.title || "").trim() || local("Untitled", "未命名");
@@ -59,6 +75,8 @@ export function buildTaskSnapshot(task: Task): Record<string, unknown> {
   const cloned = structuredClone(task) as Record<string, unknown>;
   delete cloned.checkpoints;
   delete cloned.forkedFrom;
+  delete cloned.lastPaAutoSnapshot;
+  delete cloned.building;
   delete cloned.pin;
   delete cloned.archived;
   delete cloned.position;
@@ -84,31 +102,32 @@ export function getTaskCheckpoints(task: Task): TaskCheckpoint[] {
   );
 }
 
-export function getTaskBookmarks(task: Task): TaskCheckpoint[] {
-  return getTaskCheckpoints(task).filter(
-    (cp) => typeof cp.bookmarkName === "string" && cp.bookmarkName.trim().length > 0,
-  );
+export function getTaskSnapshots(task: Task): TaskCheckpoint[] {
+  return getTaskCheckpoints(task).filter((cp) => isNamedSnapshot(cp));
 }
+
+/** Backwards-compatible alias for `getTaskSnapshots`. */
+export const getTaskBookmarks = getTaskSnapshots;
 
 /**
  * Enforces the bounded rolling cap (`MAX_AUTO_CHECKPOINTS` = 12) ONLY on
- * unbookmarked automatic checkpoints. Named bookmarks are NEVER evicted.
+ * unnamed automatic checkpoints. Named snapshots (user & PA) are NEVER evicted.
  */
 export function pruneTaskCheckpoints(
   checkpoints: readonly TaskCheckpoint[],
   maxAuto: number = MAX_AUTO_CHECKPOINTS,
 ): TaskCheckpoint[] {
-  const unbookmarkedIds: string[] = [];
+  const unnamedIds: string[] = [];
   for (const cp of checkpoints) {
-    if (!cp.bookmarkName?.trim()) {
-      unbookmarkedIds.push(cp.id);
+    if (!isNamedSnapshot(cp)) {
+      unnamedIds.push(cp.id);
     }
   }
-  if (unbookmarkedIds.length <= maxAuto) {
+  if (unnamedIds.length <= maxAuto) {
     return [...checkpoints];
   }
-  const evictCount = unbookmarkedIds.length - maxAuto;
-  const toEvict = new Set(unbookmarkedIds.slice(0, evictCount));
+  const evictCount = unnamedIds.length - maxAuto;
+  const toEvict = new Set(unnamedIds.slice(0, evictCount));
   return checkpoints.filter((cp) => !toEvict.has(cp.id));
 }
 
@@ -139,6 +158,10 @@ export function recordTaskCheckpoint(
   task: Task,
   opts?: {
     summary?: string;
+    snapshotName?: string;
+    snapshotSource?: SnapshotSource;
+    snapshotNote?: string;
+    /** Legacy alias for `snapshotName`. */
     bookmarkName?: string;
     force?: boolean;
     now?: number;
@@ -148,16 +171,18 @@ export function recordTaskCheckpoint(
   const now = opts?.now ?? Date.now();
   const snapshot = buildTaskSnapshot(task);
   const turnCount = Array.isArray(task.turns) ? task.turns.length : 0;
-  const cleanBookmark = opts?.bookmarkName?.trim().slice(0, 60) || undefined;
+  const cleanName =
+    (opts?.snapshotName ?? opts?.bookmarkName)?.trim().slice(0, 60) || undefined;
+  const cleanNote = opts?.snapshotNote?.trim().slice(0, 120) || undefined;
   const summary = (opts?.summary?.trim() || defaultCheckpointSummary(task)).slice(0, 120);
 
-  // Deduplicate consecutive identical unbookmarked snapshots unless forced or bookmarking
+  // Deduplicate consecutive identical unnamed snapshots unless forced or naming
   const last = existing.at(-1);
   if (
     !opts?.force &&
-    !cleanBookmark &&
+    !cleanName &&
     last &&
-    !last.bookmarkName?.trim() &&
+    !isNamedSnapshot(last) &&
     JSON.stringify(last.snapshot) === JSON.stringify(snapshot)
   ) {
     last.createdAt = now;
@@ -174,7 +199,16 @@ export function recordTaskCheckpoint(
     summary,
     uiChoices: extractUiChoices(task),
     snapshot,
-    ...(cleanBookmark ? { bookmarkName: cleanBookmark, bookmarkedAt: now } : {}),
+    ...(cleanName
+      ? {
+          snapshotName: cleanName,
+          snapshotAt: now,
+          snapshotSource: opts?.snapshotSource ?? "user",
+          ...(cleanNote ? { snapshotNote: cleanNote } : {}),
+          bookmarkName: cleanName,
+          bookmarkedAt: now,
+        }
+      : {}),
   };
 
   task.checkpoints = pruneTaskCheckpoints([...existing, cp]);
@@ -182,46 +216,83 @@ export function recordTaskCheckpoint(
 }
 
 /**
- * Names an existing checkpoint as a permanent bookmark, OR captures the current
- * task state as a new permanent named bookmark when `checkpointId` is omitted.
+ * Names an existing checkpoint as a permanent snapshot, OR captures the current
+ * task state as a new permanent named snapshot when `checkpointId` is omitted.
  */
-export function bookmarkTaskState(
+export function saveTaskSnapshot(
   task: Task,
-  bookmarkName: string,
-  checkpointId?: string,
-  now: number = Date.now(),
+  snapshotName: string,
+  opts?: {
+    checkpointId?: string;
+    source?: SnapshotSource;
+    note?: string;
+    summary?: string;
+    now?: number;
+  },
 ): TaskCheckpoint | null {
-  const clean = bookmarkName.trim().slice(0, 60);
+  const clean = snapshotName.trim().slice(0, 60);
   if (!clean) return null;
+  const now = opts?.now ?? Date.now();
+  const source: SnapshotSource = opts?.source ?? "user";
+  const cleanNote = opts?.note?.trim().slice(0, 120) || undefined;
 
   const list = getTaskCheckpoints(task);
-  if (checkpointId) {
-    const found = list.find((cp) => cp.id === checkpointId);
+  if (opts?.checkpointId) {
+    const found = list.find((cp) => cp.id === opts.checkpointId);
     if (!found) return null;
+    found.snapshotName = clean;
+    found.snapshotAt = found.snapshotAt ?? found.bookmarkedAt ?? now;
+    found.snapshotSource = found.snapshotSource ?? source;
+    if (cleanNote) found.snapshotNote = cleanNote;
     found.bookmarkName = clean;
-    found.bookmarkedAt = found.bookmarkedAt ?? now;
+    found.bookmarkedAt = found.bookmarkedAt ?? found.snapshotAt;
     task.checkpoints = pruneTaskCheckpoints(list);
     return found;
   }
 
-  // If latest checkpoint is unbookmarked and matches current state, promote it
+  // If latest checkpoint is unnamed and matches current state, promote it
   const snapshot = buildTaskSnapshot(task);
   const last = list.at(-1);
   if (
     last &&
-    !last.bookmarkName?.trim() &&
+    !isNamedSnapshot(last) &&
     JSON.stringify(last.snapshot) === JSON.stringify(snapshot)
   ) {
+    last.snapshotName = clean;
+    last.snapshotAt = now;
+    last.snapshotSource = source;
+    if (cleanNote) last.snapshotNote = cleanNote;
     last.bookmarkName = clean;
     last.bookmarkedAt = now;
     task.checkpoints = pruneTaskCheckpoints(list);
     return last;
   }
 
-  return recordTaskCheckpoint(task, { bookmarkName: clean, force: true, now });
+  return recordTaskCheckpoint(task, {
+    summary: opts?.summary,
+    snapshotName: clean,
+    snapshotSource: source,
+    snapshotNote: cleanNote,
+    force: true,
+    now,
+  });
 }
 
-export function renameTaskBookmark(
+/** Backwards-compatible alias for `saveTaskSnapshot`. */
+export function bookmarkTaskState(
+  task: Task,
+  bookmarkName: string,
+  checkpointId?: string,
+  now: number = Date.now(),
+): TaskCheckpoint | null {
+  return saveTaskSnapshot(task, bookmarkName, {
+    checkpointId,
+    source: "user",
+    now,
+  });
+}
+
+export function renameTaskSnapshot(
   task: Task,
   checkpointId: string,
   nextName: string,
@@ -231,21 +302,40 @@ export function renameTaskBookmark(
   const list = getTaskCheckpoints(task);
   const target = list.find((cp) => cp.id === checkpointId);
   if (!target) return false;
+  const now = Date.now();
+  target.snapshotName = clean;
+  target.snapshotAt = target.snapshotAt ?? target.bookmarkedAt ?? now;
   target.bookmarkName = clean;
-  target.bookmarkedAt = target.bookmarkedAt ?? Date.now();
+  target.bookmarkedAt = target.bookmarkedAt ?? target.snapshotAt;
+  if (task.lastPaAutoSnapshot?.checkpointId === checkpointId) {
+    task.lastPaAutoSnapshot = { ...task.lastPaAutoSnapshot, title: clean };
+  }
   task.checkpoints = list;
   return true;
 }
 
-export function removeTaskBookmark(task: Task, checkpointId: string): boolean {
+/** Backwards-compatible alias for `renameTaskSnapshot`. */
+export const renameTaskBookmark = renameTaskSnapshot;
+
+export function removeTaskSnapshot(task: Task, checkpointId: string): boolean {
   const list = getTaskCheckpoints(task);
   const target = list.find((cp) => cp.id === checkpointId);
   if (!target) return false;
+  delete target.snapshotName;
+  delete target.snapshotAt;
+  delete target.snapshotSource;
+  delete target.snapshotNote;
   delete target.bookmarkName;
   delete target.bookmarkedAt;
+  if (task.lastPaAutoSnapshot?.checkpointId === checkpointId) {
+    delete task.lastPaAutoSnapshot;
+  }
   task.checkpoints = pruneTaskCheckpoints(list);
   return true;
 }
+
+/** Backwards-compatible alias for `removeTaskSnapshot`. */
+export const removeTaskBookmark = removeTaskSnapshot;
 
 /**
  * Rebuilds a lossless read-only preview Task from a saved checkpoint snapshot.
@@ -267,133 +357,4 @@ export function materializeCheckpointTask(
     }
   }
   return restored;
-}
-
-/**
- * Generates a unique branch title avoiding collisions with existing tasks
- * (e.g., "Budget · Branch", "Budget · Branch 2").
- */
-export function generateForkTitle(
-  baseTitle: string,
-  existingTitles: Iterable<string>,
-  suffix: string = local("Branch", "分支"),
-): string {
-  const cleanBase = baseTitle.trim() || local("Untitled", "未命名");
-  const taken = new Set(Array.from(existingTitles, (x) => x.trim().toLowerCase()));
-  const first = `${cleanBase} · ${suffix}`;
-  if (!taken.has(first.toLowerCase())) return first;
-  for (let n = 2; n < 1000; n++) {
-    const candidate = `${cleanBase} · ${suffix} ${n}`;
-    if (!taken.has(candidate.toLowerCase())) return candidate;
-  }
-  return `${cleanBase} · ${suffix} ${Date.now()}`;
-}
-
-/**
- * Deep-clones a task (from its latest live state, a history checkpoint, or a
- * named bookmark) into an independent new task inside `s.tasks` (Recent).
- * Preserves window `{ agentId, modelId, effort, localDir }`, datasets, UI
- * filters/sorts, and sliced conversation turns up to that step.
- */
-export function forkTaskFromWorkspace(
-  s: Workspace,
-  sourceTaskId: string,
-  opts?: {
-    checkpointId?: string;
-    open?: boolean;
-    now?: number;
-  },
-): Task | null {
-  const source = s.tasks.find((t) => t.id === sourceTaskId);
-  if (!source) return null;
-
-  const checkpoints = getTaskCheckpoints(source);
-  const cp = opts?.checkpointId
-    ? checkpoints.find((c) => c.id === opts.checkpointId)
-    : undefined;
-  if (opts?.checkpointId && !cp) return null;
-
-  const rawSource = cp ? cp.snapshot : buildTaskSnapshot(source);
-  const cloned = structuredClone(rawSource) as Task;
-  const newId = uid();
-  cloned.id = newId;
-  delete cloned.checkpoints;
-  delete cloned.pin;
-  delete cloned.archived;
-  delete cloned.position;
-  cloned.input = "";
-  cloned.note = "";
-
-  // Preserve per-window agent/model/effort/localDir from snapshot or source
-  const agentId = cloned.agentId ?? source.agentId;
-  const modelId = cloned.modelId ?? source.modelId;
-  const effort = cloned.effort ?? source.effort;
-  const localDir = cloned.localDir ?? source.localDir;
-  if (agentId) cloned.agentId = agentId;
-  if (modelId) cloned.modelId = modelId;
-  if (effort) cloned.effort = effort;
-  if (localDir) cloned.localDir = localDir;
-
-  // Slice conversation history up to the forked step
-  const baseTurns = Array.isArray(cloned.turns)
-    ? cloned.turns
-    : Array.isArray(source.turns)
-      ? structuredClone(source.turns)
-      : [];
-  if (cp) {
-    cloned.turns = baseTurns.slice(0, Math.max(0, cp.turnCount));
-  } else if (baseTurns.length) {
-    cloned.turns = baseTurns;
-  }
-
-  // Generate unique non-colliding branch title
-  const parentTitle = taskTitle(source);
-  const existingTitles = s.tasks.map((t) => taskTitle(t));
-  const nextTitle = generateForkTitle(parentTitle, existingTitles);
-
-  if (cloned.kind === "list") {
-    cloned.title = nextTitle;
-    delete cloned.alias;
-    delete cloned.edit;
-  } else if (cloned.kind === "mini") {
-    const mini = cloned as Mini;
-    const rootSpec = mini.surface?.[1]?.updateComponents?.components?.[0]?.spec;
-    if (rootSpec) {
-      mini.surface = compile(newId, rootSpec);
-    }
-    mini.title = nextTitle;
-    cloned.alias = nextTitle;
-  } else {
-    cloned.title = nextTitle;
-    cloned.alias = nextTitle;
-  }
-
-  const origin: TaskForkOrigin = {
-    taskId: source.id,
-    title: parentTitle,
-    ...(cp?.bookmarkName
-      ? { label: cp.bookmarkName }
-      : cp
-        ? { label: cp.summary }
-        : {}),
-    ...(cp ? { checkpointId: cp.id } : {}),
-    at: opts?.now ?? Date.now(),
-  };
-  cloned.forkedFrom = origin;
-
-  // Seed the forked branch with its initial checkpoint
-  recordTaskCheckpoint(cloned, {
-    summary: local(`Forked from ${parentTitle}`, `分叉自：${parentTitle}`),
-    force: true,
-    now: opts?.now ?? Date.now(),
-  });
-
-  const maxPos = Math.max(0, ...s.tasks.map((t) => t.position ?? 0));
-  cloned.position = maxPos + 1;
-  s.tasks.push(cloned);
-
-  if (opts?.open !== false) {
-    openTask(s, cloned.id);
-  }
-  return cloned;
 }

@@ -1,3 +1,4 @@
+import { classifyMultiTurnEvolution } from "../../src/pappEvolution.ts";
 import { BridgeError } from "../codex.ts";
 import {
   STATIC_STREAM_PREFIX,
@@ -164,6 +165,8 @@ export class StreamOpCollector {
   private readonly data: Command;
   private readonly emit: StreamEmit;
 
+  private readonly isPatchMode: boolean;
+
   constructor(
     providerId: ModelProviderId,
     data: Command,
@@ -174,13 +177,17 @@ export class StreamOpCollector {
     this.data = data;
     this.ctx = ctx;
     this.emit = emit;
+    const isMorph =
+      Boolean(data.app) &&
+      classifyMultiTurnEvolution(data.text, data.surfaceContext).mode === "morph";
+    this.isPatchMode = Boolean(data.app) && !isMorph;
     this.validatorSession = createStreamSession({
       runId: ctx.runId,
       surfaceId: ctx.surfaceId,
       baseRevision: ctx.baseRevision,
       lang: ctx.lang,
-      mode: data.app ? "patch" : "create",
-      initialSpec: data.app,
+      mode: this.isPatchMode ? "patch" : "create",
+      initialSpec: this.isPatchMode ? data.app : undefined,
     });
   }
 
@@ -214,7 +221,7 @@ export class StreamOpCollector {
     const startEv = streamEventSchema.parse({
       type: "start",
       ...this.envBase(),
-      mode: this.data.app ? "patch" : "create",
+      mode: this.isPatchMode ? "patch" : "create",
       provider: this.providerId,
     });
     if (!applyStreamEvent(this.validatorSession, startEv).accepted) {

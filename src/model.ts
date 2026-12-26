@@ -45,11 +45,39 @@ export type TaskForkOrigin = {
   at?: number;
 };
 
+export type SnapshotSource = "user" | "pa";
+
+export type TaskPaAutoSnapshotMeta = {
+  checkpointId: string;
+  title: string;
+  createdAt: number;
+  note?: string;
+};
+
+export type PAppBuildingStageEntry = {
+  stage: string;
+  label: string;
+  at: number;
+};
+
+export type PAppBuildingState = {
+  status: "building" | "error";
+  prompt: string;
+  startedAt: number;
+  error?: string;
+  stages?: PAppBuildingStageEntry[];
+};
+
 export type TaskCheckpoint = {
   id: string;
   createdAt: number;
   turnCount: number;
   summary: string;
+  snapshotName?: string;
+  snapshotAt?: number;
+  snapshotSource?: SnapshotSource;
+  snapshotNote?: string;
+  /** Legacy fields preserved for 100% lossless deserialization compatibility. */
   bookmarkName?: string;
   bookmarkedAt?: number;
   uiChoices?: Record<string, unknown>;
@@ -79,6 +107,8 @@ export type Task = (
   bindings?: import("./ui/datasets.ts").DataBinding[];
   checkpoints?: TaskCheckpoint[];
   forkedFrom?: TaskForkOrigin;
+  lastPaAutoSnapshot?: TaskPaAutoSnapshotMeta;
+  building?: PAppBuildingState;
 };
 export type Workspace = {
   personal: import("./scenes.ts").Personal;

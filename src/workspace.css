@@ -55,18 +55,13 @@ kbd {
   gap: 6px 10px;
   margin-top: 18px;
 }
-.suggestions button,
-.homeBack {
+.suggestions button {
   padding: 7px 11px;
   border-radius: 999px;
   color: var(--sub);
   font-size: 13px;
   text-align: left;
   overflow-wrap: anywhere;
-}
-.homeBack {
-  margin-top: 24px;
-  color: var(--accent);
 }
 .settingsList,
 .cmdList {
@@ -745,6 +740,80 @@ nav .recents .spaceTitle .clearRecentBtn.armed:hover {
   white-space: nowrap;
 }
 
+.paSnapshotPill {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #edf8f3;
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+  color: var(--dark);
+  font-size: 12px;
+  max-width: 100%;
+}
+.paSnapshotPill svg {
+  color: var(--accent);
+  flex: none;
+}
+.paSnapshotPillText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: min(360px, 60vw);
+}
+.paSnapshotPillLink {
+  height: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 0;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--dark);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.paSnapshotPillLink:hover {
+  background: var(--accent);
+  color: #ffffff;
+}
+.paSnapshotPillDismiss {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.paSnapshotPillDismiss:hover {
+  background: rgba(15, 23, 42, 0.08);
+  color: var(--ink);
+}
+.bmCardTitleRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.snapshotPaBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #e9f6f0;
+  color: var(--dark);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.snapshotPaBadge svg {
+  color: var(--accent);
+}
 .bookmarkCapsuleStrip {
   display: flex;
   align-items: center;

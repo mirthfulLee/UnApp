@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import {
   Archive,
   ArrowLeft,
-  Bookmark,
   CalendarDays,
+  Camera,
   ChevronRight,
   Columns2,
   Ellipsis,
@@ -20,6 +20,7 @@ import { local, tr } from "./i18n";
 
 export type SurfaceSplitBookmark = {
   id: string;
+  snapshotName?: string;
   bookmarkName?: string;
 };
 
@@ -162,10 +163,11 @@ export function SurfaceActionMenu({
                 role="menuitem"
                 className="surfaceMenuItem"
                 data-surface-bookmark=""
+                data-surface-snapshot=""
                 onClick={() => runAndClose(onBookmarks)}
               >
-                <Bookmark size={15} />
-                <span>{local("Bookmarks & history", "书签与历史")}</span>
+                <Camera size={15} />
+                <span>{local("Snapshots & history", "快照与历史")}</span>
                 {bookmarkCount > 0 && (
                   <b className="surfaceMenuCount">{bookmarkCount}</b>
                 )}
@@ -295,7 +297,7 @@ export function SurfaceActionMenu({
                 <>
                   <div className="surfaceMenuSep" role="separator" />
                   <div className="surfaceMenuHead">
-                    {local("Compare with bookmark", "与本窗口书签对比")}
+                    {local("Compare with snapshot", "与本窗口快照对比")}
                   </div>
                   {taskBookmarks.map((cp) => (
                     <button
@@ -304,10 +306,11 @@ export function SurfaceActionMenu({
                       role="menuitem"
                       className="surfaceMenuItem"
                       data-split-option-bookmark={cp.id}
+                      data-split-option-snapshot={cp.id}
                       onClick={() => runAndClose(() => onCompareBookmark(cp.id))}
                     >
-                      <Bookmark size={14} />
-                      <span>{cp.bookmarkName}</span>
+                      <Camera size={14} />
+                      <span>{cp.snapshotName || cp.bookmarkName}</span>
                     </button>
                   ))}
                 </>
