@@ -25,15 +25,16 @@ import {
   type ServicePluginCategoryId,
 } from "./servicePluginTypes";
 import {
+  IMAP_PRESET_ICON_FILES,
   IMAP_PRESET_OPTIONS,
   PLUGIN_FIELD_LABELS,
   categoryTitle,
   friendlyPluginTestResult,
   matchesPluginQuery,
   pluginBrandMeta,
-  pluginBrandSvgDataUri,
   pluginDisplayDescription,
   pluginDisplayName,
+  pluginIconSrc,
   sanitizeUserCopy,
 } from "./serviceStoreCopy";
 import { IconButton, Modal } from "./ui";
@@ -144,8 +145,12 @@ async function apiInvokePlugin(
 function ServiceBrandIcon({ plugin }: { plugin: PublicServicePlugin }) {
   const [broken, setBroken] = useState(false);
   const meta = useMemo(() => pluginBrandMeta(plugin), [plugin.id, plugin.name, plugin.nameZh]);
-  const src = useMemo(() => pluginBrandSvgDataUri(plugin), [plugin.id, plugin.name, plugin.nameZh]);
+  const src = useMemo(() => pluginIconSrc(plugin), [plugin.id, plugin.name, plugin.nameZh]);
   const title = pluginDisplayName(plugin, lang);
+
+  useEffect(() => {
+    setBroken(false);
+  }, [src]);
 
   if (broken) {
     return (
@@ -533,25 +538,38 @@ function PluginConfigCard({
     return (
       <div className="ssConfigBody" data-plugin-config="imap-mail">
         <div className="ssPresetBar" role="group" aria-label={local("Email provider", "选择邮箱")}>
-          {IMAP_PRESET_OPTIONS.map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              className={"ssPresetPill" + (currentPreset === preset.id ? " active" : "")}
-              data-imap-preset={preset.id}
-              aria-pressed={currentPreset === preset.id}
-              onClick={() =>
-                setPrefsDraft((prev) => ({
-                  ...prev,
-                  imapPreset: preset.id,
-                  imapHost: preset.host,
-                  imapPort: preset.port,
-                }))
-              }
-            >
-              {lang === "zh" ? preset.label.zh : preset.label.en}
-            </button>
-          ))}
+          {IMAP_PRESET_OPTIONS.map((preset) => {
+            const presetIcon = IMAP_PRESET_ICON_FILES[preset.id];
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                className={"ssPresetPill" + (currentPreset === preset.id ? " active" : "")}
+                data-imap-preset={preset.id}
+                aria-pressed={currentPreset === preset.id}
+                onClick={() =>
+                  setPrefsDraft((prev) => ({
+                    ...prev,
+                    imapPreset: preset.id,
+                    imapHost: preset.host,
+                    imapPort: preset.port,
+                  }))
+                }
+              >
+                {presetIcon && (
+                  <img
+                    className="ssPresetIcon"
+                    src={`/plugin-icons/${presetIcon}`}
+                    alt=""
+                    width={16}
+                    height={16}
+                    aria-hidden="true"
+                  />
+                )}
+                <span>{lang === "zh" ? preset.label.zh : preset.label.en}</span>
+              </button>
+            );
+          })}
         </div>
 
         <div className="ssFormGrid">

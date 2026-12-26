@@ -628,28 +628,28 @@ test.describe("Phase 3B Product Purity, Three-Tier Headerless Shell (R5-R12), 3-
     await page.goto(`${PROD_PURITY_ORIGIN}/?scope=purity-r7-${Date.now()}`);
     await expect(page.locator("[data-pa]")).toBeVisible();
 
-    const agentPicker = page.locator("[data-window-agent-picker]");
-    const modelPicker = page.locator("[data-window-model-picker]");
-    const effortPicker = page.locator("[data-window-effort-picker]");
+    const pickerTrigger = page.locator("[data-agent-model-trigger]");
+    const pickerPopover = page.locator("[data-agent-model-popover]");
 
-    // 1. Window 1: choose Antigravity -> Gemini 4 Carbon -> High effort
-    await expect(agentPicker).toHaveAttribute("data-selected-agent", "codex");
-    await agentPicker.click();
-    await page.locator('[data-window-agent-option="antigravity"]').click();
-    await expect(agentPicker).toHaveAttribute("data-selected-agent", "antigravity");
+    // R24: Only 1 unified pill button exposed (zero separate model/effort dropdown buttons)
+    await expect(pickerTrigger).toHaveCount(1);
+    await expect(pickerTrigger).toHaveAttribute("data-selected-agent", "codex");
+    await expect(pickerTrigger).toHaveText("Codex");
 
-    await expect(modelPicker).toBeVisible();
-    await modelPicker.click();
-    await page.locator('[data-window-model-option="gemini-4-carbon"]').click();
-    await expect(modelPicker).toHaveAttribute(
-      "data-selected-model",
-      "gemini-4-carbon",
-    );
+    // 1. Window 1: open unified popover -> choose Antigravity -> Gemini 4 Carbon -> High effort
+    await pickerTrigger.click();
+    await expect(pickerPopover).toBeVisible();
+    await pickerPopover.locator('[data-window-agent-option="antigravity"]').click();
+    await expect(pickerTrigger).toHaveAttribute("data-selected-agent", "antigravity");
 
-    await expect(effortPicker).toBeVisible();
-    await effortPicker.click();
-    await page.locator('[data-window-effort-option="high"]').click();
-    await expect(effortPicker).toHaveAttribute("data-selected-effort", "high");
+    await pickerPopover.locator('[data-window-model-option="gemini-4-carbon"]').click();
+    await expect(pickerTrigger).toHaveAttribute("data-selected-model", "gemini-4-carbon");
+
+    await pickerPopover.locator('[data-window-effort-option="high"]').click();
+    await expect(pickerTrigger).toHaveAttribute("data-selected-effort", "high");
+    await page.keyboard.press("Escape");
+    await expect(pickerPopover).toBeHidden();
+    await expect(pickerTrigger).toContainText("Antigravity · Gemini 4 Carbon · High");
 
     await page.locator("[data-pa]").fill("Build Alpha app");
     await page.locator(".composer .send").click();
@@ -657,16 +657,14 @@ test.describe("Phase 3B Product Purity, Three-Tier Headerless Shell (R5-R12), 3-
 
     // 2. Window 2 (+ New): choose Codex -> GPT-5.3 Codex -> Extra high effort
     await page.locator("[data-new-view]").click();
-    await expect(agentPicker).toHaveAttribute("data-selected-agent", "codex");
-    await modelPicker.click();
-    await page.locator('[data-window-model-option="gpt-5.3-codex"]').click();
-    await effortPicker.click();
-    await page.locator('[data-window-effort-option="xhigh"]').click();
-    await expect(modelPicker).toHaveAttribute(
-      "data-selected-model",
-      "gpt-5.3-codex",
-    );
-    await expect(effortPicker).toHaveAttribute("data-selected-effort", "xhigh");
+    await expect(pickerTrigger).toHaveAttribute("data-selected-agent", "codex");
+    await pickerTrigger.click();
+    await expect(pickerPopover).toBeVisible();
+    await pickerPopover.locator('[data-window-model-option="gpt-5.3-codex"]').click();
+    await pickerPopover.locator('[data-window-effort-option="xhigh"]').click();
+    await page.keyboard.press("Escape");
+    await expect(pickerTrigger).toHaveAttribute("data-selected-model", "gpt-5.3-codex");
+    await expect(pickerTrigger).toHaveAttribute("data-selected-effort", "xhigh");
 
     await page.locator("[data-pa]").fill("Build Beta app");
     await page.locator(".composer .send").click();
@@ -677,43 +675,31 @@ test.describe("Phase 3B Product Purity, Three-Tier Headerless Shell (R5-R12), 3-
       .locator("aside .recents button", { hasText: "Alpha Tracker" })
       .first()
       .click();
-    await expect(agentPicker).toHaveAttribute("data-selected-agent", "antigravity");
-    await expect(modelPicker).toHaveAttribute(
-      "data-selected-model",
-      "gemini-4-carbon",
-    );
-    await expect(effortPicker).toHaveAttribute("data-selected-effort", "high");
+    await expect(pickerTrigger).toHaveAttribute("data-selected-agent", "antigravity");
+    await expect(pickerTrigger).toHaveAttribute("data-selected-model", "gemini-4-carbon");
+    await expect(pickerTrigger).toHaveAttribute("data-selected-effort", "high");
 
     await page
       .locator("aside .recents button", { hasText: "Beta Board" })
       .first()
       .click();
-    await expect(agentPicker).toHaveAttribute("data-selected-agent", "codex");
-    await expect(modelPicker).toHaveAttribute(
-      "data-selected-model",
-      "gpt-5.3-codex",
-    );
-    await expect(effortPicker).toHaveAttribute("data-selected-effort", "xhigh");
+    await expect(pickerTrigger).toHaveAttribute("data-selected-agent", "codex");
+    await expect(pickerTrigger).toHaveAttribute("data-selected-model", "gpt-5.3-codex");
+    await expect(pickerTrigger).toHaveAttribute("data-selected-effort", "xhigh");
 
     await page.reload();
     await expect(page.locator(".studio h1")).toHaveText("Beta Board");
-    await expect(agentPicker).toHaveAttribute("data-selected-agent", "codex");
-    await expect(modelPicker).toHaveAttribute(
-      "data-selected-model",
-      "gpt-5.3-codex",
-    );
-    await expect(effortPicker).toHaveAttribute("data-selected-effort", "xhigh");
+    await expect(pickerTrigger).toHaveAttribute("data-selected-agent", "codex");
+    await expect(pickerTrigger).toHaveAttribute("data-selected-model", "gpt-5.3-codex");
+    await expect(pickerTrigger).toHaveAttribute("data-selected-effort", "xhigh");
 
     await page
       .locator("aside .recents button", { hasText: "Alpha Tracker" })
       .first()
       .click();
-    await expect(agentPicker).toHaveAttribute("data-selected-agent", "antigravity");
-    await expect(modelPicker).toHaveAttribute(
-      "data-selected-model",
-      "gemini-4-carbon",
-    );
-    await expect(effortPicker).toHaveAttribute("data-selected-effort", "high");
+    await expect(pickerTrigger).toHaveAttribute("data-selected-agent", "antigravity");
+    await expect(pickerTrigger).toHaveAttribute("data-selected-model", "gemini-4-carbon");
+    await expect(pickerTrigger).toHaveAttribute("data-selected-effort", "high");
 
     // 4. Verify outgoing /api/intent requests carried exact { agentId, modelId, effort }!
     expect(capturedIntents).toEqual([
@@ -731,14 +717,16 @@ test.describe("Phase 3B Product Purity, Three-Tier Headerless Shell (R5-R12), 3-
       },
     ]);
 
-    // 5. Switch Window 1 to Claude (supportsEffort: false) -> effort picker auto-hides & resets!
-    await agentPicker.click();
-    await page.locator('[data-window-agent-option="claude"]').click();
-    await expect(agentPicker).toHaveAttribute("data-selected-agent", "claude");
-    await expect(modelPicker).toHaveAttribute("data-selected-model", "");
-    await expect(effortPicker).toHaveCount(0);
+    // 5. Switch Window 1 to Claude (supportsEffort: false) -> effort section auto-hides & resets!
+    await pickerTrigger.click();
+    await expect(pickerPopover).toBeVisible();
+    await pickerPopover.locator('[data-window-agent-option="claude"]').click();
+    await expect(pickerTrigger).toHaveAttribute("data-selected-agent", "claude");
+    await expect(pickerTrigger).toHaveAttribute("data-selected-model", "");
+    await expect(pickerPopover.locator("[data-agent-effort-section]")).toHaveCount(0);
+    await page.keyboard.press("Escape");
 
-    // 6. Verify 390px mobile viewport triplet picker has ZERO horizontal overflow
+    // 6. Verify 390px mobile viewport unified picker has ZERO horizontal overflow
     await page.setViewportSize({ width: 390, height: 844 });
     const overflow = await page.evaluate(
       () =>
@@ -806,18 +794,22 @@ test.describe("Phase 3B Product Purity, Three-Tier Headerless Shell (R5-R12), 3-
       // Local folder access must NOT appear as a service plugin
       await expect(store.locator('[data-plugin-card="local-files"]')).toHaveCount(0);
 
-      // Verify all 26 brand icons load cleanly offline with zero broken images
-      const allIconsLoaded = await store
-        .locator("img[data-plugin-icon]")
-        .evaluateAll((imgs) =>
-          imgs.length === 26 &&
-          imgs.every(
-            (img) =>
-              (img as HTMLImageElement).complete &&
-              (img as HTMLImageElement).naturalWidth > 0,
+      // Verify all 26 brand icons load cleanly from /plugin-icons/ with crisp dimensions (>= 32px)
+      await expect
+        .poll(async () =>
+          store.locator("img[data-plugin-icon]").evaluateAll((imgs) =>
+            imgs.length === 26 &&
+            imgs.every((el) => {
+              const img = el as HTMLImageElement;
+              return (
+                img.getAttribute("src")?.startsWith("/plugin-icons/") &&
+                img.complete &&
+                img.naturalWidth >= 32
+              );
+            }),
           ),
-        );
-      expect(allIconsLoaded).toBe(true);
+        )
+        .toBe(true);
 
       // Simulate onError on first icon -> seamlessly falls back to SVG monogram badge
       await store
@@ -930,9 +922,10 @@ test.describe("Phase 3B Product Purity, Three-Tier Headerless Shell (R5-R12), 3-
       await expect(folderSection.locator("[data-allowed-dir-item]")).toHaveCount(1);
       await page.keyboard.press("Escape");
 
-      // Composer shows folder picker dropdown -> pick authorized folder -> send request -> verify localDir carried!
-      const folderBtn = page.locator("[data-composer-folder-picker]");
+      // Composer shows pure-icon folder trigger -> pick authorized folder -> chip appears & localDir carried!
+      const folderBtn = page.locator("[data-composer-folder-trigger]");
       await expect(folderBtn).toBeVisible();
+      expect((await folderBtn.innerText()).trim()).toBe("");
       await folderBtn.click();
       await page
         .locator("[data-composer-folder-menu] [data-composer-folder-option]")
@@ -940,6 +933,7 @@ test.describe("Phase 3B Product Purity, Three-Tier Headerless Shell (R5-R12), 3-
         .click();
       const selectedDirAttr = await folderBtn.getAttribute("data-selected-local-dir");
       expect(selectedDirAttr).toBeTruthy();
+      await expect(page.locator("[data-composer-folder-chip]")).toBeVisible();
 
       await page.locator("[data-pa]").fill("整理这个文件夹里的笔记");
       await page.locator(".composer .send").click();
@@ -976,5 +970,284 @@ test.describe("Phase 3B Product Purity, Three-Tier Headerless Shell (R5-R12), 3-
     } finally {
       rmSync(tempLocalFolder, { recursive: true, force: true });
     }
+  });
+
+  test("Batch #5 (R23–R27): Single top-right icon menu, merged agent/model/effort popover, no New line button, icon-only Attach & Folder, real 26+5 plugin icons, 390px zero-overflow & zero jargon", async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(msg.text());
+    });
+
+    const sentTexts: string[] = [];
+    await page.route("**/*", async (route) => {
+      const req = route.request();
+      const u = new URL(req.url());
+      if (u.origin !== PROD_PURITY_ORIGIN) return route.abort();
+      if (u.pathname === "/api/status") {
+        return route.fulfill({
+          json: {
+            activeAgentId: "codex",
+            defaultAgentId: "codex",
+            enabledAgentIds: ["codex", "antigravity", "claude"],
+            codex: { available: true, detail: "Ready" },
+            agents: [
+              {
+                id: "codex",
+                name: "Codex",
+                vendor: "OpenAI",
+                category: "subscription",
+                kind: "codex",
+                available: true,
+                detectedTransport: "app-server",
+                transports: ["app-server"],
+                capabilities: {
+                  streaming: true,
+                  jsonSchema: true,
+                  attachments: true,
+                  readOnlyIsolation: "sandbox",
+                },
+                detail: "Codex ready",
+              },
+              {
+                id: "antigravity",
+                name: "Google Antigravity",
+                vendor: "Google",
+                category: "subscription",
+                kind: "acp",
+                available: true,
+                detectedTransport: "acp",
+                transports: ["acp"],
+                capabilities: {
+                  streaming: true,
+                  jsonSchema: true,
+                  attachments: true,
+                  readOnlyIsolation: "protocol",
+                },
+                detail: "Antigravity ready",
+              },
+              {
+                id: "claude",
+                name: "Claude Code",
+                vendor: "Anthropic",
+                category: "subscription",
+                kind: "claude",
+                available: true,
+                detectedTransport: "claude-cli",
+                transports: ["acp", "claude-cli"],
+                capabilities: {
+                  streaming: true,
+                  jsonSchema: true,
+                  attachments: true,
+                  readOnlyIsolation: "protocol",
+                },
+                detail: "Claude ready",
+              },
+            ],
+          },
+        });
+      }
+      if (u.pathname === "/api/agents/models") {
+        const agentId = u.searchParams.get("agentId") ?? "codex";
+        if (agentId === "antigravity") {
+          return route.fulfill({
+            json: {
+              agentId: "antigravity",
+              defaultModelId: "gemini-4-neon",
+              supportsEffort: true,
+              defaultEffort: "medium",
+              source: "cache",
+              models: [
+                {
+                  id: "gemini-4-neon",
+                  label: "Gemini Neon",
+                  isDefault: true,
+                  efforts: ["low", "medium", "high", "xhigh"],
+                  defaultEffort: "medium",
+                },
+                {
+                  id: "gemini-4-carbon",
+                  label: "Gemini Carbon",
+                  efforts: ["low", "medium", "high"],
+                  defaultEffort: "medium",
+                },
+              ],
+            },
+          });
+        }
+        return route.fulfill({
+          json: {
+            agentId,
+            defaultModelId: "gpt-5.4",
+            supportsEffort: agentId === "codex",
+            defaultEffort: agentId === "codex" ? "high" : undefined,
+            source: "cache",
+            models: [
+              {
+                id: "gpt-5.4",
+                label: "GPT-5.4",
+                isDefault: true,
+                efforts: agentId === "codex" ? ["low", "medium", "high", "xhigh"] : [],
+                defaultEffort: agentId === "codex" ? "high" : undefined,
+              },
+            ],
+          },
+        });
+      }
+      if (u.pathname === "/api/intent") {
+        const body = req.postDataJSON() as { text: string };
+        sentTexts.push(body.text);
+        return route.fulfill({
+          json: {
+            intent: {
+              action: "createList",
+              title: "Minimal UI Checklist",
+              items: ["Clean top-right menu", "Unified picker"],
+            },
+          },
+        });
+      }
+      return route.continue();
+    });
+
+    await page.setViewportSize({ width: 1440, height: 920 });
+    await page.goto(`${PROD_PURITY_ORIGIN}/?scope=batch5-${Date.now()}`);
+    await expect(page.locator("[data-pa]")).toBeVisible();
+
+    // R25: Zero "New line" / "换行" buttons exist in the composer
+    await expect(page.locator('button[aria-label*="New line"], button[aria-label*="换行"]')).toHaveCount(0);
+
+    // R24 & R26: Bottom control bar exposes ONLY 1 agent/model pill + icon-only attach & folder + send
+    const composerBar = page.locator("[data-composer-bar]");
+    await expect(composerBar).toBeVisible();
+    await expect(composerBar.locator("[data-agent-model-trigger]")).toHaveCount(1);
+    const attachBtn = composerBar.locator("[data-composer-attach]");
+    const folderBtn = composerBar.locator("[data-composer-folder-trigger]");
+    await expect(attachBtn).toBeVisible();
+    await expect(folderBtn).toBeVisible();
+    expect((await attachBtn.innerText()).trim()).toBe("");
+    expect((await folderBtn.innerText()).trim()).toBe("");
+
+    // Clicking unified agent/model pill allows switching assistant + model + effort in one popover
+    const agentTrigger = composerBar.locator("[data-agent-model-trigger]");
+    await agentTrigger.click();
+    const ampPopover = page.locator("[data-agent-model-popover]");
+    await expect(ampPopover).toBeVisible();
+    await ampPopover.locator('[data-window-agent-option="antigravity"]').click();
+    await ampPopover.locator('[data-window-model-option="gemini-4-carbon"]').click();
+    await ampPopover.locator('[data-window-effort-option="high"]').click();
+    await page.keyboard.press("Escape");
+    await expect(ampPopover).toBeHidden();
+    await expect(agentTrigger).toContainText("Antigravity · Gemini Carbon · High");
+
+    // R25: Shift+Enter inserts newline and grows textarea; composing Enter does NOT send; Enter sends!
+    const textarea = page.locator("[data-pa]");
+    await textarea.fill("Line one");
+    const hBefore = await textarea.evaluate((el) => el.clientHeight);
+    await textarea.press("Shift+Enter");
+    await page.keyboard.type("Line two");
+    await expect(textarea).toHaveValue("Line one\nLine two");
+    const hAfter = await textarea.evaluate((el) => el.clientHeight);
+    expect(hAfter).toBeGreaterThan(hBefore);
+    await textarea.dispatchEvent("keydown", {
+      key: "Enter",
+      code: "Enter",
+      isComposing: true,
+      bubbles: true,
+    });
+    expect(sentTexts).toHaveLength(0);
+    await textarea.press("Enter");
+    await page.getByRole("button", { name: "Apply changes", exact: true }).click();
+    await expect(page.locator(".checklist h1")).toHaveText("Minimal UI Checklist");
+    expect(sentTexts).toEqual(["Line one\nLine two"]);
+
+    // R23: Top-right action strip exposes STRICTLY 1 icon-only button!
+    const surfaceActions = page.locator("[data-surface-actions]");
+    await expect(surfaceActions).toBeVisible();
+    await expect(surfaceActions.locator(":scope > button")).toHaveCount(1);
+    const menuTrigger = surfaceActions.locator("[data-surface-menu-trigger]");
+    await expect(menuTrigger).toBeVisible();
+    expect((await menuTrigger.innerText()).trim()).toBe("");
+
+    // Open single top-right menu -> verify all grouped actions & Escape/outside dismiss
+    await menuTrigger.click();
+    const surfaceMenu = page.locator("[data-surface-menu]");
+    await expect(surfaceMenu).toBeVisible();
+    for (const sel of [
+      "[data-surface-pin]",
+      "[data-surface-bookmark]",
+      "[data-surface-fork]",
+      "[data-surface-split]",
+      "[data-surface-share]",
+      "[data-surface-rename]",
+      "[data-surface-close]",
+    ]) {
+      await expect(surfaceMenu.locator(sel)).toBeVisible();
+    }
+    await page.keyboard.press("Escape");
+    await expect(surfaceMenu).toBeHidden();
+
+    // Reopen menu & verify Fork works cleanly and auto-closes menu
+    await menuTrigger.click();
+    await page.locator("[data-surface-fork]").click();
+    await expect(surfaceMenu).toBeHidden();
+    await expect(page.locator(".checklist h1")).toContainText("Minimal UI Checklist · Branch");
+
+    // R27: Service Market loads all 26 built-in real/high-res static icons + 5 IMAP preset icons
+    await page.locator("[data-pa-rail] [data-services-trigger]").click();
+    const store = page.locator("[data-service-store]");
+    await expect(store).toBeVisible();
+    await expect
+      .poll(async () =>
+        store.locator("img[data-plugin-icon]").evaluateAll((imgs) =>
+          imgs.length === 26 &&
+          imgs.every((el) => {
+            const img = el as HTMLImageElement;
+            return (
+              img.getAttribute("src")?.startsWith("/plugin-icons/") &&
+              img.complete &&
+              img.naturalWidth >= 32
+            );
+          }),
+        ),
+      )
+      .toBe(true);
+
+    // Expand Universal Email to verify 5 official email provider icons load cleanly
+    await store.locator('[data-plugin-configure-btn="imap-mail"]').click();
+    await expect
+      .poll(async () =>
+        store.locator("img.ssPresetIcon").evaluateAll((imgs) =>
+          imgs.length === 5 &&
+          imgs.every((el) => {
+            const img = el as HTMLImageElement;
+            return (
+              img.getAttribute("src")?.startsWith("/plugin-icons/mail-") &&
+              img.complete &&
+              img.naturalWidth >= 32
+            );
+          }),
+        ),
+      )
+      .toBe(true);
+    await page.keyboard.press("Escape");
+
+    // Verify 390px mobile zero horizontal overflow & zero forbidden engineering jargon
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mobileOverflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth >
+        document.documentElement.clientWidth + 1,
+    );
+    expect(mobileOverflow).toBe(false);
+
+    const visibleText = await page.locator("body").innerText();
+    for (const re of FORBIDDEN_PATTERNS) {
+      expect(visibleText, `Forbidden jargon ${re} leaked in Batch #5 UI`).not.toMatch(re);
+    }
+
+    expect(errors).toEqual([]);
   });
 });

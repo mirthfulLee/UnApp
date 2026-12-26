@@ -1,5 +1,4 @@
-import { useEffect, useState } from "react";
-import * as Dropdown from "@radix-ui/react-dropdown-menu";
+import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Settings } from "lucide-react";
 import { agentDisplayName } from "./agentCatalogUi";
 import { local } from "./i18n";
@@ -64,9 +63,15 @@ export function WindowAgentPicker({
   onSelectEffort,
   onManageAgents,
 }: WindowAgentPickerProps) {
+  const [open, setOpen] = useState(false);
+  const [openBelow, setOpenBelow] = useState(false);
   const [catalog, setCatalog] = useState<AgentModelCatalog | null>(() =>
-    selectedAgentId ? (catalogCache.get(selectedAgentId) ?? null) : null,
+    selectedAgentId
+      ? (catalogCache.get(`${selectedAgentId}::${catalogRefreshKey}`) ?? null)
+      : null,
   );
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!selectedAgentId) {
@@ -106,6 +111,29 @@ export function WindowAgentPicker({
     };
   }, [selectedAgentId, catalogRefreshKey]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!wrapRef.current?.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [open]);
+
   const displayName = selectedAgent
     ? agentDisplayName(selectedAgent)
     : selectedAgentId || local("Select assistant", "选择 AI 助手");
@@ -120,16 +148,23 @@ export function WindowAgentPicker({
     : defaultModel;
   const activeModelLabel = selectedModelId
     ? (activeModel?.label ?? selectedModelId)
-    : (defaultModel?.label ?? local("Default", "默认"));
+    : undefined;
 
   const availableEfforts: ReasoningEffort[] = catalog?.supportsEffort
-    ? (activeModel?.efforts?.length
-        ? activeModel.efforts
-        : defaultModel?.efforts?.length
-          ? defaultModel.efforts
-          : [])
+    ? activeModel?.efforts?.length
+      ? activeModel.efforts
+      : defaultModel?.efforts?.length
+        ? defaultModel.efforts
+        : []
     : [];
   const defaultEffort = activeModel?.defaultEffort ?? catalog?.defaultEffort;
+
+  const summaryParts = [displayName];
+  if (activeModelLabel) summaryParts.push(activeModelLabel);
+  if (selectedEffort && availableEfforts.length > 0) {
+    summaryParts.push(effortDisplayLabel(selectedEffort));
+  }
+  const pillLabel = summaryParts.join(" · ");
 
   const handleModelChange = (nextModelId: string | null) => {
     onSelectModel(nextModelId);
@@ -145,227 +180,180 @@ export function WindowAgentPicker({
   };
 
   return (
-    <div className="windowTriplet" data-window-triplet="">
-      <Dropdown.Root>
-        <Dropdown.Trigger asChild>
-          <button
-            type="button"
-            className="windowAgentBtn"
-            disabled={disabled}
-            data-window-agent-picker=""
-            data-selected-agent={selectedAgentId ?? ""}
-            aria-label={
-              local("Window assistant", "当前窗口助手") + ": " + displayName
-            }
-            title={local(
-              "Switch AI assistant for this window",
-              "切换当前窗口使用的 AI 助手",
-            )}
-          >
-            <span
-              className={"agentDot" + (isReady ? " ready" : " warn")}
-              aria-hidden="true"
-            />
-            <span className="windowAgentName">{displayName}</span>
-            <ChevronDown size={13} />
-          </button>
-        </Dropdown.Trigger>
-        <Dropdown.Portal>
-          <Dropdown.Content
-            align="start"
-            sideOffset={6}
-            className="drop windowAgentMenu"
-            data-window-agent-menu=""
-          >
-            <div className="windowAgentHead">
-              {local("AI assistant for this window", "当前窗口 AI 助手")}
+    <div className="agentModelPicker" ref={wrapRef}>
+      <button
+        ref={triggerRef}
+        type="button"
+        className={"agentModelPill" + (open ? " open" : "")}
+        disabled={disabled}
+        data-agent-model-trigger=""
+        data-selected-agent={selectedAgentId ?? ""}
+        data-selected-model={selectedModelId ?? ""}
+        data-selected-effort={selectedEffort ?? ""}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={local("Assistant & model", "AI 助手与模型") + ": " + pillLabel}
+        title={pillLabel}
+        onClick={() => {
+          if (!open && triggerRef.current) {
+            const rect = triggerRef.current.getBoundingClientRect();
+            const spaceAbove = rect.top;
+            const spaceBelow = window.innerHeight - rect.bottom;
+            setOpenBelow(spaceAbove < 340 && spaceBelow > spaceAbove);
+          }
+          setOpen((v) => !v);
+        }}
+      >
+        <span
+          className={"agentDot" + (isReady ? " ready" : " warn")}
+          aria-hidden="true"
+        />
+        <span className="agentModelPillText">{pillLabel}</span>
+        <ChevronDown size={13} className="agentModelChevron" />
+      </button>
+
+      {open && (
+        <div
+          className={"agentModelPopover" + (openBelow ? " below" : "")}
+          role="dialog"
+          aria-label={local("Assistant & model", "选择 AI 助手与模型")}
+          data-agent-model-popover=""
+        >
+          <div className="ampSection">
+            <div className="ampSectionTitle">
+              {local("AI assistant", "AI 助手")}
             </div>
             {candidates.length === 0 ? (
-              <div className="windowAgentEmpty">
+              <div className="ampEmpty">
                 {local("No enabled assistants yet", "暂无已启用的 AI 助手")}
               </div>
             ) : (
-              candidates.map((agent) => {
-                const isActive = agent.id === selectedAgentId;
-                return (
-                  <Dropdown.Item
-                    key={agent.id}
-                    className="windowAgentItem"
-                    data-window-agent-option={agent.id}
-                    data-selected={String(isActive)}
-                    onSelect={() => onSelectAgent(agent.id)}
-                  >
-                    <span
-                      className={
-                        "agentDot" + (agent.available ? " ready" : " warn")
-                      }
-                      aria-hidden="true"
-                    />
-                    <span className="windowAgentOptionLabel">
-                      {agentDisplayName(agent)}
-                    </span>
-                    {isActive && <Check size={14} className="windowAgentCheck" />}
-                  </Dropdown.Item>
-                );
-              })
-            )}
-            <Dropdown.Separator className="dropSep" />
-            <Dropdown.Item
-              className="windowAgentItem windowAgentManage"
-              data-window-agent-manage="true"
-              onSelect={onManageAgents}
-            >
-              <Settings size={14} />
-              <span>{local("Manage assistants…", "管理候选助手…")}</span>
-            </Dropdown.Item>
-          </Dropdown.Content>
-        </Dropdown.Portal>
-      </Dropdown.Root>
-
-      {models.length > 0 && (
-        <Dropdown.Root>
-          <Dropdown.Trigger asChild>
-            <button
-              type="button"
-              className="windowAgentBtn windowModelBtn"
-              disabled={disabled}
-              data-window-model-picker=""
-              data-selected-model={selectedModelId ?? ""}
-              aria-label={
-                local("Model", "模型") + ": " + activeModelLabel
-              }
-              title={local(
-                "Choose model for this window",
-                "选择当前窗口使用的模型",
-              )}
-            >
-              <span className="windowAgentName">{activeModelLabel}</span>
-              <ChevronDown size={13} />
-            </button>
-          </Dropdown.Trigger>
-          <Dropdown.Portal>
-            <Dropdown.Content
-              align="start"
-              sideOffset={6}
-              className="drop windowAgentMenu"
-              data-window-model-menu=""
-            >
-              <div className="windowAgentHead">
-                {local("Model", "选择模型")}
+              <div className="ampAgentGrid">
+                {candidates.map((agent) => {
+                  const isActive = agent.id === selectedAgentId;
+                  return (
+                    <button
+                      key={agent.id}
+                      type="button"
+                      className={"ampAgentChip" + (isActive ? " active" : "")}
+                      data-window-agent-option={agent.id}
+                      data-selected={String(isActive)}
+                      onClick={() => onSelectAgent(agent.id)}
+                    >
+                      <span
+                        className={
+                          "agentDot" + (agent.available ? " ready" : " warn")
+                        }
+                        aria-hidden="true"
+                      />
+                      <span>{agentDisplayName(agent)}</span>
+                    </button>
+                  );
+                })}
               </div>
-              <Dropdown.Item
-                className="windowAgentItem"
-                data-window-model-option="default"
-                data-selected={String(!selectedModelId)}
-                onSelect={() => handleModelChange(null)}
-              >
-                <span className="windowAgentOptionLabel">
-                  {defaultModel
-                    ? `${local("Default", "默认")} (${defaultModel.label})`
-                    : local("Default", "默认")}
-                </span>
-                {!selectedModelId && (
-                  <Check size={14} className="windowAgentCheck" />
-                )}
-              </Dropdown.Item>
-              <Dropdown.Separator className="dropSep" />
-              {models.map((m) => {
-                const isActive = selectedModelId === m.id;
-                return (
-                  <Dropdown.Item
-                    key={m.id}
-                    className="windowAgentItem"
-                    data-window-model-option={m.id}
-                    data-selected={String(isActive)}
-                    onSelect={() => handleModelChange(m.id)}
-                  >
-                    <span className="windowAgentOptionLabel">{m.label}</span>
-                    {isActive && (
-                      <Check size={14} className="windowAgentCheck" />
-                    )}
-                  </Dropdown.Item>
-                );
-              })}
-            </Dropdown.Content>
-          </Dropdown.Portal>
-        </Dropdown.Root>
-      )}
+            )}
+          </div>
 
-      {availableEfforts.length > 0 && (
-        <Dropdown.Root>
-          <Dropdown.Trigger asChild>
-            <button
-              type="button"
-              className="windowAgentBtn windowEffortBtn"
-              disabled={disabled}
-              data-window-effort-picker=""
-              data-selected-effort={selectedEffort ?? ""}
-              aria-label={
-                local("Thinking effort", "思考强度") +
-                ": " +
-                effortDisplayLabel(selectedEffort ?? "default")
-              }
-              title={local(
-                "Adjust thinking depth for this window",
-                "调节当前窗口的思考深度",
-              )}
-            >
-              <span className="windowAgentName">
-                {selectedEffort
-                  ? `${local("Thinking", "思考")}: ${effortDisplayLabel(selectedEffort)}`
-                  : `${local("Thinking", "思考")}: ${effortDisplayLabel(defaultEffort ?? "default")}`}
-              </span>
-              <ChevronDown size={13} />
-            </button>
-          </Dropdown.Trigger>
-          <Dropdown.Portal>
-            <Dropdown.Content
-              align="start"
-              sideOffset={6}
-              className="drop windowAgentMenu windowEffortMenu"
-              data-window-effort-menu=""
-            >
-              <div className="windowAgentHead">
+          {models.length > 0 && (
+            <div className="ampSection">
+              <div className="ampSectionTitle">{local("Model", "模型")}</div>
+              <div className="ampModelList">
+                <button
+                  type="button"
+                  className={
+                    "ampModelOption" + (!selectedModelId ? " active" : "")
+                  }
+                  data-window-model-option="default"
+                  data-selected={String(!selectedModelId)}
+                  onClick={() => handleModelChange(null)}
+                >
+                  <span className="ampModelLabel">
+                    {defaultModel
+                      ? `${local("Default", "默认")} (${defaultModel.label})`
+                      : local("Default", "默认")}
+                  </span>
+                  {!selectedModelId && (
+                    <Check size={14} className="windowAgentCheck" />
+                  )}
+                </button>
+                {models.map((m) => {
+                  const isActive = selectedModelId === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      className={"ampModelOption" + (isActive ? " active" : "")}
+                      data-window-model-option={m.id}
+                      data-selected={String(isActive)}
+                      onClick={() => handleModelChange(m.id)}
+                    >
+                      <span className="ampModelLabel">{m.label}</span>
+                      {isActive && (
+                        <Check size={14} className="windowAgentCheck" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {availableEfforts.length > 0 && (
+            <div className="ampSection" data-agent-effort-section="">
+              <div className="ampSectionTitle">
                 {local("Thinking effort", "思考强度")}
               </div>
-              <Dropdown.Item
-                className="windowAgentItem"
-                data-window-effort-option="default"
-                data-selected={String(!selectedEffort)}
-                onSelect={() => onSelectEffort(null)}
-              >
-                <span className="windowAgentOptionLabel">
-                  {defaultEffort
-                    ? `${local("Default", "默认")} (${effortDisplayLabel(defaultEffort)})`
-                    : local("Default", "默认")}
-                </span>
-                {!selectedEffort && (
-                  <Check size={14} className="windowAgentCheck" />
-                )}
-              </Dropdown.Item>
-              <Dropdown.Separator className="dropSep" />
-              {availableEfforts.map((eff) => {
-                const isActive = selectedEffort === eff;
-                return (
-                  <Dropdown.Item
-                    key={eff}
-                    className="windowAgentItem"
-                    data-window-effort-option={eff}
-                    data-selected={String(isActive)}
-                    onSelect={() => onSelectEffort(eff)}
-                  >
-                    <span className="windowAgentOptionLabel">
+              <div className="ampEffortSeg" role="group">
+                <button
+                  type="button"
+                  className={
+                    "ampEffortBtn" + (!selectedEffort ? " active" : "")
+                  }
+                  data-window-effort-option="default"
+                  data-selected={String(!selectedEffort)}
+                  title={
+                    defaultEffort
+                      ? `${local("Default", "默认")} (${effortDisplayLabel(defaultEffort)})`
+                      : local("Default", "默认")
+                  }
+                  onClick={() => onSelectEffort(null)}
+                >
+                  {local("Default", "默认")}
+                </button>
+                {availableEfforts.map((eff) => {
+                  const isActive = selectedEffort === eff;
+                  return (
+                    <button
+                      key={eff}
+                      type="button"
+                      className={"ampEffortBtn" + (isActive ? " active" : "")}
+                      data-window-effort-option={eff}
+                      data-selected={String(isActive)}
+                      onClick={() => onSelectEffort(eff)}
+                    >
                       {effortDisplayLabel(eff)}
-                    </span>
-                    {isActive && (
-                      <Check size={14} className="windowAgentCheck" />
-                    )}
-                  </Dropdown.Item>
-                );
-              })}
-            </Dropdown.Content>
-          </Dropdown.Portal>
-        </Dropdown.Root>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="ampFooter">
+            <button
+              type="button"
+              className="ampManageLink"
+              data-window-agent-manage="true"
+              onClick={() => {
+                setOpen(false);
+                onManageAgents();
+              }}
+            >
+              <Settings size={13} />
+              <span>{local("Manage assistants…", "管理候选助手…")}</span>
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );

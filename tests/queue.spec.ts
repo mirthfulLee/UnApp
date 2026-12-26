@@ -175,7 +175,7 @@ test("stop, failure, paused reload and explicit resume on mobile", async ({
   const { at, requests, gates, finish } = await control(p);
   await p.setViewportSize({ width: 320, height: 750 });
   await pa(p).fill("one");
-  await b(p, "New line").click();
+  await pa(p).press("Shift+Enter");
   await expect(pa(p)).toHaveValue("one\n");
   await p.keyboard.type("two");
   await p.locator(".send").click();
@@ -187,7 +187,7 @@ test("stop, failure, paused reload and explicit resume on mobile", async ({
       .locator(".composer")
       .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
   ).toBe(true);
-  await p.locator(".sendTools button").nth(1).click();
+  await p.locator(".sendTools button").first().click();
   await expect(pa(p)).toHaveValue("one\ntwo");
   await finish(0);
   await p.reload();
@@ -339,7 +339,7 @@ test("mobile Chinese edit, cancel, save and newline replace a selection in place
   await pa(p).fill("预留半小时\n记录出差安排");
   await b(p, "编辑请求").first().click();
   await editor(p).fill("字".repeat(280));
-  await b(p, "请求换行").click();
+  await editor(p).press("Shift+Enter");
   await expect(editor(p)).toHaveValue("字".repeat(280));
   await b(p, "取消编辑").click();
   await b(p, "编辑请求").first().click();
@@ -348,7 +348,7 @@ test("mobile Chinese edit, cancel, save and newline replace a selection in place
   await editor(p).evaluate((el: HTMLTextAreaElement) =>
     el.setSelectionRange(7, 8),
   );
-  await b(p, "请求换行").click();
+  await editor(p).press("Shift+Enter");
   await p.keyboard.insertText("再");
   await expect(editor(p)).toHaveValue("列出周一的会议\n再按时间排序");
   await p.mouse.move(0, 0);

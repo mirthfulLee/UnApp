@@ -647,6 +647,51 @@ function escapeXml(value: string): string {
     .replace(/"/g, "&quot;");
 }
 
+export const BUILTIN_PLUGIN_ICON_FILES: Readonly<Record<string, string>> = {
+  "web-search": "web-search.svg",
+  "social-guides": "social-guides.png",
+  wikipedia: "wikipedia.png",
+  "hackernews-reddit": "hackernews-reddit.png",
+  arxiv: "arxiv.png",
+  "rss-feeds": "rss-feeds.svg",
+  "maps-routing": "maps-routing.svg",
+  amap: "amap.png",
+  "google-maps": "google-maps.png",
+  weather: "weather.svg",
+  "exchange-rates": "exchange-rates.svg",
+  "shopping-compare": "shopping-compare.svg",
+  "cn-shopping": "cn-shopping.png",
+  "amazon-shopping": "amazon-shopping.png",
+  "apple-mail-calendar": "apple-mail-calendar.png",
+  "imap-mail": "imap-mail.svg",
+  "google-workspace": "google-workspace.png",
+  feishu: "feishu.png",
+  "wecom-dingtalk": "wecom-dingtalk.png",
+  notion: "notion.png",
+  "slack-telegram": "slack-telegram.png",
+  linear: "linear.png",
+  bilibili: "bilibili.png",
+  youtube: "youtube.png",
+  douban: "douban.png",
+  github: "github.png",
+};
+
+export const IMAP_PRESET_ICON_FILES: Readonly<Record<string, string>> = {
+  qq: "mail-qq.png",
+  "163": "mail-163.png",
+  gmail: "mail-gmail.png",
+  outlook: "mail-outlook.png",
+  icloud: "mail-icloud.svg",
+};
+
+export function pluginIconSrc(
+  plugin: Pick<PublicServicePlugin, "id" | "name" | "nameZh">,
+): string {
+  const staticFile = BUILTIN_PLUGIN_ICON_FILES[plugin.id];
+  if (staticFile) return `/plugin-icons/${staticFile}`;
+  return pluginBrandSvgDataUri(plugin);
+}
+
 /**
  * Generates a crisp, self-contained SVG data URI brand badge for any built-in
  * or custom service plugin. Works 100% offline with zero CSP violations.

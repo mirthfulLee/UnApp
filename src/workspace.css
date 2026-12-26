@@ -32,29 +32,33 @@ kbd {
   background: white;
 }
 .home {
-  max-width: 730px;
-  padding: clamp(30px, 18vh, 190px) 30px 30px;
+  max-width: 720px;
+  padding: clamp(32px, 17vh, 176px) 28px 30px;
   margin: auto;
   text-align: center;
 }
 .home h1 {
-  font-size: 30px;
-  margin: 16px 0 28px;
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin: 14px 0 24px;
 }
 .home .composer {
-  min-height: 68px;
-  font-size: 16px;
+  min-height: 92px;
+  font-size: 15px;
+  text-align: left;
 }
 .suggestions {
   display: flex;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 4px 12px;
-  margin-top: 20px;
+  gap: 6px 10px;
+  margin-top: 18px;
 }
 .suggestions button,
 .homeBack {
-  padding: 8px;
+  padding: 7px 11px;
+  border-radius: 999px;
   color: var(--sub);
   font-size: 13px;
   text-align: left;
@@ -571,71 +575,32 @@ nav .findCmd {
   }
 }
 
-.surfaceActionStrip {
-  flex-wrap: wrap;
-}
-.surfacePillBtn {
-  height: 30px;
-  padding: 0 10px;
-  gap: 5px;
-  border-radius: 8px;
-  border: 1px solid var(--edge);
-  background: #ffffff;
-  color: #354441;
-  font-size: 12.5px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-.surfacePillBtn:hover:not(:disabled) {
-  border-color: #9ecac0;
-  background: #f2f8f5;
-  color: var(--dark);
-}
-.surfacePillBtn.active {
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-  background: var(--tint);
-  color: var(--dark);
-}
-.surfacePillBtn svg {
-  width: 14px;
-  height: 14px;
-}
-.surfacePillCount {
-  font-size: 11px;
-  font-weight: 600;
-  background: var(--accent);
-  color: #fff;
-  border-radius: 999px;
-  padding: 0 5px;
-  line-height: 1.45;
-}
-
 .forkOriginBar {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin: 4px 0 8px;
-  padding: 3px 10px;
+  gap: 5px;
+  margin: 0 0 8px;
+  padding: 2px 8px;
   border-radius: 999px;
-  background: #f2f6f4;
+  background: #f4f7f6;
   color: var(--sub);
-  font-size: 12px;
+  font-size: 11.5px;
   max-width: 100%;
 }
 .forkOriginBar svg {
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
   color: var(--accent);
   flex: none;
 }
 .forkOriginLink {
   height: auto;
   padding: 0;
-  font-size: 12px;
-  color: var(--dark);
+  font-size: 11.5px;
+  color: var(--sub);
   font-weight: 500;
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent);
   text-underline-offset: 2px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -656,43 +621,43 @@ nav .findCmd {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
-  margin: 6px 0 10px;
-  padding: 6px 10px;
-  border-radius: 10px;
-  background: #f6faf8;
-  border: 1px solid var(--line);
+  gap: 5px;
+  margin: 2px 0 10px;
+  padding: 2px 0;
 }
 .bmStripLabel {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   font-size: 11.5px;
-  font-weight: 600;
-  color: var(--sub);
+  font-weight: 500;
+  color: var(--muted);
   margin-right: 2px;
 }
 .bmCapsule,
 .bmCapsuleManage {
-  height: 26px;
-  padding: 0 10px;
+  height: 25px;
+  padding: 0 9px;
   border-radius: 999px;
   font-size: 12px;
-  border: 1px solid var(--edge);
-  background: #ffffff;
+  border: 0;
+  background: #f2f6f4;
   color: var(--ink);
   gap: 4px;
 }
 .bmCapsule.active {
   background: var(--accent);
-  border-color: var(--accent);
   color: #ffffff;
   font-weight: 600;
 }
 .bmCapsuleManage {
-  border-style: dashed;
-  color: var(--sub);
+  background: transparent;
+  color: var(--muted);
   margin-left: auto;
+}
+.bmCapsuleManage:hover {
+  background: #edf2ef;
+  color: var(--ink);
 }
 .bmCapsuleManage svg {
   width: 12px;
@@ -899,12 +864,6 @@ nav .findCmd {
   }
   .splitWorkspace .splitPane.mobileHidden {
     display: none;
-  }
-  .surfacePillBtn span {
-    display: none;
-  }
-  .surfacePillBtn {
-    padding: 0 8px;
   }
 }
 

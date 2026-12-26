@@ -11,8 +11,6 @@ import {
 } from "react";
 import {
   ArrowUp,
-  ChevronDown,
-  CornerDownLeft,
   FileText,
   FolderOpen,
   Paperclip,
@@ -79,15 +77,6 @@ function useMessage(
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
-  function newline() {
-    const el = area.current!;
-    const a = el.selectionStart,
-      b = el.selectionEnd;
-    if (composing.current || value.length - b + a >= 280) return;
-    el.setRangeText("\n", a, b, "end");
-    set(el.value);
-    el.focus();
-  }
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (
       composing.current ||
@@ -120,7 +109,6 @@ function useMessage(
         set(e.target.value),
       onKeyDown,
     },
-    newline,
   };
 }
 
@@ -133,7 +121,7 @@ function Revision({
   text: string;
   title: string;
 }) {
-  const { field, newline } = useMessage(
+  const { field } = useMessage(
     text,
     q.updateRevision,
     q.saveRevision,
@@ -143,12 +131,6 @@ function Revision({
     <div className="revision">
       <div className="row">
         <span title={title}>{title}</span>
-        <IconButton
-          label={local("New line in request", "请求换行")}
-          onClick={newline}
-        >
-          <CornerDownLeft />
-        </IconButton>
         <IconButton
           label={local("Cancel edit", "取消编辑")}
           onClick={q.cancelRevision}
@@ -304,7 +286,7 @@ export function Composer({
     if (files.length) void addFiles(files);
   }
 
-  const { field, newline } = useMessage(value, set, submit);
+  const { field } = useMessage(value, set, submit);
   const source = (id: string) => {
     const item = s.tasks.find((t) => t.id === id);
     return item ? displayName(item) : tr("新任务");
@@ -400,6 +382,9 @@ export function Composer({
     dispatchSubmit();
   }
   const other = q.policy === "queue" ? "interrupt" : "queue";
+  const selectedDir = folderPicker?.selectedDir;
+  const hasTrayItems = attachments.length > 0 || Boolean(selectedDir);
+
   return (
     <div className="composerWrap">
       {focusTargetLabel && (
@@ -454,12 +439,33 @@ export function Composer({
           </button>
         </div>
       )}
-      {attachments.length > 0 && (
+      {hasTrayItems && (
         <div
           className="attachTray"
-          data-composer-attachments="true"
-          aria-label={local("Attached files", "已添加的附件")}
+          data-composer-attachments={attachments.length > 0 ? "true" : undefined}
+          aria-label={local("Attached context", "已添加的附件与文件夹")}
         >
+          {selectedDir && folderPicker && (
+            <div
+              className="attachChip folderChip"
+              data-composer-folder-chip=""
+              title={selectedDir}
+            >
+              <FolderOpen size={14} className="folderChipIcon" />
+              <span className="folderChipName">
+                {folderBaseName(selectedDir)}
+              </span>
+              <button
+                type="button"
+                className="attRemove"
+                data-composer-folder-clear=""
+                aria-label={local("Remove linked folder", "取消关联文件夹")}
+                onClick={() => folderPicker.onSelectDir(null)}
+              >
+                <X size={13} />
+              </button>
+            </div>
+          )}
           {attachments.map((att) => (
             <div
               key={att.id}
@@ -594,127 +600,115 @@ export function Composer({
           enterKeyHint="send"
           onPaste={onPaste}
         />
-        <div className="sendTools">
-          <IconButton label={local("New line", "换行")} onClick={newline}>
-            <CornerDownLeft />
-          </IconButton>
-          {running && (
-            <>
-              <IconButton label={tr("停止生成")} onClick={q.stop}>
-                <Square size={14} fill="currentColor" />
-              </IconButton>
-              <IconButton
-                label={other === "interrupt" ? interrupt : queue}
-                disabled={!canSend}
-                onClick={() => dispatchSubmit(other)}
-              >
-                {other === "interrupt" ? <Zap /> : <ListPlus />}
-              </IconButton>
-            </>
-          )}
-          <button
-            className="send"
-            type="submit"
-            disabled={!canSend}
-            aria-label={sendLabel}
-            title={sendLabel}
-          >
-            {!running && !pending.length ? (
-              <ArrowUp />
-            ) : !running || q.policy === "queue" ? (
-              <ListPlus />
-            ) : (
-              <Zap />
-            )}
-          </button>
-        </div>
-      </form>
-      <div className="composerAttachBar">
-        {agentPicker && <WindowAgentPicker {...agentPicker} />}
-        <div className="composerRightTools">
-          {folderPicker &&
-            (folderPicker.allowedDirs.length > 0 ? (
+        <div className="composerBar" data-composer-bar="">
+          <div className="composerLeftTools">
+            {agentPicker && <WindowAgentPicker {...agentPicker} />}
+            <button
+              type="button"
+              className="composerIconBtn"
+              data-composer-attach=""
+              data-composer-attach-btn="true"
+              aria-label={local(
+                "Attach image or file",
+                "添加图片或文件附件",
+              )}
+              title={local(
+                "Attach file or paste image",
+                "添加文件或粘贴图片",
+              )}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Paperclip size={16} />
+            </button>
+            {folderPicker && (
               <Dropdown.Root>
                 <Dropdown.Trigger asChild>
                   <button
                     type="button"
                     className={
-                      "composerFolderBtn" +
-                      (folderPicker.selectedDir ? " active" : "")
+                      "composerIconBtn" + (selectedDir ? " active" : "")
                     }
                     disabled={folderPicker.disabled}
+                    data-composer-folder-trigger=""
                     data-composer-folder-picker=""
-                    data-selected-local-dir={folderPicker.selectedDir ?? ""}
+                    data-selected-local-dir={selectedDir ?? ""}
                     aria-label={
-                      folderPicker.selectedDir
+                      selectedDir
                         ? local("Linked folder", "已关联文件夹") +
                           ": " +
-                          folderBaseName(folderPicker.selectedDir)
+                          folderBaseName(selectedDir)
                         : local("Link local folder", "关联本地文件夹")
                     }
                     title={
-                      folderPicker.selectedDir ||
-                      local(
-                        "Attach an allowed local folder (read-only)",
-                        "关联已授权的本地文件夹（只读）",
-                      )
+                      selectedDir
+                        ? `${local("Linked folder", "已关联文件夹")}: ${selectedDir}`
+                        : local(
+                            "Link an allowed local folder (read-only)",
+                            "关联本地文件夹（只读）",
+                          )
                     }
                   >
-                    <FolderOpen size={13} />
-                    <span className="composerFolderLabel">
-                      {folderPicker.selectedDir
-                        ? folderBaseName(folderPicker.selectedDir)
-                        : local("Folder", "关联文件夹")}
-                    </span>
-                    <ChevronDown size={12} />
+                    <FolderOpen size={16} />
                   </button>
                 </Dropdown.Trigger>
                 <Dropdown.Portal>
                   <Dropdown.Content
-                    align="end"
-                    sideOffset={6}
+                    align="start"
+                    side="top"
+                    sideOffset={8}
                     className="drop windowAgentMenu composerFolderMenu"
                     data-composer-folder-menu=""
                   >
                     <div className="windowAgentHead">
                       {local("Read-only local folder", "关联本地文件夹（只读）")}
                     </div>
-                    <Dropdown.Item
-                      className="windowAgentItem"
-                      data-composer-folder-option="none"
-                      data-selected={String(!folderPicker.selectedDir)}
-                      onSelect={() => folderPicker.onSelectDir(null)}
-                    >
-                      <span className="windowAgentOptionLabel">
-                        {local("No folder", "不关联文件夹")}
-                      </span>
-                      {!folderPicker.selectedDir && (
-                        <Check size={14} className="windowAgentCheck" />
-                      )}
-                    </Dropdown.Item>
-                    <Dropdown.Separator className="dropSep" />
-                    {folderPicker.allowedDirs.map((dir) => {
-                      const isActive = folderPicker.selectedDir === dir;
-                      return (
+                    {folderPicker.allowedDirs.length > 0 ? (
+                      <>
                         <Dropdown.Item
-                          key={dir}
                           className="windowAgentItem"
-                          data-composer-folder-option={dir}
-                          data-selected={String(isActive)}
-                          title={dir}
-                          onSelect={() => folderPicker.onSelectDir(dir)}
+                          data-composer-folder-option="none"
+                          data-selected={String(!selectedDir)}
+                          onSelect={() => folderPicker.onSelectDir(null)}
                         >
-                          <FolderOpen size={13} />
-                          <span className="composerFolderItemText">
-                            <strong>{folderBaseName(dir)}</strong>
-                            <small>{dir}</small>
+                          <span className="windowAgentOptionLabel">
+                            {local("No folder", "不关联文件夹")}
                           </span>
-                          {isActive && (
+                          {!selectedDir && (
                             <Check size={14} className="windowAgentCheck" />
                           )}
                         </Dropdown.Item>
-                      );
-                    })}
+                        <Dropdown.Separator className="dropSep" />
+                        {folderPicker.allowedDirs.map((dir) => {
+                          const isActive = selectedDir === dir;
+                          return (
+                            <Dropdown.Item
+                              key={dir}
+                              className="windowAgentItem"
+                              data-composer-folder-option={dir}
+                              data-selected={String(isActive)}
+                              title={dir}
+                              onSelect={() => folderPicker.onSelectDir(dir)}
+                            >
+                              <FolderOpen size={14} />
+                              <span className="composerFolderItemText">
+                                <strong>{folderBaseName(dir)}</strong>
+                                <small>{dir}</small>
+                              </span>
+                              {isActive && (
+                                <Check size={14} className="windowAgentCheck" />
+                              )}
+                            </Dropdown.Item>
+                          );
+                        })}
+                      </>
+                    ) : (
+                      <div className="windowAgentEmpty">
+                        {local(
+                          "No folders allowed yet. Add one in Settings.",
+                          "尚未授权本地文件夹，可前往设置添加。",
+                        )}
+                      </div>
+                    )}
                     <Dropdown.Separator className="dropSep" />
                     <Dropdown.Item
                       className="windowAgentItem windowAgentManage"
@@ -723,41 +717,47 @@ export function Composer({
                     >
                       <Settings size={14} />
                       <span>
-                        {local("Manage allowed folders…", "管理授权文件夹…")}
+                        {local("Manage allowed folders…", "管理允许的文件夹…")}
                       </span>
                     </Dropdown.Item>
                   </Dropdown.Content>
                 </Dropdown.Portal>
               </Dropdown.Root>
-            ) : (
-              <button
-                type="button"
-                className="attachBtn"
-                disabled={folderPicker.disabled}
-                data-composer-folder-setup="true"
-                aria-label={local("Link local folder", "关联本地文件夹")}
-                title={local(
-                  "Add an allowed folder in Settings",
-                  "前往设置添加允许访问的本地文件夹",
-                )}
-                onClick={folderPicker.onManageFolders}
-              >
-                <FolderOpen size={13} />
-                <span>{local("Link folder", "关联文件夹")}</span>
-              </button>
-            ))}
-          <button
-            type="button"
-            className="attachBtn"
-            data-composer-attach-btn="true"
-            aria-label={local("Attach image or text file", "添加图片或文本/数据附件")}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <Paperclip size={13} />
-            <span>{local("Attach file / paste image", "添加文件 / 粘贴图片")}</span>
-          </button>
+            )}
+          </div>
+          <div className="sendTools">
+            {running && (
+              <>
+                <IconButton label={tr("停止生成")} onClick={q.stop}>
+                  <Square size={14} fill="currentColor" />
+                </IconButton>
+                <IconButton
+                  label={other === "interrupt" ? interrupt : queue}
+                  disabled={!canSend}
+                  onClick={() => dispatchSubmit(other)}
+                >
+                  {other === "interrupt" ? <Zap /> : <ListPlus />}
+                </IconButton>
+              </>
+            )}
+            <button
+              className="send"
+              type="submit"
+              disabled={!canSend}
+              aria-label={sendLabel}
+              title={sendLabel}
+            >
+              {!running && !pending.length ? (
+                <ArrowUp size={17} />
+              ) : !running || q.policy === "queue" ? (
+                <ListPlus size={17} />
+              ) : (
+                <Zap size={17} />
+              )}
+            </button>
+          </div>
         </div>
-      </div>
+      </form>
     </div>
   );
 }

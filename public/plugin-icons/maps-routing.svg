@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="land" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#DCFCE7"/>
+      <stop offset="100%" stop-color="#BBF7D0"/>
+    </linearGradient>
+    <linearGradient id="pin" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <clipPath id="r"><rect width="64" height="64" rx="15"/></clipPath>
+  </defs>
+  <g clip-path="url(#r)">
+    <rect width="64" height="64" fill="url(#land)"/>
+    <path d="M-4 44 L22 30 L42 36 L68 18 L68 68 L-4 68 Z" fill="#93C5FD" opacity="0.65"/>
+    <path d="M-4 18 L68 50" stroke="#FFFFFF" stroke-width="7"/>
+    <path d="M18 -4 L44 68" stroke="#FDE68A" stroke-width="6"/>
+    <path d="M10 56 C22 44 26 42 34 34" fill="none" stroke="#10B981" stroke-width="4.5" stroke-linecap="round"/>
+    <path d="M36 12 C28.8 12 23 17.8 23 25 C23 34.5 36 46 36 46 C36 46 49 34.5 49 25 C49 17.8 43.2 12 36 12 Z" fill="url(#pin)" stroke="#FFFFFF" stroke-width="2.5"/>
+    <circle cx="36" cy="24.5" r="5" fill="#FFFFFF"/>
+  </g>
+</svg>

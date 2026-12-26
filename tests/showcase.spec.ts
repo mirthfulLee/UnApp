@@ -114,7 +114,8 @@ test("Zero-config 1-min Showcase: archetypes, streaming Op Patch, multi-view dyn
   await p.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);
 
-  // Pin the GitHub PR Board via inline surface action & reload (auto SQLite persistence active)
+  // Pin the GitHub PR Board via the single top-right surface menu & reload (auto SQLite persistence active)
+  await p.locator("[data-surface-menu-trigger]").click();
   await p.locator("[data-surface-pin]").click();
   await p.getByRole("button", { name: /App with records|Resume task/ }).first().click();
 

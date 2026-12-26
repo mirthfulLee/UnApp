@@ -8,6 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+- **Minimalist Surface & Composer UI (`src/SurfaceActionMenu.tsx`, `src/WindowAgentPicker.tsx`, `src/Composer.tsx`)**:
+  - Collapsed the top-right surface action strip into a single borderless icon button (`⋯`) with a grouped popover menu (Pin, Bookmarks & history, Fork, Split view submenu, Share, Rename, Close).
+  - Merged the per-window AI assistant, model, and thinking-effort selectors into one compact pill button and unified upward/downward popover (auto-hiding effort controls when unsupported).
+  - Removed the redundant New line button (`Shift + Enter` inserts newlines and auto-grows; `Enter` submits with IME composition protection) and streamlined Attach and Folder into clean icon-only buttons with a removable linked-folder chip above the composer.
+- **Official Static App Icons in Service Market (`public/plugin-icons/`, `src/ServiceStorePanel.tsx`)**:
+  - Replaced generated monogram badges for all 26 built-in service plugins and 5 universal email presets (QQ, 163, Gmail, Outlook, iCloud) with crisp local static official app icons under `public/plugin-icons/` (`<= 8 KB` each, `< 150 KB` total, zero JS bundle growth).
+
 ### Added
 - **Named Bookmarks, Bounded Checkpoints & Multi-Granularity Fork (`src/checkpoints.ts`, `src/BookmarkHistoryModal.tsx`)**:
   - Automatically captures up to 12 rolling lightweight snapshots per view while permanently protecting every user-named bookmark from eviction.

@@ -171,7 +171,8 @@ test.describe("Phase 4D: Named Bookmarks, Fork, Split View & Standalone Interact
     await expect(page.locator(".studio")).toContainText("Studio Headphones");
     await expect(page.locator(".studio")).toContainText("Travel Earbuds");
 
-    // 2. R19: Save a custom named bookmark ("1500 Budget Final")
+    // 2. R19: Save a custom named bookmark ("1500 Budget Final") via single top-right menu
+    await page.locator("[data-surface-menu-trigger]").click();
     await page.locator("[data-surface-bookmark]").click();
     const bmModal = page.locator("[data-bookmark-modal]");
     await expect(bmModal).toBeVisible();
@@ -247,6 +248,7 @@ test.describe("Phase 4D: Named Bookmarks, Fork, Split View & Standalone Interact
     await expect(page.locator(".studio")).not.toContainText("Desk Mat");
 
     // 7. R20: Main Canvas Split View (Left = Gadget Shortlist, Right = Trip Packing)
+    await page.locator("[data-surface-menu-trigger]").click();
     await page.locator("[data-surface-split]").click();
     const splitMenu = page.locator("[data-split-menu]");
     await expect(splitMenu).toBeVisible();
@@ -318,6 +320,7 @@ test.describe("Phase 4D: Named Bookmarks, Fork, Split View & Standalone Interact
     await expect(page.locator('[data-split-view="false"]')).toBeVisible();
 
     // 8. R21: Share standalone interactive .html snapshot & verify real offline interactivity!
+    await page.locator("[data-surface-menu-trigger]").click();
     const [download] = await Promise.all([
       page.waitForEvent("download"),
       page.locator("[data-surface-share]").click(),

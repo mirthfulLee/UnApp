@@ -9,12 +9,10 @@ import {
 } from "react";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import {
-  Archive,
   ArrowLeft,
   ArrowLeftRight,
   Bookmark,
   CalendarClock,
-  CalendarDays,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -32,7 +30,6 @@ import {
   PanelLeft,
   PanelsTopLeft,
   Pin,
-  PinOff,
   Plus,
   RefreshCw,
   Route,
@@ -41,7 +38,6 @@ import {
   Share2,
   ShoppingBag,
   Sparkles,
-  SquarePen,
   Store,
   TriangleAlert,
   X,
@@ -201,6 +197,11 @@ const PaProfileModal = lazy(() =>
 const BookmarkHistoryModal = lazy(() =>
   import("./BookmarkHistoryModal").then((m) => ({
     default: m.BookmarkHistoryModal,
+  })),
+);
+const SurfaceActionMenu = lazy(() =>
+  import("./SurfaceActionMenu").then((m) => ({
+    default: m.SurfaceActionMenu,
   })),
 );
 const loadShareSnapshot = () => import("./shareSnapshot");
@@ -1986,248 +1987,61 @@ export function App() {
                       }
                     >
                       {task && (
-                        <div className="surfaceActionStrip" data-surface-actions="">
-                          <button
-                            type="button"
-                            className={
-                              "surfacePillBtn" +
-                              (taskBookmarks.length ? " active" : "")
-                            }
-                            data-surface-bookmark=""
-                            aria-label={local("Bookmarks", "书签")}
-                            title={local("Bookmarks & history", "书签与历史节点")}
-                            onClick={() => show("bookmarks")}
-                          >
-                            <Bookmark size={14} />
-                            <span>{local("Bookmark", "书签")}</span>
-                            {taskBookmarks.length > 0 && (
-                              <b className="surfacePillCount">
-                                {taskBookmarks.length}
-                              </b>
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            className="surfacePillBtn"
-                            data-surface-fork=""
-                            aria-label={local("Fork view", "分叉")}
-                            title={local("Fork into an independent branch", "分叉为独立新窗口")}
-                            onClick={() =>
+                        <Suspense fallback={<div className="surfaceActionStrip" />}>
+                          <SurfaceActionMenu
+                            isPinned={Boolean(task.pin || pinnedScene)}
+                            pinLabel={pinLabel}
+                            pinDisabled={command("pin").disabled}
+                            onPin={command("pin").run}
+                            bookmarkCount={taskBookmarks.length}
+                            onBookmarks={() => show("bookmarks")}
+                            onFork={() =>
                               handleForkTask(task.id, {
                                 checkpointId: activeLeftCheckpoint?.id,
                               })
                             }
-                          >
-                            <GitBranch size={14} />
-                            <span>{local("Fork", "分叉")}</span>
-                          </button>
-                          <Dropdown.Root>
-                            <Dropdown.Trigger asChild>
-                              <button
-                                type="button"
-                                className={
-                                  "surfacePillBtn" + (isSplitOpen ? " active" : "")
-                                }
-                                data-surface-split=""
-                                aria-label={local("Split view", "分屏")}
-                                title={local("Side-by-side split view", "左右分屏对比")}
-                              >
-                                <Columns2 size={14} />
-                                <span>{local("Split", "分屏")}</span>
-                              </button>
-                            </Dropdown.Trigger>
-                            <Dropdown.Portal>
-                              <Dropdown.Content
-                                align="end"
-                                sideOffset={6}
-                                className="drop splitMenu"
-                                data-split-menu=""
-                              >
-                                {isSplitOpen && (
-                                  <>
-                                    <Dropdown.Item
-                                      data-split-menu-close=""
-                                      onSelect={handleCloseSplit}
-                                    >
-                                      <X size={15} />
-                                      {local("Close split view", "关闭左右分屏")}
-                                    </Dropdown.Item>
-                                    <Dropdown.Separator className="dropSep" />
-                                  </>
-                                )}
-                                <Dropdown.Item
-                                  data-split-option-fork=""
-                                  onSelect={() =>
-                                    handleForkTask(task.id, {
-                                      checkpointId: activeLeftCheckpoint?.id,
-                                      openInSplit: true,
-                                    })
-                                  }
-                                >
-                                  <GitBranch size={15} />
-                                  {local(
-                                    "Fork & open on right",
-                                    "分叉并在右侧分屏打开",
-                                  )}
-                                </Dropdown.Item>
-                                {taskBookmarks.length > 0 && (
-                                  <>
-                                    <Dropdown.Separator className="dropSep" />
-                                    <div className="splitMenuHead">
-                                      {local(
-                                        "Compare with bookmark",
-                                        "与本窗口书签对比",
-                                      )}
-                                    </div>
-                                    {taskBookmarks.map((cp) => (
-                                      <Dropdown.Item
-                                        key={cp.id}
-                                        data-split-option-bookmark={cp.id}
-                                        onSelect={() =>
-                                          handleOpenInSplit({
-                                            kind: "bookmark",
-                                            taskId: task.id,
-                                            checkpointId: cp.id,
-                                          })
-                                        }
-                                      >
-                                        <Bookmark size={14} />
-                                        {cp.bookmarkName}
-                                      </Dropdown.Item>
-                                    ))}
-                                  </>
-                                )}
-                                {otherSplitCandidates.length > 0 && (
-                                  <>
-                                    <Dropdown.Separator className="dropSep" />
-                                    <div className="splitMenuHead">
-                                      {local(
-                                        "Open another view on right",
-                                        "在右侧打开其他界面",
-                                      )}
-                                    </div>
-                                    {otherSplitCandidates.slice(0, 8).map((cand) => (
-                                      <Dropdown.Item
-                                        key={cand.id}
-                                        data-split-option-task={cand.id}
-                                        onSelect={() =>
-                                          handleOpenInSplit({
-                                            kind: "task",
-                                            taskId: cand.id,
-                                          })
-                                        }
-                                      >
-                                        <PanelsTopLeft size={14} />
-                                        {displayName(cand)}
-                                      </Dropdown.Item>
-                                    ))}
-                                  </>
-                                )}
-                              </Dropdown.Content>
-                            </Dropdown.Portal>
-                          </Dropdown.Root>
-                          <button
-                            type="button"
-                            className="surfacePillBtn"
-                            data-surface-share=""
-                            aria-label={local("Share", "分享")}
-                            title={local(
-                              "Download standalone interactive .html page",
-                              "一键脱敏导出独立可交互 .html 小网页",
-                            )}
-                            onClick={() =>
+                            isSplitOpen={isSplitOpen}
+                            onCloseSplit={handleCloseSplit}
+                            onForkInSplit={() =>
+                              handleForkTask(task.id, {
+                                checkpointId: activeLeftCheckpoint?.id,
+                                openInSplit: true,
+                              })
+                            }
+                            taskBookmarks={taskBookmarks}
+                            onCompareBookmark={(cpId) =>
+                              handleOpenInSplit({
+                                kind: "bookmark",
+                                taskId: task.id,
+                                checkpointId: cpId,
+                              })
+                            }
+                            otherSplitCandidates={otherSplitCandidates.map((cand) => ({
+                              id: cand.id,
+                              title: displayName(cand),
+                            }))}
+                            onOpenTaskInSplit={(candId) =>
+                              handleOpenInSplit({
+                                kind: "task",
+                                taskId: candId,
+                              })
+                            }
+                            onShare={() =>
                               void handleShareTask(
                                 leftRenderedTask,
                                 activeLeftCheckpoint?.bookmarkName,
                               )
                             }
-                          >
-                            <Share2 size={14} />
-                            <span>{local("Share", "分享")}</span>
-                          </button>
-                          <IconButton
-                            data-surface-pin=""
-                            label={pinLabel}
-                            {...bind("pin")}
-                          >
-                            {task.pin || pinnedScene ? (
-                              <PinOff size={16} />
-                            ) : (
-                              <Pin size={16} />
-                            )}
-                          </IconButton>
-                          {plan && (
-                            <IconButton
-                              className="narrow"
-                              label={tr("查看日程")}
-                              onClick={() => show("timeline")}
-                            >
-                              <CalendarDays size={16} />
-                            </IconButton>
-                          )}
-                          <Dropdown.Root>
-                            <Dropdown.Trigger asChild>
-                              <button
-                                type="button"
-                                className="icon"
-                                data-surface-more=""
-                                aria-label={tr("更多选项")}
-                              >
-                                <Ellipsis size={16} />
-                              </button>
-                            </Dropdown.Trigger>
-                            <Dropdown.Portal>
-                              <Dropdown.Content
-                                align="end"
-                                sideOffset={6}
-                                className="drop"
-                              >
-                                <Dropdown.Item
-                                  onSelect={() => show("bookmarks")}
-                                >
-                                  <Bookmark />
-                                  {local("Bookmarks & history", "书签与历史节点")}
-                                </Dropdown.Item>
-                                <Dropdown.Item
-                                  onSelect={() =>
-                                    handleForkTask(task.id, {
-                                      checkpointId: activeLeftCheckpoint?.id,
-                                    })
-                                  }
-                                >
-                                  <GitBranch />
-                                  {local("Fork view", "分叉当前界面")}
-                                </Dropdown.Item>
-                                <Dropdown.Item
-                                  onSelect={() =>
-                                    void handleShareTask(
-                                      leftRenderedTask,
-                                      activeLeftCheckpoint?.bookmarkName,
-                                    )
-                                  }
-                                >
-                                  <Share2 />
-                                  {local("Share standalone HTML", "分享独立网页 (.html)")}
-                                </Dropdown.Item>
-                                <Dropdown.Separator className="dropSep" />
-                                <Dropdown.Item {...bind("pin")}>
-                                  {task.pin || pinnedScene ? <PinOff /> : <Pin />}
-                                  {task.pin || pinnedScene
-                                    ? local("Unpin", "取消固定")
-                                    : local("Pin to favorites", "固定到常用")}
-                                </Dropdown.Item>
-                                <Dropdown.Item {...bind("rename")}>
-                                  <SquarePen />
-                                  {command("rename").label}
-                                </Dropdown.Item>
-                                <Dropdown.Item {...bind("archive")}>
-                                  <Archive />
-                                  {closeTask}
-                                </Dropdown.Item>
-                              </Dropdown.Content>
-                            </Dropdown.Portal>
-                          </Dropdown.Root>
-                        </div>
+                            renameLabel={command("rename").label}
+                            renameDisabled={command("rename").disabled}
+                            onRename={command("rename").run}
+                            closeLabel={closeTask}
+                            closeDisabled={command("archive").disabled}
+                            onClose={command("archive").run}
+                            showTimeline={Boolean(plan)}
+                            onTimeline={() => show("timeline")}
+                          />
+                        </Suspense>
                       )}
                       {task?.forkedFrom && (
                         <div
@@ -2465,10 +2279,9 @@ export function App() {
                       </div>
                       <div className="splitPaneControls">
                         {rightCheckpoint && (
-                          <button
-                            type="button"
-                            className="secondary bmMiniBtn"
+                          <IconButton
                             data-split-right-fork=""
+                            label={local("Fork bookmark", "从此书签分叉")}
                             onClick={() =>
                               handleForkTask(rightLiveTask.id, {
                                 checkpointId: rightCheckpoint.id,
@@ -2476,9 +2289,8 @@ export function App() {
                               })
                             }
                           >
-                            <GitBranch size={13} />
-                            {local("Fork", "分叉")}
-                          </button>
+                            <GitBranch size={15} />
+                          </IconButton>
                         )}
                         <IconButton
                           data-split-swap=""
