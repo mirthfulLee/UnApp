@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  BarChart3,
   CalendarClock,
   ClipboardList,
   Ellipsis,
@@ -53,8 +54,6 @@ import {
   getTaskCheckpoints,
   getTaskSnapshots,
   materializeCheckpointTask,
-  removeTaskBookmark,
-  renameTaskBookmark,
 } from "./checkpoints";
 import { clearEphemeralMiniRows } from "./attachments";
 import {
@@ -107,11 +106,9 @@ import type {
 } from "./pinnedRefresh";
 import {
   isTestDemoUiEnabled,
-  modeKey,
   post,
   savedMode,
   savedStreamMode,
-  saveStreamMode,
   statuses,
   type Mode,
   type ReasoningEffort,
@@ -121,7 +118,7 @@ import {
   resolveWindowAgentState,
   type AgentPoolSnapshot,
 } from "./agentCatalogUi";
-import { IconButton, Modal, type Update } from "./ui";
+import { IconButton, type Update } from "./ui";
 import {
   extractReadOnlyParams,
   popCrossAppReturn,
@@ -138,26 +135,19 @@ import type {
 import type { ContextMenuAnchor } from "./SidebarContextMenus";
 import type { DeleteConfirmTarget } from "./DeleteConfirmModal";
 
-const Commands = lazy(() =>
-  import("./CommandsPalette").then((m) => ({ default: m.Commands })),
+import type { AppOverlayId } from "./AppOverlays";
+
+const AppOverlays = lazy(() =>
+  import("./AppOverlays").then((m) => ({ default: m.AppOverlays })),
 );
 const PreparePanel = lazy(() =>
   import("./PreparePanelView").then((m) => ({ default: m.PreparePanel })),
 );
-const Transcript = lazy(() =>
-  import("./TranscriptModal").then((m) => ({ default: m.Transcript })),
-);
 const ConversationButton = lazy(() =>
   import("./Transcript.tsx").then((m) => ({ default: m.ConversationButton })),
 );
-const PersonalCenter = lazy(() =>
-  import("./PersonalCenter").then((m) => ({ default: m.PersonalCenter })),
-);
 const DecisionBoard = lazy(() =>
   import("./DecisionBoard").then((m) => ({ default: m.DecisionBoard })),
-);
-const TeamPanel = lazy(() =>
-  import("./TeamPanel").then((m) => ({ default: m.TeamPanel })),
 );
 
 const Explorer = lazy(() => import("./Explorer").then((m) => ({ default: m.Explorer })));
@@ -169,41 +159,17 @@ const Checklist = lazy(() =>
 const FlowBoard = lazy(() =>
   import("./FlowBoard").then((m) => ({ default: m.FlowBoard })),
 );
-const Connections = lazy(() =>
-  import("./FlowBoard").then((m) => ({ default: m.Connections })),
-);
-const ShowcasePanel = lazy(() =>
-  import("./ShowcasePanel").then((m) => ({ default: m.ShowcasePanel })),
-);
-const HarnessPanel = lazy(() =>
-  import("./HarnessPanel").then((m) => ({ default: m.HarnessPanel })),
-);
-const RuntimeSettingsPanel = lazy(() =>
-  import("./RuntimeSettingsPanel").then((m) => ({ default: m.RuntimeSettingsPanel })),
-);
-const ServiceStoreModal = lazy(() =>
-  import("./ServiceStorePanel").then((m) => ({ default: m.ServiceStoreModal })),
-);
-const AuthUnlockModal = lazy(() =>
-  import("./AuthUnlockModal").then((m) => ({ default: m.AuthUnlockModal })),
-);
-const ModePicker = lazy(() =>
-  import("./ModePicker").then((m) => ({ default: m.ModePicker })),
-);
 const Studio = lazy(() =>
   import("./StudioView").then((m) => ({ default: m.Studio })),
-);
-const PaProfileModal = lazy(() =>
-  import("./PaProfileModal").then((m) => ({ default: m.PaProfileModal })),
-);
-const BookmarkHistoryModal = lazy(() =>
-  import("./BookmarkHistoryModal").then((m) => ({
-    default: m.BookmarkHistoryModal,
-  })),
 );
 const PAppBuildingStage = lazy(() =>
   import("./PAppBuildingStage").then((m) => ({
     default: m.PAppBuildingStage,
+  })),
+);
+const PAppTimelineRail = lazy(() =>
+  import("./PAppTimelineRail").then((m) => ({
+    default: m.PAppTimelineRail,
   })),
 );
 const SurfaceBanners = lazy(() =>
@@ -221,44 +187,6 @@ const SurfaceActionMenu = lazy(() =>
     default: m.SurfaceActionMenu,
   })),
 );
-const PinPAppDialog = lazy(() =>
-  import("./AppSecondaryDialogs").then((m) => ({ default: m.PinPAppDialog })),
-);
-const GoalExamplesDialog = lazy(() =>
-  import("./AppSecondaryDialogs").then((m) => ({
-    default: m.GoalExamplesDialog,
-  })),
-);
-const ResetWorkspaceDialog = lazy(() =>
-  import("./AppSecondaryDialogs").then((m) => ({
-    default: m.ResetWorkspaceDialog,
-  })),
-);
-const RenamePAppDialog = lazy(() =>
-  import("./AppSecondaryDialogs").then((m) => ({
-    default: m.RenamePAppDialog,
-  })),
-);
-const HistoryPAppsDialog = lazy(() =>
-  import("./AppSecondaryDialogs").then((m) => ({
-    default: m.HistoryPAppsDialog,
-  })),
-);
-const PAppContextMenu = lazy(() =>
-  import("./SidebarContextMenus").then((m) => ({
-    default: m.PAppContextMenu,
-  })),
-);
-const PaContextMenu = lazy(() =>
-  import("./SidebarContextMenus").then((m) => ({
-    default: m.PaContextMenu,
-  })),
-);
-const DeleteConfirmModal = lazy(() =>
-  import("./DeleteConfirmModal").then((m) => ({
-    default: m.DeleteConfirmModal,
-  })),
-);
 const loadShareSnapshot = () => import("./shareSnapshot");
 const Lazy = ({ children }: { children: ReactNode }) => (
   <Suspense fallback={null}>{children}</Suspense>
@@ -268,30 +196,7 @@ type SplitPaneTarget =
   | { kind: "task"; taskId: string }
   | { kind: "bookmark"; taskId: string; checkpointId: string };
 
-type Overlay =
-  | "team"
-  | "paCreate"
-  | "paEdit"
-  | "library"
-  | "transcript"
-  | "sidebar"
-  | "settings"
-  | "serviceStore"
-  | "commands"
-  | "help"
-  | "pin"
-  | "bookmarks"
-  | "history"
-  | "goal"
-  | "about"
-  | "reset"
-  | "rename"
-  | "timeline"
-  | "services"
-  | "personal"
-  | "showcase"
-  | "harness"
-  | null;
+type Overlay = AppOverlayId;
 
 const defaultPinRefreshKey = "personal-agent.pin-refresh-default.1";
 function readDefaultPinRefresh(): PinRefreshInterval {
@@ -1296,6 +1201,7 @@ export function App() {
               onSelectModel: selectWindowModel,
               onSelectEffort: selectWindowEffort,
               onManageAgents: () => openSettings("agents"),
+              onOpenUsage: () => openSettings("usage"),
             }
           : undefined
       }
@@ -1523,6 +1429,11 @@ export function App() {
       id: "agents",
       label: local("Manage AI assistants", "管理 AI 助手"),
       run: () => openSettings("agents"),
+    },
+    {
+      id: "usage",
+      label: local("Usage & quotas", "用量与额度"),
+      run: () => openSettings("usage"),
     },
     ...(hasSoul
       ? [openAction("personal", tr("个人智能")), openAction("library", tr("场景库"))]
@@ -1753,6 +1664,16 @@ export function App() {
               onClick={() => show("serviceStore")}
             >
               <Store size={17} />
+            </button>
+            <button
+              type="button"
+              className="paRailUsage"
+              data-pa-rail-usage-mobile=""
+              aria-label={local("Usage", "用量")}
+              title={local("Usage & quotas", "用量与额度")}
+              onClick={() => openSettings("usage")}
+            >
+              <BarChart3 size={17} />
             </button>
             <button
               type="button"
@@ -2078,6 +1999,19 @@ export function App() {
           </button>
           <button
             type="button"
+            className={
+              "paRailUsage" +
+              (overlay === "settings" && settingsTab === "usage" ? " active" : "")
+            }
+            data-pa-rail-usage=""
+            aria-label={local("Usage", "用量")}
+            title={local("Usage & quotas", "用量与额度")}
+            onClick={() => openSettings("usage")}
+          >
+            <BarChart3 size={18} />
+          </button>
+          <button
+            type="button"
             className="paRailSettings"
             data-settings-trigger=""
             aria-label={settings}
@@ -2394,6 +2328,33 @@ export function App() {
                     </div>
                   )}
                 </div>
+                {task &&
+                  leftRenderedTask &&
+                  !task.building &&
+                  ((task.turns?.length ?? 0) > 0 ||
+                    (task.checkpoints?.length ?? 0) > 0) && (
+                    <Lazy>
+                      <PAppTimelineRail
+                        task={task}
+                        pane="left"
+                        activePreviewId={activeLeftCheckpoint?.id}
+                        onSelectPreview={(cpId) =>
+                          setLeftPreview(
+                            cpId ? { taskId: task.id, checkpointId: cpId } : null,
+                          )
+                        }
+                        onSaveSnapshot={(cpId, name) => {
+                          update((n) => {
+                            const cur = n.tasks.find((x) => x.id === task.id);
+                            if (cur) bookmarkTaskState(cur, name, cpId);
+                          });
+                        }}
+                        onForkCheckpoint={(cpId) =>
+                          handleForkTask(task.id, { checkpointId: cpId })
+                        }
+                      />
+                    </Lazy>
+                  )}
               </div>
               {isSplitOpen && rightRenderedTask && rightLiveTask && (
                 <Suspense
@@ -2432,6 +2393,47 @@ export function App() {
                     }}
                     onSwapSplit={handleSwapSplit}
                     onCloseSplit={handleCloseSplit}
+                    rail={
+                      !rightLiveTask.building &&
+                      ((rightLiveTask.turns?.length ?? 0) > 0 ||
+                        (rightLiveTask.checkpoints?.length ?? 0) > 0) ? (
+                        <Lazy>
+                          <PAppTimelineRail
+                            task={rightLiveTask}
+                            pane="right"
+                            activePreviewId={rightCheckpoint?.id}
+                            onSelectPreview={(cpId) =>
+                              setSplitRight(
+                                cpId
+                                  ? {
+                                      kind: "bookmark",
+                                      taskId: rightLiveTask.id,
+                                      checkpointId: cpId,
+                                    }
+                                  : {
+                                      kind: "task",
+                                      taskId: rightLiveTask.id,
+                                    },
+                              )
+                            }
+                            onSaveSnapshot={(cpId, name) => {
+                              update((n) => {
+                                const cur = n.tasks.find(
+                                  (x) => x.id === rightLiveTask.id,
+                                );
+                                if (cur) bookmarkTaskState(cur, name, cpId);
+                              });
+                            }}
+                            onForkCheckpoint={(cpId) =>
+                              handleForkTask(rightLiveTask.id, {
+                                checkpointId: cpId,
+                                openInSplit: true,
+                              })
+                            }
+                          />
+                        </Lazy>
+                      ) : undefined
+                    }
                   >
                     {renderSurfaceBody(
                       rightRenderedTask,
@@ -2469,323 +2471,51 @@ export function App() {
           )}
         </div>
       </main>
-      {hasMultiPa && overlay === "team" && (
+      {(overlay || review || pappMenu || paMenu || deleteConfirm || authLocked) && (
         <Lazy>
-          <TeamPanel
-            team={team}
+          <AppOverlays
+            overlay={overlay}
+            show={show}
             close={close}
-            mode={mode}
+            openSettings={openSettings}
+            settingsTab={settingsTab}
             s={s}
-            proposal={proposal}
-            canSwitch={saved && !review && !queue.revision}
-            busy={busy}
-            soul={() => show("personal")}
-            clear={() => {
-              if (proposal)
-                update((n) => {
-                  const t = n.tasks.find((x) => x.id === proposal.source);
-                  if (t?.input === proposal.original) t.input = "";
-                  if (!proposal.source && n.goal === proposal.original) n.goal = "";
-                });
-              propose(undefined);
-            }}
-          />
-        </Lazy>
-      )}
-      {(overlay === "paCreate" || overlay === "paEdit") && (
-        <Lazy>
-          <PaProfileModal
-            mode={overlay === "paCreate" ? "create" : "edit"}
-            profiles={team.directory.profiles}
-            currentProfile={
-              (editingPaId
-                ? team.directory.profiles.find((p) => p.id === editingPaId)
-                : undefined) ?? team.me
-            }
-            canSwitch={canSwitchPa}
-            hasMultiPa={hasMultiPa}
-            onOpenTeam={openTeam}
-            close={close}
-          />
-        </Lazy>
-      )}
-      {overlay === "sidebar" && (
-        <Modal title={tr("任务导航")} kind="drawer" close={close}>
-          {renderSidebar(true)}
-        </Modal>
-      )}
-      {overlay === "services" && (
-        <Lazy>
-          <Connections close={close} update={update} />
-        </Lazy>
-      )}
-      {overlay === "showcase" && (
-        <Lazy>
-          <ShowcasePanel
-            close={close}
             task={task}
-            busy={busy}
-            extensionsIds={extensions.ids()}
-            storageState={storageState}
-            onEnableSqlite={async () => {
-              const ok = await storageController.setServerMode(true, s);
-              if (ok)
-                setStorageNotice(
-                  local("Local auto-save enabled", "已启用本地自动保存"),
-                );
-              return ok;
-            }}
-            onRunPrompt={(prompt) => queue.submit(prompt, "", "queue", true)}
-            onRunDemoStream={(prompt) => {
-              const targetStream: StreamMode = testDemoUi
-                ? "demo-stream"
-                : "stream";
-              saveStreamMode(targetStream);
-              setStreamMode(targetStream);
-              update(openHome);
-              setTimeout(() => queue.submit(prompt, "", "queue", true), 30);
-            }}
-            onOpenServices={() => openSettings("connections")}
-            onOpenPin={() => {
-              setPinIntervalDraft(defaultPinRefresh);
-              if (task) show("pin");
-            }}
-            update={update}
-          />
-        </Lazy>
-      )}
-      {(overlay === "commands" || overlay === "help") && (
-        <Lazy>
-          <Commands
-            key={overlay}
-            actions={
-              overlay === "help" ? actions : actions.filter((a) => a.id !== "palette")
-            }
-            help={overlay === "help"}
-            close={close}
-          />
-        </Lazy>
-      )}
-      {overlay === "transcript" && viewedTask && (
-        <Lazy>
-          <Transcript
-            task={viewedTask}
-            close={() => show(viewed?.past ? "history" : null)}
-          />
-        </Lazy>
-      )}
-      {overlay === "bookmarks" &&
-        (() => {
-          const snapTask =
-            (modalTaskId
-              ? s.tasks.find((x) => x.id === modalTaskId)
-              : undefined) ?? task;
-          if (!snapTask) return null;
-          return (
-            <Lazy>
-              <BookmarkHistoryModal
-                task={snapTask}
-                activePreviewId={
-                  activeLeftCheckpoint && leftPreview?.taskId === snapTask.id
-                    ? activeLeftCheckpoint.id
-                    : undefined
-                }
-                onSaveBookmark={(name) => {
-                  update((n) => {
-                    const cur = n.tasks.find((x) => x.id === snapTask.id);
-                    if (cur) bookmarkTaskState(cur, name);
-                  });
-                }}
-                onBookmarkStep={(checkpointId, name) => {
-                  update((n) => {
-                    const cur = n.tasks.find((x) => x.id === snapTask.id);
-                    if (cur) bookmarkTaskState(cur, name, checkpointId);
-                  });
-                }}
-                onRenameBookmark={(checkpointId, nextName) => {
-                  update((n) => {
-                    const cur = n.tasks.find((x) => x.id === snapTask.id);
-                    if (cur) renameTaskBookmark(cur, checkpointId, nextName);
-                  });
-                }}
-                onRemoveBookmark={(checkpointId) => {
-                  if (
-                    leftPreview?.taskId === snapTask.id &&
-                    leftPreview.checkpointId === checkpointId
-                  ) {
-                    setLeftPreview(null);
-                  }
-                  if (
-                    splitRight?.kind === "bookmark" &&
-                    splitRight.taskId === snapTask.id &&
-                    splitRight.checkpointId === checkpointId
-                  ) {
-                    handleCloseSplit();
-                  }
-                  update((n) => {
-                    const cur = n.tasks.find((x) => x.id === snapTask.id);
-                    if (cur) removeTaskBookmark(cur, checkpointId);
-                  });
-                }}
-                onPreviewCheckpoint={(checkpointId) => {
-                  handleOpenBookmark(snapTask.id, checkpointId);
-                }}
-                onForkCheckpoint={(checkpointId) => {
-                  handleForkTask(snapTask.id, { checkpointId });
-                }}
-                onCompareCheckpoint={(checkpointId) => {
-                  handleOpenInSplit({
-                    kind: "bookmark",
-                    taskId: snapTask.id,
-                    checkpointId,
-                  });
-                }}
-                close={close}
-              />
-            </Lazy>
-          );
-        })()}
-      {overlay === "history" && (
-        <Lazy>
-          <HistoryPAppsDialog
-            title={history}
             archived={archived}
-            renderItem={(t) => (
-              <div className="past" key={t.id}>
-                {row(t)}
-                <Lazy>
-                  <ConversationButton
-                    task={t}
-                    open={() => readConversation(t, true)}
-                    compact
-                  />
-                </Lazy>
-              </div>
-            )}
-            close={close}
-          />
-        </Lazy>
-      )}
-      {overlay === "serviceStore" && (
-        <Lazy>
-          <ServiceStoreModal close={close} />
-        </Lazy>
-      )}
-      {overlay === "settings" && (
-        <Lazy>
-          <RuntimeSettingsPanel
-            initialTab={settingsTab}
-            close={close}
-            onSignedOut={() => setAuthLocked(true)}
-            onRuntimeUpdated={(snap: RuntimeSettingsSnapshot) => {
-              clearAgentModelCatalogCache();
-              setStatusTick((n) => n + 1);
-              setAgentPool({
-                agents: snap.agents,
-                enabledAgentIds: snap.enabledAgentIds,
-                defaultAgentId: snap.defaultAgentId ?? snap.effectiveAgentId,
-              });
-              setAllowedLocalDirs(snap.localFiles.allowedDirs ?? []);
-            }}
-            currentProfile={team.me}
-            currentProfileIndex={meIndex}
-            workspace={s}
-            onEditProfile={() => show("paEdit")}
-            policy={queue.policy}
-            onSelectPolicy={queue.select}
-            defaultPinRefresh={defaultPinRefresh}
-            onSelectDefaultPinRefresh={(nextInterval) => {
-              setDefaultPinRefresh(nextInterval);
-              setPinIntervalDraft(nextInterval);
-              try {
-                localStorage.setItem(defaultPinRefreshKey, nextInterval);
-              } catch {
-                /* ignore */
-              }
-              const hasPins = s.tasks.some(isRefreshablePin);
-              if (hasPins) {
-                void loadPinnedRefresh().then((mod) => {
-                  update((n) => {
-                    for (const t of n.tasks) {
-                      if (isRefreshablePin(t) && t.pin) {
-                        mod.setPinnedRefreshInterval(t, nextInterval);
-                      }
-                    }
-                  });
-                });
-              }
-            }}
-            busy={busy}
-            saved={saved}
-            hasReview={!!review}
+            scenes={scenes}
+            actions={actions}
+            goalLabel={command("goal").label}
+            renameLabel={command("rename").label}
+            historyLabel={history}
+            hasMultiPa={hasMultiPa}
             hasSoul={hasSoul}
             hasHarness={hasHarness}
             testDemoUi={testDemoUi}
+            busy={busy}
+            saved={saved}
+            canSwitchPa={canSwitchPa}
+            mode={mode}
+            setMode={setMode}
+            streamMode={streamMode}
+            setStreamMode={setStreamMode}
+            setSaved={setSaved}
+            team={team}
+            meIndex={meIndex}
+            openTeam={openTeam}
+            proposal={proposal}
+            propose={propose}
+            queue={queue}
+            review={review}
+            reflection={reflection}
             storageState={storageState}
             storageNotice={storageNotice}
-            onMigrateStorage={async () => {
-              const rep = await storageController.migrateToServer();
-              setStorageNotice(
-                rep.ok
-                  ? local(
-                      `Synced to local database (v${rep.version})`,
-                      `已同步到本地保存 (v${rep.version})`,
-                    )
-                  : local("Sync failed", "同步失败"),
-              );
+            setStorageNotice={setStorageNotice}
+            onServerHydrated={() => {
+              serverHydratedRef.current = true;
             }}
-            onToggleStorage={async () => {
-              const nextEnabled = storageState.mode !== "server";
-              const ok = await storageController.setServerMode(nextEnabled, s);
-              if (ok) {
-                serverHydratedRef.current = true;
-                setStorageNotice(
-                  nextEnabled
-                    ? local("Automatic local save enabled", "已启用本地自动保存")
-                    : local("Browser-only storage", "仅浏览器存储"),
-                );
-              }
-            }}
-            onOpenOverlay={(next) => show(next)}
-            update={update}
-          />
-        </Lazy>
-      )}
-      {overlay === "pin" &&
-        (() => {
-          const pinTask =
-            (modalTaskId
-              ? s.tasks.find((x) => x.id === modalTaskId)
-              : undefined) ?? task;
-          if (!pinTask) return null;
-          return (
-            <Lazy>
-              <PinPAppDialog
-                task={pinTask}
-                initialInterval={pinIntervalDraft}
-                update={update}
-                onResetDraft={() => setPinIntervalDraft("off")}
-                close={close}
-              />
-            </Lazy>
-          );
-        })()}
-      {hasSoul && (overlay === "personal" || overlay === "library") && (
-        <Lazy>
-          <PersonalCenter
-            library={overlay === "library"}
-            s={s}
-            update={update}
-            close={close}
-            control={reflection}
-            onOpenHarness={hasHarness ? () => show("harness") : undefined}
-          />
-        </Lazy>
-      )}
-      {authLocked && (
-        <Lazy>
-          <AuthUnlockModal
-            onUnlocked={(status: AuthStatusInfo) => {
+            authLocked={authLocked}
+            setAuthLocked={setAuthLocked}
+            onUnlockedAuth={(status: AuthStatusInfo) => {
               setAuthLocked(false);
               const harnessHook = extensions.getHarness();
               if (status.workspaceScope) {
@@ -2813,181 +2543,70 @@ export function App() {
                   });
               }
             }}
-          />
-        </Lazy>
-      )}
-      {hasHarness && overlay === "harness" && (
-        <Lazy>
-          <HarnessPanel close={close} />
-        </Lazy>
-      )}
-      {overlay === "timeline" && task?.kind === "plan" && (
-        <Modal title={tr("日程预览")} kind="agendaModal" close={close}>
-          <Lazy>
-            <Timeline s={s} p={task} update={update} close={close} />
-          </Lazy>
-        </Modal>
-      )}
-      {overlay === "goal" && (
-        <Lazy>
-          <GoalExamplesDialog
-            title={command("goal").label}
-            busy={busy}
-            update={update}
-            onRunPrompt={(eg) => queue.submit(eg, "", "queue", true)}
-            close={close}
-          />
-        </Lazy>
-      )}
-      {overlay === "about" && (
-        <Lazy>
-          <ModePicker
-            mode={mode}
-            streamMode={streamMode}
-            chooseStream={(nextStream) => {
-              setStreamMode(nextStream);
-              saveStreamMode(nextStream);
-            }}
-            onOpenRuntimeSettings={() => openSettings("agents")}
-            close={close}
-            choose={(value) => {
-              setMode(value);
+            defaultPinRefresh={defaultPinRefresh}
+            pinIntervalDraft={pinIntervalDraft}
+            setPinIntervalDraft={setPinIntervalDraft}
+            onSelectDefaultPinRefresh={(nextInterval) => {
+              setDefaultPinRefresh(nextInterval);
+              setPinIntervalDraft(nextInterval);
               try {
-                localStorage.setItem(modeKey, value);
+                localStorage.setItem(defaultPinRefreshKey, nextInterval);
               } catch {
-                setSaved(false);
+                /* ignore */
               }
-              close();
-            }}
-          />
-        </Lazy>
-      )}
-      {review && !overlay && (
-        <Modal title={tr("确认待办改动")} close={() => queue.resolve(false)}>
-          <p className="changes">{review.review}</p>
-          <div className="actions">
-            <button className="secondary" onClick={() => queue.resolve(false)}>
-              {tr("取消")}{" "}
-            </button>
-            <button className="primary" onClick={() => queue.resolve(true)}>
-              {tr("确认改动")}{" "}
-            </button>
-          </div>
-        </Modal>
-      )}
-      {overlay === "reset" && (
-        <Lazy>
-          <ResetWorkspaceDialog
-            onClearEarly={() => queue.early.clear()}
-            update={update}
-            close={close}
-          />
-        </Lazy>
-      )}
-      {overlay === "rename" && (
-        <Lazy>
-          <RenamePAppDialog
-            title={command("rename").label}
-            initialValue={renameInitial}
-            taskId={modalTaskId ?? task?.id}
-            update={update}
-            close={close}
-          />
-        </Lazy>
-      )}
-      {pappMenu &&
-        (() => {
-          const menuTask = s.tasks.find((x) => x.id === pappMenu.taskId);
-          if (!menuTask) return null;
-          const menuPinnedScene = scenes.find(
-            (x) => x.original === menuTask.id,
-          );
-          const isMenuPinned = Boolean(menuTask.pin || menuPinnedScene);
-          return (
-            <Lazy>
-              <PAppContextMenu
-                taskId={menuTask.id}
-                taskTitle={displayName(menuTask)}
-                isPinned={isMenuPinned}
-                snapshotCount={getTaskSnapshots(menuTask).length}
-                canOpenInSplit={Boolean(
-                  !menuTask.archived && task && menuTask.id !== task.id,
-                )}
-                anchor={pappMenu.anchor}
-                onPin={() => {
-                  if (isMenuPinned) {
-                    update((n) => {
-                      const cur = n.tasks.find((x) => x.id === menuTask.id);
-                      if (cur?.pin) delete cur.pin;
-                      else if (menuPinnedScene) {
-                        const sc = n.personal.scenes.find(
-                          (x) => x.id === menuPinnedScene.id,
-                        );
-                        if (sc) sc.pinned = false;
+              const hasPins = s.tasks.some(isRefreshablePin);
+              if (hasPins) {
+                void loadPinnedRefresh().then((mod) => {
+                  update((n) => {
+                    for (const t of n.tasks) {
+                      if (isRefreshablePin(t) && t.pin) {
+                        mod.setPinnedRefreshInterval(t, nextInterval);
                       }
-                    });
-                  } else {
-                    setModalTaskId(menuTask.id);
-                    show("pin");
-                  }
-                }}
-                onRename={() => {
-                  setModalTaskId(menuTask.id);
-                  setRenameInitial(displayName(menuTask));
-                  show("rename");
-                }}
-                onSnapshots={() => {
-                  setModalTaskId(menuTask.id);
-                  show("bookmarks");
-                }}
-                onTranscript={() => readConversation(menuTask)}
-                onFork={() => handleForkTask(menuTask.id)}
-                onOpenInSplit={() =>
-                  handleOpenInSplit({ kind: "task", taskId: menuTask.id })
-                }
-                onDelete={() => requestDeletePApp(menuTask)}
-                onClose={() => setPappMenu(null)}
-              />
-            </Lazy>
-          );
-        })()}
-      {paMenu &&
-        (() => {
-          const targetPa = team.directory.profiles.find(
-            (p) => p.id === paMenu.paId,
-          );
-          if (!targetPa) return null;
-          return (
-            <Lazy>
-              <PaContextMenu
-                paId={targetPa.id}
-                paName={targetPa.name}
-                paused={Boolean(targetPa.paused)}
-                canDelete={canDeleteProfile(team.directory.profiles)}
-                anchor={paMenu.anchor}
-                onEdit={() => {
-                  setEditingPaId(targetPa.id);
-                  show("paEdit");
-                }}
-                onTogglePause={() => handleTogglePaPause(targetPa.id)}
-                onDelete={() => requestDeletePa(targetPa.id)}
-                onClose={() => setPaMenu(null)}
-              />
-            </Lazy>
-          );
-        })()}
-      {deleteConfirm && (
-        <Lazy>
-          <DeleteConfirmModal
-            target={deleteConfirm}
-            onConfirm={async () => {
-              if (deleteConfirm.kind === "papp") {
-                executeDeletePAppConfirmed(deleteConfirm.taskId);
-              } else {
-                await executeDeletePaConfirmed(deleteConfirm.paId);
+                    }
+                  });
+                });
               }
             }}
-            close={() => setDeleteConfirm(null)}
+            viewed={viewed}
+            viewedTask={viewedTask}
+            modalTaskId={modalTaskId}
+            setModalTaskId={setModalTaskId}
+            editingPaId={editingPaId}
+            setEditingPaId={setEditingPaId}
+            renameInitial={renameInitial}
+            setRenameInitial={setRenameInitial}
+            activeLeftCheckpoint={activeLeftCheckpoint}
+            leftPreview={leftPreview}
+            setLeftPreview={setLeftPreview}
+            splitRight={splitRight}
+            handleCloseSplit={handleCloseSplit}
+            handleOpenBookmark={handleOpenBookmark}
+            handleForkTask={handleForkTask}
+            handleOpenInSplit={handleOpenInSplit}
+            onRuntimeUpdated={(snap: RuntimeSettingsSnapshot) => {
+              setStatusTick((n) => n + 1);
+              setAgentPool({
+                agents: snap.agents,
+                enabledAgentIds: snap.enabledAgentIds,
+                defaultAgentId: snap.defaultAgentId ?? snap.effectiveAgentId,
+              });
+              setAllowedLocalDirs(snap.localFiles.allowedDirs ?? []);
+            }}
+            readConversation={readConversation}
+            renderSidebar={renderSidebar}
+            renderRow={row}
+            pappMenu={pappMenu}
+            setPappMenu={setPappMenu}
+            paMenu={paMenu}
+            setPaMenu={setPaMenu}
+            handleTogglePaPause={handleTogglePaPause}
+            requestDeletePApp={requestDeletePApp}
+            requestDeletePa={requestDeletePa}
+            deleteConfirm={deleteConfirm}
+            setDeleteConfirm={setDeleteConfirm}
+            executeDeletePAppConfirmed={executeDeletePAppConfirmed}
+            executeDeletePaConfirmed={executeDeletePaConfirmed}
+            update={update}
           />
         </Lazy>
       )}

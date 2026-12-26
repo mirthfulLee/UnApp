@@ -1,4 +1,3 @@
-import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import {
   lazy,
   Suspense,
@@ -20,10 +19,8 @@ import {
   Info,
   LoaderCircle,
   Paperclip,
-  Settings,
   Square,
   ListPlus,
-  Check,
   Zap,
   Play,
   X,
@@ -48,6 +45,9 @@ import "./composer.css";
 
 const ComposerAttachTray = lazy(() =>
   import("./ComposerExtras").then((m) => ({ default: m.ComposerAttachTray })),
+);
+const ComposerFolderPopover = lazy(() =>
+  import("./ComposerExtras").then((m) => ({ default: m.ComposerFolderPopover })),
 );
 const ComposerOutbox = lazy(() =>
   import("./ComposerExtras").then((m) => ({ default: m.ComposerOutbox })),
@@ -170,9 +170,11 @@ export function Composer({
   const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
   const [attachError, setAttachError] = useState("");
   const [dragging, setDragging] = useState(false);
+  const [folderMenuOpen, setFolderMenuOpen] = useState(false);
   const attachmentsRef = useRef<DraftAttachment[]>(attachments);
   attachmentsRef.current = attachments;
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const folderBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(
     () => () => {
@@ -535,111 +537,52 @@ export function Composer({
               <Paperclip size={16} />
             </button>
             {folderPicker && (
-              <Dropdown.Root>
-                <Dropdown.Trigger asChild>
-                  <button
-                    type="button"
-                    className={
-                      "composerIconBtn" + (selectedDir ? " active" : "")
-                    }
-                    disabled={folderPicker.disabled}
-                    data-composer-folder-trigger=""
-                    data-composer-folder-picker=""
-                    data-selected-local-dir={selectedDir ?? ""}
-                    aria-label={
-                      selectedDir
-                        ? local("Linked folder", "已关联文件夹") +
-                          ": " +
-                          folderBaseName(selectedDir)
-                        : local("Link local folder", "关联本地文件夹")
-                    }
-                    title={
-                      selectedDir
-                        ? `${local("Linked folder", "已关联文件夹")}: ${selectedDir}`
-                        : local(
-                            "Link an allowed local folder (read-only)",
-                            "关联本地文件夹（只读）",
-                          )
-                    }
-                  >
-                    <FolderOpen size={16} />
-                  </button>
-                </Dropdown.Trigger>
-                <Dropdown.Portal>
-                  <Dropdown.Content
-                    align="start"
-                    side="top"
-                    sideOffset={8}
-                    avoidCollisions={true}
-                    collisionPadding={12}
-                    sticky="always"
-                    className="drop windowAgentMenu composerFolderMenu"
-                    data-composer-folder-menu=""
-                  >
-                    <div className="windowAgentHead">
-                      {local("Read-only local folder", "关联本地文件夹（只读）")}
-                    </div>
-                    {folderPicker.allowedDirs.length > 0 ? (
-                      <>
-                        <Dropdown.Item
-                          className="windowAgentItem"
-                          data-composer-folder-option="none"
-                          data-selected={String(!selectedDir)}
-                          onSelect={() => folderPicker.onSelectDir(null)}
-                        >
-                          <span className="windowAgentOptionLabel">
-                            {local("No folder", "不关联文件夹")}
-                          </span>
-                          {!selectedDir && (
-                            <Check size={14} className="windowAgentCheck" />
-                          )}
-                        </Dropdown.Item>
-                        <Dropdown.Separator className="dropSep" />
-                        {folderPicker.allowedDirs.map((dir) => {
-                          const isActive = selectedDir === dir;
-                          return (
-                            <Dropdown.Item
-                              key={dir}
-                              className="windowAgentItem"
-                              data-composer-folder-option={dir}
-                              data-selected={String(isActive)}
-                              title={dir}
-                              onSelect={() => folderPicker.onSelectDir(dir)}
-                            >
-                              <FolderOpen size={14} />
-                              <span className="composerFolderItemText">
-                                <strong>{folderBaseName(dir)}</strong>
-                                <small>{dir}</small>
-                              </span>
-                              {isActive && (
-                                <Check size={14} className="windowAgentCheck" />
-                              )}
-                            </Dropdown.Item>
-                          );
-                        })}
-                      </>
-                    ) : (
-                      <div className="windowAgentEmpty">
-                        {local(
-                          "No folders allowed yet. Add one in Settings.",
-                          "尚未授权本地文件夹，可前往设置添加。",
-                        )}
-                      </div>
-                    )}
-                    <Dropdown.Separator className="dropSep" />
-                    <Dropdown.Item
-                      className="windowAgentItem windowAgentManage"
-                      data-composer-folder-manage="true"
-                      onSelect={folderPicker.onManageFolders}
-                    >
-                      <Settings size={14} />
-                      <span>
-                        {local("Manage allowed folders…", "管理允许的文件夹…")}
-                      </span>
-                    </Dropdown.Item>
-                  </Dropdown.Content>
-                </Dropdown.Portal>
-              </Dropdown.Root>
+              <>
+                <button
+                  ref={folderBtnRef}
+                  type="button"
+                  className={
+                    "composerIconBtn" +
+                    (selectedDir || folderMenuOpen ? " active" : "")
+                  }
+                  disabled={folderPicker.disabled}
+                  data-composer-folder-trigger=""
+                  data-composer-folder-picker=""
+                  data-selected-local-dir={selectedDir ?? ""}
+                  aria-haspopup="menu"
+                  aria-expanded={folderMenuOpen}
+                  aria-label={
+                    selectedDir
+                      ? local("Linked folder", "已关联文件夹") +
+                        ": " +
+                        folderBaseName(selectedDir)
+                      : local("Link local folder", "关联本地文件夹")
+                  }
+                  title={
+                    selectedDir
+                      ? `${local("Linked folder", "已关联文件夹")}: ${selectedDir}`
+                      : local(
+                          "Link an allowed local folder (read-only)",
+                          "关联本地文件夹（只读）",
+                        )
+                  }
+                  onClick={() => setFolderMenuOpen((v) => !v)}
+                >
+                  <FolderOpen size={16} />
+                </button>
+                {folderMenuOpen && (
+                  <Suspense fallback={null}>
+                    <ComposerFolderPopover
+                      triggerRef={folderBtnRef}
+                      allowedDirs={folderPicker.allowedDirs}
+                      selectedDir={selectedDir}
+                      onSelectDir={folderPicker.onSelectDir}
+                      onManageFolders={folderPicker.onManageFolders}
+                      onClose={() => setFolderMenuOpen(false)}
+                    />
+                  </Suspense>
+                )}
+              </>
             )}
           </div>
           <div className="sendTools">

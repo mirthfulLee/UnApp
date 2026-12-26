@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
+  BarChart3,
   Brain,
   Check,
   ChevronDown,
@@ -60,10 +61,14 @@ const ServiceStorePanel = lazy(() =>
 const UiMetricsPanel = lazy(() =>
   import("./UiMetricsPanel").then((m) => ({ default: m.UiMetricsPanel })),
 );
+const AgentUsagePanel = lazy(() =>
+  import("./AgentUsagePanel").then((m) => ({ default: m.AgentUsagePanel })),
+);
 
 export type SettingsTab =
   | "general"
   | "agents"
+  | "usage"
   | "connections"
   | "personalization";
 
@@ -583,6 +588,11 @@ export function RuntimeSettingsPanel({
       id: "agents",
       label: local("AI Assistants", "AI 助手"),
       icon: Cpu,
+    },
+    {
+      id: "usage",
+      label: local("Usage", "用量"),
+      icon: BarChart3,
     },
     {
       id: "connections",
@@ -1671,6 +1681,14 @@ export function RuntimeSettingsPanel({
                   </p>
                 )}
               </div>
+            </div>
+          )}
+
+          {tab === "usage" && (
+            <div className="rtPanel">
+              <Suspense fallback={null}>
+                <AgentUsagePanel />
+              </Suspense>
             </div>
           )}
 

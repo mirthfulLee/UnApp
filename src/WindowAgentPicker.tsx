@@ -66,6 +66,7 @@ export type WindowAgentPickerProps = {
   onSelectModel: (modelId: string | null) => void;
   onSelectEffort: (effort: ReasoningEffort | null) => void;
   onManageAgents: () => void;
+  onOpenUsage?: () => void;
 };
 
 export function WindowAgentPicker({
@@ -80,6 +81,7 @@ export function WindowAgentPicker({
   onSelectModel,
   onSelectEffort,
   onManageAgents,
+  onOpenUsage,
 }: WindowAgentPickerProps) {
   const [open, setOpen] = useState(false);
   const [initialPos, setInitialPos] = useState<PopoverGeometry | null>(null);
@@ -218,6 +220,7 @@ export function WindowAgentPicker({
             onSelectModel={onSelectModel}
             onSelectEffort={onSelectEffort}
             onManageAgents={onManageAgents}
+            onOpenUsage={onOpenUsage}
             onClose={() => setOpen(false)}
           />
         </Suspense>

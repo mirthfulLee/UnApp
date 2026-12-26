@@ -9,6 +9,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Desktop Right-Edge Turn & Color-Coded Snapshot Scrubber Rail & Role-Free Clean History (`src/PAppTimelineRail.tsx`, `src/TranscriptModal.tsx`)**:
+  - Added a lazy-loaded desktop (`> 720px`) right-edge vertical scrubber rail on active `PApp` panes (both primary and Split View) distinguishing ordinary turns (compact grey ticks) from named **Snapshots** (emerald ticks for user snapshots, amber ticks for PA auto-snapshots).
+  - Hovering or scrubbing ticks opens a portaled, viewport-clamped floating preview card (`z-index: 1450`) showing adjacent turns and bold user intent paired with soft muted PA outcome copy—with zero `"You"` / `"PA"` speaker header labels—plus 1-click **Preview**, **Save snapshot**, **Fork**, and **Return to latest** actions.
+  - Updated `TranscriptModal` to drop redundant `"You"` / `"PA"` speaker headers in favor of high-contrast prompt + soft response block typography with correlated Snapshot badges.
+- **Agent Backend Usage & Subscription Quota Dashboard (`bridge/agentUsage.ts`, `src/AgentUsagePanel.tsx`, `src/RuntimeSettingsPanel.tsx`, `src/WindowAgentPickerPopover.tsx`)**:
+  - Added read-only, privacy-scrubbed `GET /api/agents/usage?range=today|7d|30d&refresh=0|1` combining live zero-inference subscription quota probes (with deduplicated non-blocking background warm-up and 5-minute caching for Antigravity, plus Codex & Claude local transcript summaries) and a `0600` local universal UnApp usage ledger.
+  - Added the lazy-loaded **Usage / 用量** dashboard under **Settings → Usage**, a 1-click bottom-left PA Rail **Usage** button, and compact live quota pills + `"View usage…"` shortcut inside the Composer assistant picker.
+- **Usage-Frequency & New-Signal Gated PA Self-Evolution (`src/evolutionGate.ts`, `src/reflection.ts`, `src/harness/ledger.ts`)**:
+  - Added a 3-gate automatic consolidation policy across Soul reflection and Harness evolution requiring active recent usage (`>= 6` completed turns or `>= 3` distinct PApps in 72h) and meaningful unconsolidated evidence since the last cycle, performing a 0-token silent skip during sparse usage while keeping manual triggers unrestricted.
 - **Snapshots, PA Proactive Auto-Snapshots, 0ms Live `PApp` Building Stage & Dual-Mode Multi-Turn Morphing (`src/pappMorphCore.ts`, `src/pappEvolution.ts`, `src/PAppBuildingStage.tsx`, `src/optimisticPApp.ts`)**:
   - Upgraded `Bookmark / 书签` to **`Snapshot / 快照`** with 100% lossless migration of legacy bookmarks and added PA proactive auto-snapshots (`snapshotSource: "pa"`) whenever a follow-up prompt morphs a `PApp` into a new phase, complete with clickable provenance pills.
   - Added 0ms optimistic `PApp` shell transition from the blank welcome screen with a lazy-loaded live building stage, elapsed timer, stage streaming, `2.5s` SSE progress heartbeats, and in-place Stop / Retry controls.

@@ -9,11 +9,13 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronDown, Settings } from "lucide-react";
+import { BarChart3, Check, ChevronDown, Settings } from "lucide-react";
 import { agentDisplayName } from "./agentCatalogUi";
 import { local } from "./i18n";
 import {
+  fetchAgentsUsage,
   type AgentModelCatalog,
+  type AgentsUsageSnapshot,
   type ReasoningEffort,
   type UnifiedAgentStatusInfo,
 } from "./protocol";
@@ -38,6 +40,24 @@ function sameGeometry(
   );
 }
 
+let cachedPickerUsage: { expiresAt: number; data: AgentsUsageSnapshot } | null = null;
+
+function primaryQuotaPercent(
+  usage: AgentsUsageSnapshot | null,
+  agentId?: string,
+): number | null {
+  if (!usage || !agentId) return null;
+  const entry = usage.agents.find((a) => a.agentId === agentId);
+  if (!entry || entry.windows.length === 0) return null;
+  let maxPct = -1;
+  for (const w of entry.windows) {
+    if (typeof w.usedPercent === "number" && w.usedPercent > maxPct) {
+      maxPct = w.usedPercent;
+    }
+  }
+  return maxPct >= 0 ? Math.min(100, Math.round(maxPct)) : null;
+}
+
 export function WindowAgentPickerPopover({
   wrapRef,
   triggerRef,
@@ -53,6 +73,7 @@ export function WindowAgentPickerPopover({
   onSelectModel,
   onSelectEffort,
   onManageAgents,
+  onOpenUsage,
   onClose,
 }: {
   wrapRef: RefObject<HTMLDivElement | null>;
@@ -69,10 +90,16 @@ export function WindowAgentPickerPopover({
   onSelectModel: (modelId: string | null) => void;
   onSelectEffort: (effort: ReasoningEffort | null) => void;
   onManageAgents: () => void;
+  onOpenUsage?: () => void;
   onClose: () => void;
 }) {
   const [agentMenuOpen, setAgentMenuOpen] = useState(false);
   const [highlightedIdx, setHighlightedIdx] = useState(0);
+  const [usageSnap, setUsageSnap] = useState<AgentsUsageSnapshot | null>(() =>
+    cachedPickerUsage && cachedPickerUsage.expiresAt > Date.now()
+      ? cachedPickerUsage.data
+      : null,
+  );
   const [popoverPos, setPopoverPos] = useState<PopoverGeometry | null>(
     initialPos,
   );
@@ -116,6 +143,27 @@ export function WindowAgentPickerPopover({
     });
     setPopoverPos((prev) => (sameGeometry(prev, next) ? prev : next));
   }, [triggerRef]);
+
+  useEffect(() => {
+    if (cachedPickerUsage && cachedPickerUsage.expiresAt > Date.now()) {
+      setUsageSnap(cachedPickerUsage.data);
+      return;
+    }
+    let cancelled = false;
+    const ctrl = new AbortController();
+    void fetchAgentsUsage(ctrl.signal, { range: "7d" })
+      .then((res) => {
+        cachedPickerUsage = { expiresAt: Date.now() + 30_000, data: res };
+        if (!cancelled) setUsageSnap(res);
+      })
+      .catch(() => {
+        /* non-blocking background quota fetch */
+      });
+    return () => {
+      cancelled = true;
+      ctrl.abort();
+    };
+  }, []);
 
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
@@ -319,6 +367,18 @@ export function WindowAgentPickerPopover({
                 aria-hidden="true"
               />
               <span className="ampAgentTriggerLabel">{displayName}</span>
+              {(() => {
+                const pct = primaryQuotaPercent(usageSnap, selectedAgentId);
+                if (pct === null) return null;
+                return (
+                  <span
+                    className={"ampQuotaPill" + (pct >= 85 ? " warn" : "")}
+                    data-agent-trigger-quota={selectedAgentId}
+                  >
+                    {pct}%
+                  </span>
+                );
+              })()}
               <ChevronDown
                 size={14}
                 className={"ampAgentChevron" + (agentMenuOpen ? " open" : "")}
@@ -367,6 +427,20 @@ export function WindowAgentPickerPopover({
                       <span className="ampAgentOptionLabel">
                         {agentDisplayName(agent)}
                       </span>
+                      {(() => {
+                        const pct = primaryQuotaPercent(usageSnap, agent.id);
+                        if (pct === null) return null;
+                        return (
+                          <span
+                            className={
+                              "ampQuotaPill" + (pct >= 85 ? " warn" : "")
+                            }
+                            data-agent-quota-pill={agent.id}
+                          >
+                            {pct}%
+                          </span>
+                        );
+                      })()}
                       {isActive && (
                         <Check size={14} className="windowAgentCheck" />
                       )}
@@ -478,6 +552,20 @@ export function WindowAgentPickerPopover({
       )}
 
       <div className="ampFooter">
+        {onOpenUsage && (
+          <button
+            type="button"
+            className="ampManageLink"
+            data-open-usage-panel="true"
+            onClick={() => {
+              onClose();
+              onOpenUsage();
+            }}
+          >
+            <BarChart3 size={13} />
+            <span>{local("View usage…", "查看用量…")}</span>
+          </button>
+        )}
         <button
           type="button"
           className="ampManageLink"

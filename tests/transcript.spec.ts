@@ -102,7 +102,8 @@ test("Conversation stays with the task across navigation, reload and archive", a
     "Create a travel list: camera, passport",
     "Add task tickets",
   ]);
-  await expect(log.getByText("PA · Iris")).toHaveCount(2);
+  await expect(log.locator("section b")).toHaveCount(0);
+  await expect(log).not.toContainText("PA · Iris");
   await expect(log).not.toContainText("unsent note");
   await snap(p, "conversation-open");
   await close(p);

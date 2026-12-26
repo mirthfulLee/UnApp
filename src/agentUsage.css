@@ -1,0 +1,300 @@
+/* Orca-Inspired Agent Backend Usage & Quota Dashboard */
+
+.usagePanel {
+  display: grid;
+  gap: 14px;
+}
+
+.usageHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.usageHeaderTitle {
+  display: grid;
+  gap: 2px;
+}
+
+.usageHeaderTitle h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.usageHeaderControls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.usageRangeGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: #edf2ef;
+  border: 1px solid var(--line);
+}
+
+.usageRangePill {
+  height: 27px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--sub);
+  background: transparent;
+  white-space: nowrap;
+}
+
+.usageRangePill:hover:not(:disabled) {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.usageRangePill[aria-pressed="true"] {
+  background: #ffffff;
+  color: var(--dark);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.usageRefreshBtn {
+  height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 8px;
+  gap: 5px;
+}
+
+.usageSummaryStrip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.usageSummaryMetric {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--edge);
+  background: #f8fbf9;
+}
+
+.usageSummaryMetric span {
+  font-size: 11.5px;
+  color: var(--sub);
+}
+
+.usageSummaryMetric strong {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.usageCards {
+  display: grid;
+  gap: 10px;
+}
+
+.usageCard {
+  display: grid;
+  gap: 11px;
+  padding: 13px 14px;
+  border-radius: 11px;
+  border: 1px solid var(--edge);
+  background: #ffffff;
+  min-width: 0;
+}
+
+.usageCard.muted {
+  opacity: 0.78;
+  background: #fafcfb;
+}
+
+.usageCardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.usageCardIdentity {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.usageStatusDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: #94a3b8;
+}
+
+.usageStatusDot.ready {
+  background: #10b981;
+}
+
+.usageStatusDot.warn {
+  background: #d97706;
+}
+
+.usageCardIdentity strong {
+  font-size: 14px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usagePlanPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--tint);
+  color: var(--dark);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.usageWindows {
+  display: grid;
+  gap: 9px;
+}
+
+.usageWindowRow {
+  display: grid;
+  gap: 4px;
+}
+
+.usageWindowTop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.usageWindowLabel {
+  font-weight: 550;
+  color: var(--ink);
+}
+
+.usageWindowMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+  color: var(--sub);
+}
+
+.usageWindowPct {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.usageWindowPct.warn {
+  color: #b45309;
+}
+
+.usageWindowPct.danger {
+  color: #b91c1c;
+}
+
+.usageWindowReset {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.usageBarTrack {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: #e9efec;
+  overflow: hidden;
+}
+
+.usageBarFill {
+  height: 100%;
+  border-radius: 999px;
+  background: #10b981;
+  transition: width 0.25s ease;
+}
+
+.usageBarFill.warn {
+  background: #f59e0b;
+}
+
+.usageBarFill.danger {
+  background: #ef4444;
+}
+
+.usageLocalOnlyNote {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.usageStatsRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+
+.usageStatGroup {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.usageStatItem strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.usageHostLine {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.usageEmpty {
+  padding: 20px 14px;
+  text-align: center;
+  color: var(--sub);
+  font-size: 13px;
+  border: 1px dashed var(--edge);
+  border-radius: 10px;
+}
+
+@media (max-width: 720px) {
+  .usageSummaryStrip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

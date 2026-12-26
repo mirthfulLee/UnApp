@@ -1,11 +1,24 @@
-import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
-import { Check, FileText, FolderOpen, Pencil, Play, X } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from "react";
+import { createPortal } from "react-dom";
+import { Check, FileText, FolderOpen, Pencil, Play, Settings, X } from "lucide-react";
 import { local } from "./i18n";
 import { labels } from "./protocol";
 import type { DraftAttachment } from "./attachments";
 import type { Job } from "./queue";
 import type { Requests } from "./useRequests";
 import { IconButton } from "./ui";
+import {
+  computePopoverPosition,
+  type PopoverGeometry,
+} from "./popoverPosition";
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -174,6 +187,181 @@ export function ComposerAttachTray({
         </div>
       ))}
     </div>
+  );
+}
+
+export function ComposerFolderPopover({
+  triggerRef,
+  allowedDirs,
+  selectedDir,
+  onSelectDir,
+  onManageFolders,
+  onClose,
+}: {
+  triggerRef: RefObject<HTMLButtonElement | null>;
+  allowedDirs: string[];
+  selectedDir?: string;
+  onSelectDir: (dir: string | null) => void;
+  onManageFolders: () => void;
+  onClose: () => void;
+}) {
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<PopoverGeometry | null>(() => {
+    if (!triggerRef.current || typeof window === "undefined") return null;
+    return computePopoverPosition({
+      triggerRect: triggerRef.current.getBoundingClientRect(),
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      desiredHeight: 240,
+      preferredWidth: 280,
+    });
+  });
+
+  const updatePos = useCallback(() => {
+    const trEl = triggerRef.current;
+    if (!trEl) return;
+    const measuredH = menuRef.current
+      ? Math.max(menuRef.current.scrollHeight + 2, 120)
+      : 240;
+    setPos(
+      computePopoverPosition({
+        triggerRect: trEl.getBoundingClientRect(),
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+        desiredHeight: measuredH,
+        preferredWidth: 280,
+      }),
+    );
+  }, [triggerRef]);
+
+  useLayoutEffect(() => {
+    updatePos();
+  }, [updatePos, allowedDirs.length, selectedDir]);
+
+  useEffect(() => {
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (
+        !target ||
+        triggerRef.current?.contains(target) ||
+        menuRef.current?.contains(target)
+      ) {
+        return;
+      }
+      onClose();
+    };
+    const onKeyDown = (e: KeyboardEvent | globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+        triggerRef.current?.focus();
+      }
+    };
+    window.addEventListener("resize", updatePos);
+    window.addEventListener("scroll", updatePos, true);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("resize", updatePos);
+      window.removeEventListener("scroll", updatePos, true);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [onClose, triggerRef, updatePos]);
+
+  if (typeof document === "undefined") return null;
+
+  const style: React.CSSProperties = pos
+    ? {
+        position: "fixed",
+        left: `${pos.left}px`,
+        width: `${pos.width}px`,
+        maxHeight: `${pos.maxHeight}px`,
+        top: pos.top !== undefined ? `${pos.top}px` : "auto",
+        bottom: pos.bottom !== undefined ? `${pos.bottom}px` : "auto",
+      }
+    : { position: "fixed", visibility: "hidden" };
+
+  return createPortal(
+    <div
+      ref={menuRef}
+      role="menu"
+      className="drop windowAgentMenu composerFolderMenu"
+      data-composer-folder-menu=""
+      style={style}
+    >
+      <div className="windowAgentHead">
+        {local("Read-only local folder", "关联本地文件夹（只读）")}
+      </div>
+      {allowedDirs.length > 0 ? (
+        <>
+          <button
+            type="button"
+            role="menuitem"
+            className="windowAgentItem ctxMenuItem"
+            data-composer-folder-option="none"
+            data-selected={String(!selectedDir)}
+            onClick={() => {
+              onSelectDir(null);
+              onClose();
+            }}
+          >
+            <span className="windowAgentOptionLabel">
+              {local("No folder", "不关联文件夹")}
+            </span>
+            {!selectedDir && <Check size={14} className="windowAgentCheck" />}
+          </button>
+          <div className="dropSep" />
+          {allowedDirs.map((dir) => {
+            const isActive = selectedDir === dir;
+            return (
+              <button
+                key={dir}
+                type="button"
+                role="menuitem"
+                className="windowAgentItem ctxMenuItem"
+                data-composer-folder-option={dir}
+                data-selected={String(isActive)}
+                title={dir}
+                onClick={() => {
+                  onSelectDir(dir);
+                  onClose();
+                }}
+              >
+                <FolderOpen size={14} />
+                <span className="composerFolderItemText">
+                  <strong>{folderBaseName(dir)}</strong>
+                  <small>{dir}</small>
+                </span>
+                {isActive && <Check size={14} className="windowAgentCheck" />}
+              </button>
+            );
+          })}
+        </>
+      ) : (
+        <div className="windowAgentEmpty">
+          {local(
+            "No folders allowed yet. Add one in Settings.",
+            "尚未授权本地文件夹，可前往设置添加。",
+          )}
+        </div>
+      )}
+      <div className="dropSep" />
+      <button
+        type="button"
+        role="menuitem"
+        className="windowAgentItem ctxMenuItem windowAgentManage"
+        data-composer-folder-manage="true"
+        onClick={() => {
+          onClose();
+          onManageFolders();
+        }}
+      >
+        <Settings size={14} />
+        <span>{local("Manage allowed folders…", "管理允许的文件夹…")}</span>
+      </button>
+    </div>,
+    document.body,
   );
 }
 

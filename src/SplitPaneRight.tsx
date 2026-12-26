@@ -20,6 +20,7 @@ export function SplitPaneRight({
   onForkRightSnapshot,
   onSwapSplit,
   onCloseSplit,
+  rail,
   children,
 }: {
   rightRenderedTask: Task;
@@ -35,6 +36,7 @@ export function SplitPaneRight({
   onForkRightSnapshot: () => void;
   onSwapSplit: () => void;
   onCloseSplit: () => void;
+  rail?: ReactNode;
   children: ReactNode;
 }) {
   const snapName = rightCheckpoint
@@ -114,6 +116,7 @@ export function SplitPaneRight({
             {children}
           </div>
         </div>
+        {rail}
       </div>
     </>
   );

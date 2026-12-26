@@ -44,8 +44,10 @@ export type {
 };
 
 const QUOTA_CACHE_TTL_MS = 60_000;
+const ANTIGRAVITY_CACHE_TTL_MS = 5 * 60_000;
 const DEFAULT_PROVIDER_TIMEOUT_MS = 1_800;
 const MAX_PROVIDER_TIMEOUT_MS = 3_500;
+const ANTIGRAVITY_LIVE_TIMEOUT_MS = 12_000;
 const MAX_SCAN_FILES = 40;
 const MAX_SCAN_FILE_BYTES = 2 * 1024 * 1024;
 const LEDGER_RETENTION_DAYS = 90;
@@ -84,6 +86,10 @@ type QuotaCacheEntry = {
 };
 
 const quotaCache = new Map<string, QuotaCacheEntry>();
+let antigravityWarmup: {
+  key: string;
+  promise: Promise<QuotaProbeResult>;
+} | null = null;
 let statusCache: {
   key: string;
   expiresAt: number;
@@ -93,6 +99,7 @@ let unsupportedAgyUsage = false;
 
 export function clearAgentUsageCache(): void {
   quotaCache.clear();
+  antigravityWarmup = null;
   statusCache = null;
   unsupportedAgyUsage = false;
 }
@@ -1261,7 +1268,7 @@ export async function probeAntigravityLiveQuota(
 
   const rawEnvTimeout = Number(env.UNAPP_AGY_USAGE_TIMEOUT_MS);
   const timeoutMs = Math.min(
-    MAX_PROVIDER_TIMEOUT_MS,
+    ANTIGRAVITY_LIVE_TIMEOUT_MS,
     Math.max(
       400,
       opts?.timeoutMs ??
@@ -1273,6 +1280,7 @@ export async function probeAntigravityLiveQuota(
 
   const probeController = new AbortController();
   const timer = setTimeout(() => probeController.abort(), timeoutMs);
+  timer.unref?.();
   const combinedSignal = AbortSignal.any([signal, probeController.signal]);
 
   try {
@@ -1692,15 +1700,103 @@ export async function getAgentsUsageSnapshot(
       }
 
       if (agentId === "antigravity") {
-        const quota = await readCachedOrProbe("antigravity", available, () =>
-          opts.probeAntigravity
-            ? opts.probeAntigravity(signal)
-            : probeAntigravityLiveQuota(signal, {
-                timeoutMs: providerTimeoutMs,
+        let quota: QuotaProbeResult;
+        if (!available) {
+          quota = { quotaStatus: "unavailable", windows: [], updatedAt: now };
+        } else if (opts.probeAntigravity) {
+          quota = await readCachedOrProbe("antigravity", available, () =>
+            opts.probeAntigravity!(signal),
+          );
+        } else {
+          const cacheKey = `${cacheKeyPrefix}antigravity`;
+          const hit = quotaCache.get(cacheKey);
+          if (!refresh && hit && hit.expiresAt > now) {
+            anyCacheHit = true;
+            quota = hit.result;
+          } else {
+            const liveTimeout = opts.providerTimeoutMs
+              ? Math.min(ANTIGRAVITY_LIVE_TIMEOUT_MS, Math.max(400, opts.providerTimeoutMs))
+              : ANTIGRAVITY_LIVE_TIMEOUT_MS;
+            const startOrReuseWarmup = () => {
+              if (antigravityWarmup && antigravityWarmup.key === cacheKey) {
+                return antigravityWarmup.promise;
+              }
+              const bgController = new AbortController();
+              const promise = probeAntigravityLiveQuota(bgController.signal, {
+                timeoutMs: liveTimeout,
+                env,
+                now: Date.now(),
+              })
+                .then((res) => {
+                  const ttl =
+                    res.quotaStatus === "ok"
+                      ? ANTIGRAVITY_CACHE_TTL_MS
+                      : QUOTA_CACHE_TTL_MS;
+                  quotaCache.set(cacheKey, {
+                    expiresAt: Date.now() + ttl,
+                    result: res,
+                  });
+                  return res;
+                })
+                .finally(() => {
+                  if (antigravityWarmup?.promise === promise) {
+                    antigravityWarmup = null;
+                  }
+                });
+              antigravityWarmup = { key: cacheKey, promise };
+              return promise;
+            };
+
+            if (refresh) {
+              const res = await probeAntigravityLiveQuota(signal, {
+                timeoutMs: liveTimeout,
                 env,
                 now,
-              }),
-        );
+              });
+              const ttl =
+                res.quotaStatus === "ok"
+                  ? ANTIGRAVITY_CACHE_TTL_MS
+                  : QUOTA_CACHE_TTL_MS;
+              quotaCache.set(cacheKey, { expiresAt: now + ttl, result: res });
+              quota = res;
+            } else {
+              // Fast path: wait up to providerTimeoutMs while deduplicated 12s warm-up completes in background
+              const warmupPromise = startOrReuseWarmup();
+              quota = await new Promise<QuotaProbeResult>((resolveQuota) => {
+                let settled = false;
+                const finish = (res: QuotaProbeResult) => {
+                  if (settled) return;
+                  settled = true;
+                  clearTimeout(fastTimer);
+                  signal.removeEventListener("abort", onAbort);
+                  resolveQuota(res);
+                };
+                const onAbort = () =>
+                  finish({ quotaStatus: "not-reported", windows: [], updatedAt: now });
+                const fastTimer = setTimeout(
+                  () =>
+                    finish({
+                      quotaStatus: "not-reported",
+                      windows: [],
+                      updatedAt: now,
+                    }),
+                  providerTimeoutMs,
+                );
+                fastTimer.unref?.();
+                signal.addEventListener("abort", onAbort, { once: true });
+                void warmupPromise.then(
+                  (res) => finish(res),
+                  () =>
+                    finish({
+                      quotaStatus: "not-reported",
+                      windows: [],
+                      updatedAt: now,
+                    }),
+                );
+              });
+            }
+          }
+        }
         return {
           agentId,
           label,

@@ -836,6 +836,7 @@ nav .findCmd {
   min-width: 0;
 }
 .singleWorkspace > .splitPane {
+  position: relative;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -851,6 +852,7 @@ nav .findCmd {
   overflow: hidden;
 }
 .splitWorkspace .splitPane {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
