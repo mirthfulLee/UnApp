@@ -12,7 +12,8 @@ import {
   startDiscovery,
   total,
 } from "../src/discover.ts";
-import { active, seed } from "../src/model.ts";
+import { active } from "../src/model.ts";
+import { seed } from "../src/demoFixtures.ts";
 import { bookmark, launch, migrate } from "../src/scenes.ts";
 import { context } from "../src/intents.ts";
 import { products } from "../bridge/exploreMock.ts";

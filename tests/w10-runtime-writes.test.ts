@@ -55,7 +55,7 @@ import { sanitizeWorkspacePayload } from "../bridge/workspaceDb.ts";
 import { assertPureViewSpec } from "../src/ui/datasets.ts";
 import { assertHarnessImmutableKernel } from "../src/harness/surface.ts";
 import { context } from "../src/intents.ts";
-import { seed } from "../src/model.ts";
+import { seed } from "../src/demoFixtures.ts";
 
 test("W10 Codex bridge: cross-platform detection, client resolution, MCP table parsing, and exec args construction", async (t) => {
   assert.equal(detectCodexPlatform("darwin", {}, "24.0.0"), "macos");

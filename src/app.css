@@ -698,14 +698,20 @@ main {
   object-fit: cover;
   box-shadow: 0 4px 16px rgba(16, 115, 95, 0.14);
 }
+.welcomeExploreRow button.showcaseChip,
 .suggestions button.showcaseChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
   background: color-mix(in srgb, var(--accent) 8%, transparent);
   color: var(--dark);
   border-radius: 999px;
-  padding: 7px 13px;
+  padding: 7px 15px;
+  font-size: 13px;
   font-weight: 500;
 }
+.welcomeExploreRow button.showcaseChip:hover:not(:disabled),
 .suggestions button.showcaseChip:hover:not(:disabled) {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
 }

@@ -82,8 +82,9 @@ test("Pure Core mode (?extensions=none) boots without Soul/Multi-PA and supports
   await send(p, "Add field: Owner");
   await expect(p.locator(".studio")).toContainText("Owner");
 
-  // Pin the app in pure Core mode
-  await p.getByRole("button", { name: "Pin", exact: true }).click();
+  // Pin the app in pure Core mode via top-right ⋯ SurfaceActionMenu
+  await p.locator("[data-surface-menu-trigger]").click();
+  await p.locator("[data-surface-pin]").click();
   await p.getByRole("button", { name: /App with records/ }).click();
   await expect(p.locator("aside nav .recents")).not.toContainText(
     "Nothing pinned",
@@ -118,8 +119,9 @@ test("SQLite persistence restores workspace, Pinned view, records, and uiChoices
   await p.getByRole("button", { name: "Save", exact: true }).click();
   await expect(p.locator(".studio")).toContainText("SQLitePersistCheck");
 
-  // 2. Pin the app
-  await p.getByRole("button", { name: "Pin", exact: true }).click();
+  // 2. Pin the app via top-right ⋯ SurfaceActionMenu
+  await p.locator("[data-surface-menu-trigger]").click();
+  await p.locator("[data-surface-pin]").click();
   await p.getByRole("button", { name: /App with records/ }).click();
 
   // 3. Change appearance defaults in Settings (uiChoices)
@@ -186,7 +188,8 @@ test("Explicit migration imports legacy localStorage into SQLite, resets volatil
 
   await send(p, "Build a reading tracker");
   await expect(p.locator(".studio")).toBeVisible();
-  await p.getByRole("button", { name: "Pin", exact: true }).click();
+  await p.locator("[data-surface-menu-trigger]").click();
+  await p.locator("[data-surface-pin]").click();
   await p.getByRole("button", { name: /App with records/ }).click();
 
   await p.getByRole("button", { name: "Settings", exact: true }).click();
@@ -226,27 +229,34 @@ test("Explicit migration imports legacy localStorage into SQLite, resets volatil
     );
   });
 
-  // Trigger explicit migration in Settings (under collapsed Advanced options)
+  // Automatic silent SQLite sync activates on boot without manual migration button
   await p.goto(`/?scope=${scope}`);
   await expect(p.locator(".studio")).toBeVisible();
   await p.getByRole("button", { name: "Settings", exact: true }).click();
   await p.locator("[data-settings-advanced] summary").click();
-  await expect(p.locator("[data-storage-migrate]")).toBeVisible();
-  await p.locator("[data-storage-migrate]").click();
+  await expect(p.locator("[data-storage-toggle]")).toBeVisible();
   await expect(p.locator("[data-storage-notice]")).toContainText(
-    /Synced to local database|Migrated to SQLite/,
+    /Auto-saving locally|本地自动保存中/,
   );
   await p.keyboard.press("Escape");
 
-  // Volatile caches (templates.2 / semantic.1) cleared for rebuild
-  const cachesAfter = await p.evaluate(() => ({
-    templates: localStorage.getItem("personal-agent.templates.2"),
-    semantic: localStorage.getItem("personal-agent.semantic.1"),
-  }));
-  expect(cachesAfter.templates).toBeNull();
-  expect(cachesAfter.semantic).toBeNull();
-
-  // Inspect SQLite state: migrated data present, ZERO forbidden tokens/grants/queues stored
+  // Inspect SQLite state: synced data present, ZERO forbidden tokens/grants/queues stored
+  await expect
+    .poll(
+      async () =>
+        p.evaluate(async (sc) => {
+          const res = await fetch(
+            `/api/workspace/state?scope=${encodeURIComponent(sc)}&paId=default`,
+            {
+              credentials: "same-origin",
+              headers: { "x-personal-agent": "1" },
+            },
+          );
+          return (await res.json()).exists;
+        }, scope),
+      { timeout: 6000 },
+    )
+    .toBe(true);
   const serverState = await p.evaluate(async (sc) => {
     const res = await fetch(
       `/api/workspace/state?scope=${encodeURIComponent(sc)}&paId=default`,

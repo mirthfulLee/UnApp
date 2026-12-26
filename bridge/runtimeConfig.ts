@@ -181,67 +181,66 @@ export const runtimeSettingsUpdateSchema = z.strictObject({
 });
 export type RuntimeSettingsUpdate = z.infer<typeof runtimeSettingsUpdateSchema>;
 
+function cleanModelName(raw: string, label: string): string {
+  const m = raw.trim();
+  if (/[\p{Cc}\p{Cf}]/u.test(m)) {
+    throw new RuntimeConfigError(
+      "invalid_input",
+      `${label} contains invalid control characters.`,
+    );
+  }
+  return m;
+}
+
+function cleanSecretToken(raw: string, label: string): string {
+  const tok = raw.trim();
+  if (/[\r\n\0]/.test(tok)) {
+    throw new RuntimeConfigError(
+      "invalid_input",
+      `${label} contains invalid control characters.`,
+    );
+  }
+  return tok;
+}
+
+function resolveLegacyProviderAgentId(
+  provider: StoredRuntimeConfig["activeProvider"],
+  cfg: Pick<StoredRuntimeConfig, "antigravity" | "acp">,
+): UnifiedAgentId {
+  if (provider === "antigravity") {
+    return cfg.antigravity?.mode === "ag-ui" ? "ag-ui" : "antigravity";
+  }
+  if (provider === "acp") {
+    return normalizeAgentId(cfg.acp?.agentId) ?? "claude";
+  }
+  if (
+    provider === "ag-ui" ||
+    provider === "openai-compatible" ||
+    provider === "demo-stream"
+  ) {
+    return provider;
+  }
+  return "codex";
+}
+
 /**
- * Lossless in-memory migration from legacy runtime.json schemas:
- * - `activeProvider: "antigravity"` + `antigravity.mode: "ag-ui"` -> `activeAgentId: "ag-ui"` + `agUi`
- * - `activeProvider: "antigravity"` + `mode: "cli"` (or omitted) -> `activeAgentId: "antigravity"`
- * - `activeProvider: "acp"` + `acp.agentId` -> normalized canonical `activeAgentId` (e.g. `claude`, `acp-custom`)
- * - `activeProvider: "codex" | "openai-compatible" | "demo-stream"` -> same `activeAgentId`
+ * Normalizes stored runtime.json configuration with safe defaults and deduplicated lists.
  */
 export function migrateRuntimeConfig(
   raw: StoredRuntimeConfig,
 ): StoredRuntimeConfig {
-  const migrated: StoredRuntimeConfig = {
-    ...raw,
-    ...(raw.enabledAgentIds
-      ? { enabledAgentIds: Array.from(new Set(raw.enabledAgentIds)) }
-      : {}),
-    ...(raw.antigravity ? { antigravity: { ...raw.antigravity } } : {}),
-    ...(raw.agUi ? { agUi: { ...raw.agUi } } : {}),
-    ...(raw.acp
-      ? {
-          acp: {
-            ...raw.acp,
-            ...(raw.acp.customArgs
-              ? { customArgs: [...raw.acp.customArgs] }
-              : {}),
-          },
-        }
-      : {}),
-    ...(raw.customAcp
-      ? {
-          customAcp: {
-            ...raw.customAcp,
-            ...(raw.customAcp.args ? { args: [...raw.customAcp.args] } : {}),
-          },
-        }
-      : {}),
-    ...(raw.openaiCompatible
-      ? { openaiCompatible: { ...raw.openaiCompatible } }
-      : {}),
-    ...(raw.allowedLocalDirs
-      ? { allowedLocalDirs: Array.from(new Set(raw.allowedLocalDirs)) }
-      : {}),
-    ...(raw.servicePlugins
-      ? {
-          servicePlugins: {
-            ...(raw.servicePlugins.enabledPluginIds
-              ? { enabledPluginIds: Array.from(new Set(raw.servicePlugins.enabledPluginIds)) }
-              : {}),
-            ...(raw.servicePlugins.pluginPrefs
-              ? {
-                  pluginPrefs: Object.fromEntries(
-                    Object.entries(raw.servicePlugins.pluginPrefs).map(([k, v]) => [k, { ...v }]),
-                  ),
-                }
-              : {}),
-            ...(raw.servicePlugins.customPlugins
-              ? { customPlugins: raw.servicePlugins.customPlugins.map((c) => ({ ...c })) }
-              : {}),
-          },
-        }
-      : {}),
-  };
+  const migrated = structuredClone(raw);
+  if (migrated.enabledAgentIds) {
+    migrated.enabledAgentIds = Array.from(new Set(migrated.enabledAgentIds));
+  }
+  if (migrated.allowedLocalDirs) {
+    migrated.allowedLocalDirs = Array.from(new Set(migrated.allowedLocalDirs));
+  }
+  if (migrated.servicePlugins?.enabledPluginIds) {
+    migrated.servicePlugins.enabledPluginIds = Array.from(
+      new Set(migrated.servicePlugins.enabledPluginIds),
+    );
+  }
 
   if (
     !migrated.allowedLocalDirs &&
@@ -292,21 +291,10 @@ export function migrateRuntimeConfig(
   if (!migrated.activeAgentId && migrated.defaultAgentId) {
     migrated.activeAgentId = migrated.defaultAgentId;
   } else if (!migrated.activeAgentId && migrated.activeProvider) {
-    if (migrated.activeProvider === "antigravity") {
-      migrated.activeAgentId =
-        migrated.antigravity?.mode === "ag-ui" ? "ag-ui" : "antigravity";
-    } else if (migrated.activeProvider === "acp") {
-      migrated.activeAgentId =
-        normalizeAgentId(migrated.acp?.agentId) ?? "claude";
-    } else if (migrated.activeProvider === "ag-ui") {
-      migrated.activeAgentId = "ag-ui";
-    } else if (migrated.activeProvider === "openai-compatible") {
-      migrated.activeAgentId = "openai-compatible";
-    } else if (migrated.activeProvider === "demo-stream") {
-      migrated.activeAgentId = "demo-stream";
-    } else {
-      migrated.activeAgentId = "codex";
-    }
+    migrated.activeAgentId = resolveLegacyProviderAgentId(
+      migrated.activeProvider,
+      migrated,
+    );
   }
   if (!migrated.defaultAgentId && migrated.activeAgentId) {
     migrated.defaultAgentId = migrated.activeAgentId;
@@ -647,64 +635,13 @@ export function updateRuntimeSettings(
   }
   const patch = parsed.data;
   const current = readRuntimeConfig(env);
-  const next: StoredRuntimeConfig = {
-    ...(current.activeAgentId ? { activeAgentId: current.activeAgentId } : {}),
-    ...(current.defaultAgentId ? { defaultAgentId: current.defaultAgentId } : {}),
-    ...(current.enabledAgentIds
-      ? { enabledAgentIds: [...current.enabledAgentIds] }
-      : {}),
-    ...(current.activeProvider
-      ? { activeProvider: current.activeProvider }
-      : {}),
-    ...(current.antigravity ? { antigravity: { ...current.antigravity } } : {}),
-    ...(current.agUi ? { agUi: { ...current.agUi } } : {}),
-    ...(current.acp
-      ? {
-          acp: {
-            ...current.acp,
-            ...(current.acp.customArgs
-              ? { customArgs: [...current.acp.customArgs] }
-              : {}),
-          },
-        }
-      : {}),
-    ...(current.customAcp
-      ? {
-          customAcp: {
-            ...current.customAcp,
-            ...(current.customAcp.args
-              ? { args: [...current.customAcp.args] }
-              : {}),
-          },
-        }
-      : {}),
-    ...(current.openaiCompatible
-      ? { openaiCompatible: { ...current.openaiCompatible } }
-      : {}),
-    ...(current.localFilesRoot !== undefined
-      ? { localFilesRoot: current.localFilesRoot }
-      : {}),
-    ...(current.allowedLocalDirs
-      ? { allowedLocalDirs: [...current.allowedLocalDirs] }
-      : {}),
-    ...(current.servicePlugins
-      ? { servicePlugins: current.servicePlugins }
-      : {}),
-  };
+  const next: StoredRuntimeConfig = structuredClone(current);
 
   if (patch.antigravity !== undefined) {
     const ag = { ...(next.antigravity ?? {}) };
-    if (patch.antigravity.mode !== undefined) {
-      ag.mode = patch.antigravity.mode;
-    }
+    if (patch.antigravity.mode !== undefined) ag.mode = patch.antigravity.mode;
     if (patch.antigravity.model !== undefined) {
-      const m = patch.antigravity.model.trim();
-      if (/[\p{Cc}\p{Cf}]/u.test(m)) {
-        throw new RuntimeConfigError(
-          "invalid_input",
-          "Antigravity model name contains invalid control characters.",
-        );
-      }
+      const m = cleanModelName(patch.antigravity.model, "Antigravity model name");
       if (m) ag.model = m;
       else delete ag.model;
     }
@@ -719,7 +656,6 @@ export function updateRuntimeSettings(
       );
       if (cleaned) ag.endpointUrl = cleaned;
       else delete ag.endpointUrl;
-      // Keep agUi synced when legacy antigravity.endpointUrl is updated
       const agUiNext = { ...(next.agUi ?? {}) };
       if (cleaned) agUiNext.endpointUrl = cleaned;
       else delete agUiNext.endpointUrl;
@@ -733,13 +669,7 @@ export function updateRuntimeSettings(
         if (Object.keys(next.agUi).length === 0) delete next.agUi;
       }
     } else if (patch.antigravity.authToken !== undefined) {
-      const tok = patch.antigravity.authToken.trim();
-      if (/[\r\n\0]/.test(tok)) {
-        throw new RuntimeConfigError(
-          "invalid_input",
-          "Auth token contains invalid control characters.",
-        );
-      }
+      const tok = cleanSecretToken(patch.antigravity.authToken, "Auth token");
       if (tok) {
         ag.authToken = tok;
         next.agUi = { ...(next.agUi ?? {}), authToken: tok };
@@ -762,13 +692,7 @@ export function updateRuntimeSettings(
       else delete agUiCfg.endpointUrl;
     }
     if (patch.agUi.model !== undefined) {
-      const m = patch.agUi.model.trim();
-      if (/[\p{Cc}\p{Cf}]/u.test(m)) {
-        throw new RuntimeConfigError(
-          "invalid_input",
-          "AG-UI model name contains invalid control characters.",
-        );
-      }
+      const m = cleanModelName(patch.agUi.model, "AG-UI model name");
       if (m) agUiCfg.model = m;
       else delete agUiCfg.model;
     }
@@ -779,13 +703,7 @@ export function updateRuntimeSettings(
         if (Object.keys(next.antigravity).length === 0) delete next.antigravity;
       }
     } else if (patch.agUi.authToken !== undefined) {
-      const tok = patch.agUi.authToken.trim();
-      if (/[\r\n\0]/.test(tok)) {
-        throw new RuntimeConfigError(
-          "invalid_input",
-          "Auth token contains invalid control characters.",
-        );
-      }
+      const tok = cleanSecretToken(patch.agUi.authToken, "Auth token");
       if (tok) agUiCfg.authToken = tok;
       else delete agUiCfg.authToken;
     }
@@ -794,18 +712,11 @@ export function updateRuntimeSettings(
   }
 
   if (patch.acp !== undefined) {
-    const acpCfg = {
-      ...(next.acp ?? {}),
-      ...(next.acp?.customArgs ? { customArgs: [...next.acp.customArgs] } : {}),
-    };
-    if (patch.acp.agentId !== undefined) {
-      acpCfg.agentId = patch.acp.agentId;
-    }
+    const acpCfg = { ...(next.acp ?? {}) };
+    if (patch.acp.agentId !== undefined) acpCfg.agentId = patch.acp.agentId;
     if (patch.acp.customCommand !== undefined) {
       const check = validateCustomAcpCommand(patch.acp.customCommand);
-      if (!check.ok) {
-        throw new RuntimeConfigError("invalid_input", check.reason);
-      }
+      if (!check.ok) throw new RuntimeConfigError("invalid_input", check.reason);
       if (check.command) acpCfg.customCommand = check.command;
       else delete acpCfg.customCommand;
       const customNext = { ...(next.customAcp ?? {}) };
@@ -816,9 +727,7 @@ export function updateRuntimeSettings(
     }
     if (patch.acp.customArgs !== undefined) {
       const check = validateCustomAcpArgs(patch.acp.customArgs);
-      if (!check.ok) {
-        throw new RuntimeConfigError("invalid_input", check.reason);
-      }
+      if (!check.ok) throw new RuntimeConfigError("invalid_input", check.reason);
       if (check.args.length > 0) acpCfg.customArgs = check.args;
       else delete acpCfg.customArgs;
       const customNext = { ...(next.customAcp ?? {}) };
@@ -828,13 +737,7 @@ export function updateRuntimeSettings(
       else delete next.customAcp;
     }
     if (patch.acp.model !== undefined) {
-      const m = patch.acp.model.trim();
-      if (/[\p{Cc}\p{Cf}]/u.test(m)) {
-        throw new RuntimeConfigError(
-          "invalid_input",
-          "ACP model name contains invalid control characters.",
-        );
-      }
+      const m = cleanModelName(patch.acp.model, "ACP model name");
       if (m) acpCfg.model = m;
       else delete acpCfg.model;
     }
@@ -843,19 +746,11 @@ export function updateRuntimeSettings(
   }
 
   if (patch.customAcp !== undefined) {
-    const customNext = {
-      ...(next.customAcp ?? {}),
-      ...(next.customAcp?.args ? { args: [...next.customAcp.args] } : {}),
-    };
-    const acpNext = {
-      ...(next.acp ?? {}),
-      ...(next.acp?.customArgs ? { customArgs: [...next.acp.customArgs] } : {}),
-    };
+    const customNext = { ...(next.customAcp ?? {}) };
+    const acpNext = { ...(next.acp ?? {}) };
     if (patch.customAcp.command !== undefined) {
       const check = validateCustomAcpCommand(patch.customAcp.command);
-      if (!check.ok) {
-        throw new RuntimeConfigError("invalid_input", check.reason);
-      }
+      if (!check.ok) throw new RuntimeConfigError("invalid_input", check.reason);
       if (check.command) {
         customNext.command = check.command;
         acpNext.customCommand = check.command;
@@ -866,9 +761,7 @@ export function updateRuntimeSettings(
     }
     if (patch.customAcp.args !== undefined) {
       const check = validateCustomAcpArgs(patch.customAcp.args);
-      if (!check.ok) {
-        throw new RuntimeConfigError("invalid_input", check.reason);
-      }
+      if (!check.ok) throw new RuntimeConfigError("invalid_input", check.reason);
       if (check.args.length > 0) {
         customNext.args = check.args;
         acpNext.customArgs = [...check.args];
@@ -878,13 +771,7 @@ export function updateRuntimeSettings(
       }
     }
     if (patch.customAcp.model !== undefined) {
-      const m = patch.customAcp.model.trim();
-      if (/[\p{Cc}\p{Cf}]/u.test(m)) {
-        throw new RuntimeConfigError(
-          "invalid_input",
-          "Custom ACP model name contains invalid control characters.",
-        );
-      }
+      const m = cleanModelName(patch.customAcp.model, "Custom ACP model name");
       if (m) {
         customNext.model = m;
         acpNext.model = m;
@@ -906,26 +793,14 @@ export function updateRuntimeSettings(
       else delete oc.apiBase;
     }
     if (patch.openaiCompatible.model !== undefined) {
-      const m = patch.openaiCompatible.model.trim();
-      if (/[\p{Cc}\p{Cf}]/u.test(m)) {
-        throw new RuntimeConfigError(
-          "invalid_input",
-          "Model name contains invalid control characters.",
-        );
-      }
+      const m = cleanModelName(patch.openaiCompatible.model, "Model name");
       if (m) oc.model = m;
       else delete oc.model;
     }
     if (patch.openaiCompatible.clearApiKey) {
       delete oc.apiKey;
     } else if (patch.openaiCompatible.apiKey !== undefined) {
-      const key = patch.openaiCompatible.apiKey.trim();
-      if (/[\r\n\0]/.test(key)) {
-        throw new RuntimeConfigError(
-          "invalid_input",
-          "API key contains invalid control characters.",
-        );
-      }
+      const key = cleanSecretToken(patch.openaiCompatible.apiKey, "API key");
       if (key) oc.apiKey = key;
       else delete oc.apiKey;
     }
@@ -988,18 +863,7 @@ export function updateRuntimeSettings(
       );
     }
     next.activeProvider = patch.activeProvider;
-    let mapped: UnifiedAgentId = "codex";
-    if (patch.activeProvider === "antigravity") {
-      mapped = next.antigravity?.mode === "ag-ui" ? "ag-ui" : "antigravity";
-    } else if (patch.activeProvider === "acp") {
-      mapped = normalizeAgentId(next.acp?.agentId) ?? "claude";
-    } else if (patch.activeProvider === "ag-ui") {
-      mapped = "ag-ui";
-    } else if (patch.activeProvider === "openai-compatible") {
-      mapped = "openai-compatible";
-    } else if (patch.activeProvider === "demo-stream") {
-      mapped = "demo-stream";
-    }
+    const mapped = resolveLegacyProviderAgentId(patch.activeProvider, next);
     next.activeAgentId = mapped;
     next.defaultAgentId = mapped;
   } else if (

@@ -5,13 +5,13 @@ import { install, tree, type Mini, type Spec } from "../src/studio.ts";
 import { commitRun, type Job } from "../src/queue.ts";
 import {
   MAX_AUTO_CHECKPOINTS,
-  bookmarkTaskState,
-  getTaskBookmarks,
   getTaskCheckpoints,
+  getTaskSnapshots,
   materializeCheckpointTask,
   recordTaskCheckpoint,
-  removeTaskBookmark,
-  renameTaskBookmark,
+  removeTaskSnapshot,
+  renameTaskSnapshot,
+  saveTaskSnapshot,
 } from "../src/checkpoints.ts";
 import { forkTaskFromWorkspace } from "../src/checkpointsFork.ts";
 import {
@@ -68,51 +68,51 @@ test("R19: Auto-checkpoints roll at 12 max while named bookmarks are permanently
   const s = blankWorkspace();
   const list = createList(s, "Launch Checklist", ["Task 0"]);
 
-  // Bookmark step 1
-  const bm1 = bookmarkTaskState(list, "Initial Plan", undefined, 1000);
+  // Snapshot step 1
+  const bm1 = saveTaskSnapshot(list, "Initial Plan", { now: 1000 });
   assert.ok(bm1);
-  assert.equal(bm1.bookmarkName, "Initial Plan");
+  assert.equal(bm1.snapshotName, "Initial Plan");
 
-  // Record 5 automatic checkpoints with mutations, bookmark #5
+  // Record 5 automatic checkpoints with mutations, snapshot #5
   for (let i = 1; i <= 5; i++) {
     list.items.push({ id: `item-${i}`, label: `Item ${i}`, done: false, important: false });
     recordTaskCheckpoint(list, { summary: `Step ${i}`, force: true, now: 1000 + i * 10 });
   }
   const fifth = getTaskCheckpoints(list).at(-1)!;
-  const bm2 = bookmarkTaskState(list, "1500 Budget Final", fifth.id, 2000);
+  const bm2 = saveTaskSnapshot(list, "1500 Budget Final", { checkpointId: fifth.id, now: 2000 });
   assert.ok(bm2);
 
-  // Record 20 more automatic unbookmarked checkpoints (well beyond 12)
+  // Record 20 more automatic unnamed checkpoints (well beyond 12)
   for (let i = 6; i <= 25; i++) {
     list.items.push({ id: `item-${i}`, label: `Item ${i}`, done: false, important: false });
     recordTaskCheckpoint(list, { summary: `Step ${i}`, force: true, now: 2000 + i * 10 });
   }
 
   const all = getTaskCheckpoints(list);
-  const bookmarks = getTaskBookmarks(list);
-  const unbookmarked = all.filter((cp) => !cp.bookmarkName?.trim());
+  const snapshots = getTaskSnapshots(list);
+  const unnamed = all.filter((cp) => !cp.snapshotName?.trim());
 
-  assert.equal(unbookmarked.length, MAX_AUTO_CHECKPOINTS);
-  assert.equal(bookmarks.length, 2);
+  assert.equal(unnamed.length, MAX_AUTO_CHECKPOINTS);
+  assert.equal(snapshots.length, 2);
   assert.deepEqual(
-    bookmarks.map((b) => b.bookmarkName),
+    snapshots.map((b) => b.snapshotName),
     ["Initial Plan", "1500 Budget Final"],
   );
 
-  // Rename bookmark and verify lossless materialization of old state
-  assert.equal(renameTaskBookmark(list, bm1.id, "v1 Baseline"), true);
-  assert.equal(getTaskBookmarks(list)[0].bookmarkName, "v1 Baseline");
+  // Rename snapshot and verify lossless materialization of old state
+  assert.equal(renameTaskSnapshot(list, bm1.id, "v1 Baseline"), true);
+  assert.equal(getTaskSnapshots(list)[0].snapshotName, "v1 Baseline");
 
-  const preview = materializeCheckpointTask(list, getTaskBookmarks(list)[0]) as List;
+  const preview = materializeCheckpointTask(list, getTaskSnapshots(list)[0]) as List;
   assert.equal(preview.id, list.id);
   assert.equal(preview.items.length, 1);
-  assert.equal(list.items.length, 26, "Materializing old bookmark must never mutate live task");
+  assert.equal(list.items.length, 26, "Materializing old snapshot must never mutate live task");
 
-  // Removing bookmark tag allows rolling eviction to keep unbookmarked count <= 12
-  assert.equal(removeTaskBookmark(list, bm1.id), true);
-  const afterRemoveUnbookmarked = getTaskCheckpoints(list).filter((cp) => !cp.bookmarkName?.trim());
-  assert.equal(afterRemoveUnbookmarked.length, MAX_AUTO_CHECKPOINTS);
-  assert.equal(getTaskBookmarks(list).length, 1);
+  // Removing snapshot tag allows rolling eviction to keep unnamed count <= 12
+  assert.equal(removeTaskSnapshot(list, bm1.id), true);
+  const afterRemoveUnnamed = getTaskCheckpoints(list).filter((cp) => !cp.snapshotName?.trim());
+  assert.equal(afterRemoveUnnamed.length, MAX_AUTO_CHECKPOINTS);
+  assert.equal(getTaskSnapshots(list).length, 1);
 });
 
 test("R18: Multi-granularity Fork (latest, history step, named bookmark) deep-clones with full isolation", () => {
@@ -130,7 +130,7 @@ test("R18: Multi-granularity Fork (latest, history step, named bookmark) deep-cl
   mini.turns = [
     { id: "t1", user: "Add laptop", answer: "Added laptop", at: 1000, author: "PA" },
   ];
-  const bm1 = bookmarkTaskState(mini, "Top Pick v1", undefined, 1000)!;
+  const bm1 = saveTaskSnapshot(mini, "Top Pick v1", { now: 1000 })!;
 
   // Turn 2: add second row
   mini.rows.push({ id: "r2", values: { item: "Desk", category: "Office", amount: "400" } });
@@ -191,16 +191,16 @@ test("R18: Multi-granularity Fork (latest, history step, named bookmark) deep-cl
   assert.equal(mini.rows.length, 3);
   assert.equal(mini.rows[0].values.item, "Laptop");
   assert.equal(mini.modelId, "gemini-4-neon");
-  const bm1Snapshot = getTaskBookmarks(mini)[0].snapshot as Mini;
+  const bm1Snapshot = getTaskSnapshots(mini)[0].snapshot as Mini;
   assert.equal(bm1Snapshot.filter.category, "Tech");
 });
 
-test("commitRun records automatic checkpoints and preserves concurrent bookmarks without conflict", () => {
+test("commitRun records automatic checkpoints and preserves concurrent snapshots without conflict", () => {
   const base = blankWorkspace();
   const list = createList(base, "Sprint Plan", ["Draft spec"]);
   const live = structuredClone(base);
-  // User bookmarks the task while a background run is in flight
-  bookmarkTaskState(live.tasks[0], "Before Run", undefined, 1000);
+  // User snapshots the task while a background run is in flight
+  saveTaskSnapshot(live.tasks[0], "Before Run", { now: 1000 });
 
   const result = structuredClone(base);
   (result.tasks[0] as List).items.push({
@@ -219,8 +219,8 @@ test("commitRun records automatic checkpoints and preserves concurrent bookmarks
   const committed = commitRun(live, base, result, job);
   const updated = committed.tasks.find((t) => t.id === list.id) as List & Task;
   assert.equal(updated.items.length, 2);
-  assert.equal(getTaskBookmarks(updated).length, 1);
-  assert.equal(getTaskBookmarks(updated)[0].bookmarkName, "Before Run");
+  assert.equal(getTaskSnapshots(updated).length, 1);
+  assert.equal(getTaskSnapshots(updated)[0].snapshotName, "Before Run");
   assert.ok(getTaskCheckpoints(updated).length >= 2);
 });
 
@@ -282,7 +282,7 @@ test("R21: Share Snapshot generates valid offline interactive HTML with zero XSS
   ];
 
   const html = generateShareSnapshotHtml(mini, {
-    bookmarkName: "Final Cut",
+    snapshotName: "Final Cut",
     language: "en",
   });
   const filename = buildShareFileName(mini.title, "Final Cut");
@@ -305,7 +305,7 @@ test("R21: Share Snapshot generates valid offline interactive HTML with zero XSS
 
   const parsed = JSON.parse(match[1]) as ReturnType<typeof buildShareSnapshotPayload>;
   assert.equal(parsed.title, "Travel Budget");
-  assert.equal(parsed.bookmarkName, "Final Cut");
+  assert.equal(parsed.snapshotName, "Final Cut");
   assert.equal(parsed.items.length, 3);
   assert.equal(parsed.items[0].href, "https://example.com/products/headphones");
   assert.equal(parsed.items[1].href, undefined, "javascript: link must be stripped");

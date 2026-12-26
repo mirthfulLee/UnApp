@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { seed } from "../src/model";
+import { seed } from "../src/demoFixtures";
 import { bookmark } from "../src/scenes";
 import { compose, meeting } from "../src/services";
 test.use({

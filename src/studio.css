@@ -1030,22 +1030,8 @@
   margin: 4px 0 0;
   white-space: pre-wrap;
 }
-.connectorGuides {
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line, #e2e8f0);
-}
-.connectorGuides h3 {
-  margin: 0 0 6px;
-  font-size: 14px;
-}
-.connectorGuides p {
-  margin: 0 0 8px;
-  font-size: 12px;
-  color: var(--muted, #64748b);
-}
 
-/* W7: Multi-viewport adaptive presentations (Desktop / Tablet / Mobile) */
+/* Multi-viewport adaptive presentations (Desktop / Tablet / Mobile) */
 .stTable.stCompactTable {
   overflow-x: auto;
 }

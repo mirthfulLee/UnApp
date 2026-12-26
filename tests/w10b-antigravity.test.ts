@@ -39,7 +39,7 @@ import {
 import { sanitizeWorkspacePayload } from "../bridge/workspaceDb.ts";
 import { assertHarnessImmutableKernel } from "../src/harness/surface.ts";
 import { context } from "../src/intents.ts";
-import { seed } from "../src/model.ts";
+import { seed } from "../src/demoFixtures.ts";
 import { statuses, streamCommand } from "../src/protocol.ts";
 import { assertPureViewSpec } from "../src/ui/datasets.ts";
 import {

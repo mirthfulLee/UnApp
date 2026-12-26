@@ -1,10 +1,13 @@
 import { currentId, purgePaLocalStorage } from "../identity.ts";
-import type { Workspace } from "../model.ts";
+import {
+  blankWorkspace,
+  isCurrentSchemaWorkspace,
+  type Workspace,
+} from "../model.ts";
 import { standardSoul } from "../personal.ts";
 import {
   DEFAULT_SCOPE_ID,
   DEFAULT_WORKSPACE_KEY,
-  type MigrationReport,
   type SaveResult,
   type StorageAdapter,
   type StorageKey,
@@ -17,7 +20,28 @@ import { ServerStorageAdapter, type FetchLike } from "./server.ts";
 export * from "./adapter.ts";
 export { BrowserStorageAdapter } from "./browser.ts";
 export { ServerStorageAdapter } from "./server.ts";
-export { collectBrowserMigrationPayload, migrateBrowserToServer } from "./migrate.ts";
+
+function canonicalize(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (value && typeof value === "object") {
+    const rec = value as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(rec).sort()) {
+      const v = rec[k];
+      if (v !== undefined) out[k] = canonicalize(v);
+    }
+    return out;
+  }
+  return value;
+}
+
+export function computeSaveDigest(value: unknown): string {
+  try {
+    return JSON.stringify(canonicalize(value)) ?? "";
+  } catch {
+    return "";
+  }
+}
 
 export type StoragePreference = "auto" | "sqlite" | "browser";
 export const STORAGE_MODE_KEY = "personal-agent.storage-mode.1";
@@ -171,6 +195,8 @@ export class StorageController {
   private state: StorageControllerState;
   private listeners = new Set<(state: StorageControllerState) => void>();
   private initialized = false;
+  private lastSyncedVersion: number | null = null;
+  private lastSavedDigests = new Map<string, string>();
 
   constructor(opts: StorageControllerOptions = {}) {
     const resolved = resolveStorageConfig();
@@ -252,13 +278,49 @@ export class StorageController {
     return baseKey;
   }
 
+  private digestKey(kind: "workspace" | "uiChoices" | "harness"): string {
+    return `${this.state.scopeId}::${this.paId}::${kind}`;
+  }
+
+  markWorkspaceSynced(workspace: Workspace): void {
+    const digest = computeSaveDigest(workspace);
+    if (digest) this.lastSavedDigests.set(this.digestKey("workspace"), digest);
+  }
+
+  private primeDigests(env: {
+    workspace?: Workspace | null;
+    uiChoices?: unknown;
+    harness?: unknown;
+  }): void {
+    if (env.workspace !== undefined && env.workspace !== null) {
+      this.lastSavedDigests.set(
+        this.digestKey("workspace"),
+        computeSaveDigest(env.workspace),
+      );
+    }
+    if (env.uiChoices !== undefined && env.uiChoices !== null) {
+      this.lastSavedDigests.set(
+        this.digestKey("uiChoices"),
+        computeSaveDigest(env.uiChoices),
+      );
+    }
+    if (env.harness !== undefined && env.harness !== null) {
+      this.lastSavedDigests.set(
+        this.digestKey("harness"),
+        computeSaveDigest(env.harness),
+      );
+    }
+  }
+
   /**
    * Automatically activates silent background SQLite persistence whenever the
    * local server reports `available: true`, strictly partitioned by `paId`:
-   * - If SQLite has meaningful state for this PA, hydrates from SQLite.
-   * - If SQLite has no state (or only an empty snapshot) while local browser
-   *   storage already has non-empty data for this PA, safely uploads local
-   *   data to SQLite once and NEVER overwrites non-empty local data with empty state.
+   * - Server-authoritative hydration: whenever SQLite already holds a row
+   *   (`exists && version > 0`), an unhydrated client (`lastSyncedVersion === null`)
+   *   ALWAYS hydrates from SQLite instead of overwriting it with local state.
+   * - Legacy pre-v2 rows are cleanly reset to an empty v2 workspace.
+   * - Only when SQLite has no row yet (`!exists || version === 0`) will valid v2
+   *   non-empty local browser data be uploaded once.
    */
   private async connectAndHydrate(
     baseKey: StorageKey,
@@ -286,21 +348,62 @@ export class StorageController {
     this.state.mode = "server";
     this.state.version = env.version;
 
-    const serverHasData =
-      env.exists && hasMeaningfulWorkspaceData(env.workspace);
+    // Server row exists: server SQLite is authoritative for unhydrated clients.
+    if (env.exists && env.version > 0) {
+      const incompatibleLegacy =
+        Boolean(env.legacyReset) ||
+        (env.workspace !== null && !isCurrentSchemaWorkspace(env.workspace));
 
-    if (serverHasData) {
-      this.state.serverEnabled = true;
-      this.emit();
-      return env;
+      if (incompatibleLegacy) {
+        const fresh = blankWorkspace();
+        const resetRes = await this.server.saveWorkspace(fresh, {
+          ...baseKey,
+          expectedVersion: env.version,
+          uiChoices: null,
+          activate: true,
+        });
+        const nextVersion =
+          resetRes.ok && resetRes.source === "server"
+            ? resetRes.version
+            : env.version;
+        this.state.version = nextVersion;
+        this.state.serverEnabled = true;
+        this.lastSyncedVersion = nextVersion;
+        this.lastSavedDigests.delete(this.digestKey("uiChoices"));
+        this.lastSavedDigests.delete(this.digestKey("harness"));
+        this.primeDigests({ workspace: fresh });
+        this.emit();
+        return {
+          ...env,
+          exists: true,
+          workspace: fresh,
+          uiChoices: null,
+          harness: null,
+          datasets: {},
+          version: nextVersion,
+          source: "server",
+          legacyReset: true,
+        };
+      }
+
+      if (this.lastSyncedVersion === null) {
+        this.lastSyncedVersion = env.version;
+        this.primeDigests(env);
+        this.state.serverEnabled = true;
+        this.emit();
+        return env;
+      }
     }
 
+    // No server row yet (version === 0): safely seed SQLite from valid v2 local data if present.
     const localEnv = await this.browser.loadWorkspace(baseKey);
-    const localHasData = hasMeaningfulWorkspaceData(localEnv.workspace);
+    const localWorkspaceValid = isCurrentSchemaWorkspace(localEnv.workspace);
+    const localHasData =
+      localWorkspaceValid && hasMeaningfulWorkspaceData(localEnv.workspace);
     const localHasAux = Boolean(localEnv.uiChoices || localEnv.harness);
 
     if (localHasData || (!env.exists && localHasAux)) {
-      if (localEnv.workspace && Array.isArray(localEnv.workspace.tasks) && Array.isArray(localEnv.workspace.events)) {
+      if (localWorkspaceValid && localEnv.workspace) {
         const pushRes = await this.server.saveWorkspace(localEnv.workspace, {
           ...baseKey,
           expectedVersion: env.version,
@@ -312,6 +415,11 @@ export class StorageController {
         if (pushRes.ok && pushRes.source === "server") {
           this.state.version = pushRes.version;
           this.state.serverEnabled = true;
+          this.lastSyncedVersion = pushRes.version;
+          this.primeDigests({
+            workspace: localEnv.workspace,
+            uiChoices: localEnv.uiChoices,
+          });
         }
       } else if (localEnv.uiChoices !== null && localEnv.uiChoices !== undefined) {
         const pushRes = await this.server.saveUiChoices(localEnv.uiChoices, {
@@ -320,6 +428,8 @@ export class StorageController {
         });
         if (pushRes.ok && pushRes.source === "server") {
           this.state.version = pushRes.version;
+          this.lastSyncedVersion = pushRes.version;
+          this.primeDigests({ uiChoices: localEnv.uiChoices });
         }
       }
       if (localEnv.harness !== null && localEnv.harness !== undefined) {
@@ -328,19 +438,15 @@ export class StorageController {
         });
         if (pushRes.ok && pushRes.source === "server") {
           this.state.version = pushRes.version;
+          this.lastSyncedVersion = pushRes.version;
+          this.primeDigests({ harness: localEnv.harness });
         }
       }
       this.emit();
       return null;
     }
 
-    // Server has a non-empty aux record (uiChoices/harness) or empty workspace while local is also empty
-    if (env.exists && (env.uiChoices || env.harness)) {
-      this.state.serverEnabled = true;
-      this.emit();
-      return env;
-    }
-
+    this.lastSyncedVersion = env.version;
     this.emit();
     return null;
   }
@@ -369,21 +475,34 @@ export class StorageController {
   ): Promise<StoredWorkspaceEnvelope | null> {
     if (!SAFE_SCOPE_RE.test(scopeId)) return null;
     this.initialized = true;
+    this.lastSyncedVersion = null;
+    this.lastSavedDigests.clear();
     this.state.scopeId = scopeId;
     const baseKey = this.rebuildAdapters(scopeId);
     return this.connectAndHydrate(baseKey);
   }
 
   private async runServerSave(
+    kind: "workspace" | "uiChoices" | "harness",
+    payload: unknown,
     op: () => Promise<SaveResult>,
     allowBrowserFallback = false,
   ): Promise<SaveResult | null> {
     if (this.state.mode !== "server") return null;
+    const dKey = this.digestKey(kind);
+    const digest = computeSaveDigest(payload);
+    if (digest && this.lastSavedDigests.get(dKey) === digest) {
+      return { ok: true, version: this.state.version, source: "server" };
+    }
     const res = await op();
     if (res.ok) {
       this.state.version = res.version;
       this.state.conflict = false;
-      if (res.source === "server") this.state.serverEnabled = true;
+      if (res.source === "server") {
+        this.state.serverEnabled = true;
+        this.lastSyncedVersion = res.version;
+        if (digest) this.lastSavedDigests.set(dKey, digest);
+      }
       if (allowBrowserFallback && res.source === "browser") this.setBrowserMode();
       this.emit();
     } else if (res.conflict) {
@@ -395,6 +514,8 @@ export class StorageController {
 
   persistWorkspace = (workspace: Workspace) =>
     this.runServerSave(
+      "workspace",
+      workspace,
       () =>
         this.server.saveWorkspace(workspace, {
           ...(this.state.version === 0 || !this.state.serverEnabled
@@ -404,12 +525,19 @@ export class StorageController {
       true,
     );
   persistUiChoices = (choices: unknown) =>
-    this.runServerSave(() => this.server.saveUiChoices(choices));
+    this.runServerSave("uiChoices", choices, () =>
+      this.server.saveUiChoices(choices),
+    );
   persistHarness = (harness: unknown) =>
-    this.runServerSave(() => this.server.saveHarness(harness));
+    this.runServerSave("harness", harness, () =>
+      this.server.saveHarness(harness),
+    );
 
   async deletePaWorkspace(paId: string): Promise<void> {
     purgePaLocalStorage(paId);
+    for (const kind of ["workspace", "uiChoices", "harness"] as const) {
+      this.lastSavedDigests.delete(`${this.state.scopeId}::${paId}::${kind}`);
+    }
     if (this.state.serverAvailable || this.state.mode === "server") {
       await this.server.deletePaWorkspace(paId, this.state.scopeId);
     }
@@ -423,30 +551,6 @@ export class StorageController {
     return status;
   }
 
-  async migrateToServer(): Promise<MigrationReport> {
-    const { migrateBrowserToServer } = await import("./migrate.ts");
-    const report = await migrateBrowserToServer({
-      scopeId: this.state.scopeId,
-      paId: this.paId,
-      workspaceKey: DEFAULT_WORKSPACE_KEY,
-      activate: true,
-      ...(this.fetchImpl ? { fetchImpl: this.fetchImpl } : {}),
-      ...(this.baseUrl ? { baseUrl: this.baseUrl } : {}),
-    });
-    if (report.ok) {
-      this.server.setVersion(report.version);
-      this.activeAdapter = this.server;
-      this.state.mode = "server";
-      this.state.serverAvailable = true;
-      this.state.serverEnabled = true;
-      this.state.version = report.version;
-      this.state.conflict = false;
-      this.setStoragePrefFlag(true);
-      this.emit();
-    }
-    return report;
-  }
-
   async setServerMode(enabled: boolean, currentWorkspace?: Workspace): Promise<boolean> {
     const status = await this.server.setServerEnabled(enabled, this.state.scopeId);
     if (!status) return false;
@@ -457,11 +561,17 @@ export class StorageController {
       this.state.mode = "server";
       const loaded = await this.server.loadWorkspace();
       this.state.version = loaded.version;
+      this.lastSyncedVersion = loaded.version;
+      this.primeDigests(loaded);
       if (!loaded.exists && currentWorkspace) {
         const res = await this.server.saveWorkspace(currentWorkspace, {
           activate: true,
         });
-        if (res.ok) this.state.version = res.version;
+        if (res.ok) {
+          this.state.version = res.version;
+          this.lastSyncedVersion = res.version;
+          this.primeDigests({ workspace: currentWorkspace });
+        }
       }
     } else {
       this.setBrowserMode();

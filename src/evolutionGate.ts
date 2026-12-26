@@ -158,8 +158,8 @@ export function collectWorkspaceEvolutionActivity(
       if (pTs > 0) explicitSignals.push({ at: pTs, kind: "pin" });
     }
     for (const cp of task.checkpoints ?? []) {
-      const cTs = cp.snapshotAt ?? cp.bookmarkedAt ?? cp.createdAt;
-      if ((cp.snapshotName || cp.bookmarkName || cp.snapshotSource) && cTs > 0) {
+      const cTs = cp.snapshotAt ?? cp.createdAt;
+      if ((cp.snapshotName || cp.snapshotSource) && cTs > 0) {
         explicitSignals.push({ at: cTs, kind: "snapshot" });
       }
     }

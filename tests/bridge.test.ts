@@ -8,7 +8,8 @@ import { allowed } from "../bridge/http.ts";
 import { args, parseEvents, client, execute } from "../bridge/codex.ts";
 import { command, maxBytes, result } from "../src/protocol.ts";
 import { preview, context } from "../src/intents.ts";
-import { active, iso, seed, slot, type List, type Plan } from "../src/model.ts";
+import { active, iso, slot, type List, type Plan } from "../src/model.ts";
+import { seed } from "../src/demoFixtures.ts";
 
 test("Local preview checks origin, content and size before dispatch", () => {
   const headers = {

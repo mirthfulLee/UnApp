@@ -124,9 +124,10 @@ function useLinks(onRevoke?: (id: Service) => void) {
   }
   async function change(op: string, id?: Service, scope?: string) {
     const next = await rpc<Status[]>({ op, id, scope });
-    set(next);
+    const safeList = Array.isArray(next) ? next : [];
+    set(safeList);
     if ((op === "revoke" || op === "disconnect") && id) onRevoke?.(id);
-    return next;
+    return safeList;
   }
   useEffect(() => {
     const refresh = () =>
@@ -140,12 +141,8 @@ function useLinks(onRevoke?: (id: Service) => void) {
 
 function Manager({
   links,
-  update,
-  onLaunched,
 }: {
   links: ReturnType<typeof useLinks>;
-  update?: Update;
-  onLaunched?: () => void;
 }) {
   const { list, busy, error, run, change } = links;
   const [google, setGoogle] = useState(
@@ -169,25 +166,6 @@ function Manager({
       {label}{" "}
     </button>
   );
-  const launchers = [
-    {
-      label: local("Open Local Folder", "打开本地文件夹"),
-      launch: (m: typeof import("./connectors")) => m.launchLocalFilesInbox(update!),
-    },
-    {
-      label: local(
-        "Open GitHub Issues (Sample)",
-        "打开 GitHub 问题列表（样例）",
-      ),
-      launch: (m: typeof import("./connectors")) =>
-        m.launchGitHubIssuesInbox(update!, { mode: "mock" }),
-    },
-    {
-      label: local("Open GitHub PR Board (Sample)", "打开 GitHub 评审看板（样例）"),
-      launch: (m: typeof import("./connectors")) =>
-        m.launchGitHubPrBoard(update!, { mode: "mock" }),
-    },
-  ];
   return (
     <div className="manage">
       <div className="providerTabs">
@@ -224,7 +202,7 @@ function Manager({
                       write: tr("读写 · 需确认"),
                     }[grant] +
                     " · " +
-                    tools.join(" / ")
+                    (Array.isArray(tools) ? tools : []).join(" / ")
                   : tr("未连接")}
               </small>
               <div className="flowActions">
@@ -245,37 +223,6 @@ function Manager({
               </div>
             </div>
           ))}
-          {update && (
-            <div className="connectorGuides" data-connector-guides="">
-              <h3>
-                {local("Quick connected views", "一键打开已连接视图")}
-              </h3>
-              <p>
-                {local(
-                  "Local files only read from your allowed folder (system and credential folders are blocked). GitHub supports offline sample data or your live account token.",
-                  "本地文件仅访问你指定的允许目录（系统与凭据目录自动隔离）；GitHub 支持离线样例数据或真实账号连接。",
-                )}
-              </p>
-              <div className="flowActions">
-                {launchers.map((item) => (
-                  <button
-                    key={item.label}
-                    type="button"
-                    className="secondary"
-                    disabled={busy}
-                    onClick={() =>
-                      run(async () => {
-                        await item.launch(await import("./connectors"));
-                        onLaunched?.();
-                      })
-                    }
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
           {error && <p role="alert">{error}</p>}
         </>
       )}
@@ -283,23 +230,13 @@ function Manager({
   );
 }
 
-export function ConnectionsContent({
-  update,
-  onLaunched,
-}: {
-  update?: Update;
-  onLaunched?: () => void;
-}) {
+export function Connections({ close, update }: { close: () => void; update?: Update }) {
   const links = useLinks((id) =>
     update?.((s) => revokeCapabilityInWorkspace(s, id, REVOKE_MSG())),
   );
-  return <Manager links={links} update={update} onLaunched={onLaunched} />;
-}
-
-export function Connections({ close, update }: { close: () => void; update?: Update }) {
   return (
     <Modal title={tr("MCP 服务")} close={close}>
-      <ConnectionsContent update={update} onLaunched={close} />
+      <Manager links={links} />
     </Modal>
   );
 }

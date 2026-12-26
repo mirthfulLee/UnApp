@@ -52,9 +52,6 @@ import { IconButton, Modal, type Update } from "./ui";
 import { ChoiceSettings } from "./UiChoices.tsx";
 import "./runtimeSettings.css";
 
-const ConnectionsContent = lazy(() =>
-  import("./FlowBoard").then((m) => ({ default: m.ConnectionsContent })),
-);
 const ServiceStorePanel = lazy(() =>
   import("./ServiceStorePanel").then((m) => ({ default: m.ServiceStorePanel })),
 );
@@ -224,6 +221,7 @@ async function postRuntimeSettings(
 
 export type RuntimeSettingsPanelProps = {
   initialTab?: SettingsTab;
+  onTabChange?: (tab: SettingsTab) => void;
   close: () => void;
   onSignedOut?: () => void;
   onRuntimeUpdated?: (snap: RuntimeSettingsSnapshot) => void;
@@ -243,7 +241,6 @@ export type RuntimeSettingsPanelProps = {
   testDemoUi: boolean;
   storageState: StorageControllerState;
   storageNotice: string;
-  onMigrateStorage: () => Promise<void>;
   onToggleStorage: () => Promise<void>;
   onOpenOverlay: (
     next:
@@ -261,6 +258,7 @@ export type RuntimeSettingsPanelProps = {
 
 export function RuntimeSettingsPanel({
   initialTab = "general",
+  onTabChange,
   close,
   onSignedOut,
   onRuntimeUpdated,
@@ -280,12 +278,14 @@ export function RuntimeSettingsPanel({
   testDemoUi,
   storageState,
   storageNotice,
-  onMigrateStorage,
   onToggleStorage,
   onOpenOverlay,
   update,
 }: RuntimeSettingsPanelProps) {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
   const [data, setData] = useState<RuntimeSettingsSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -647,6 +647,7 @@ export function RuntimeSettingsPanel({
                 data-settings-tab-btn={item.id}
                 onClick={() => {
                   setTab(item.id);
+                  onTabChange?.(item.id);
                   setNotice("");
                   setError("");
                 }}
@@ -911,10 +912,6 @@ export function RuntimeSettingsPanel({
                     <Sparkles size={15} />
                     <span>{local("Explore examples", "看看示例")}</span>
                   </button>
-                  <button type="button" onClick={() => onOpenOverlay("goal")}>
-                    <FolderOpen size={15} />
-                    <span>{local("Examples & services", "示例与服务")}</span>
-                  </button>
                   <button type="button" onClick={() => onOpenOverlay("help")}>
                     <Keyboard size={15} />
                     <span>{local("Keyboard shortcuts", "快捷键")}</span>
@@ -929,41 +926,25 @@ export function RuntimeSettingsPanel({
                 </summary>
                 <div className="settingsQuickList">
                   {storageState.serverAvailable && (
-                    <>
-                      <button
-                        type="button"
-                        data-storage-migrate=""
-                        disabled={busy}
-                        onClick={() => void onMigrateStorage()}
-                      >
-                        <FolderOpen size={15} />
-                        <span>
-                          {local(
-                            "Re-sync browser data to local file",
-                            "重新同步浏览器数据到本地保存",
-                          )}
-                        </span>
-                        <small role="status" data-storage-notice="">
-                          {storageNotice ||
-                            (storageState.mode === "server"
-                              ? local("Auto-saving locally", "本地自动保存中")
-                              : local("Browser only", "仅浏览器"))}
-                        </small>
-                      </button>
-                      <button
-                        type="button"
-                        data-storage-toggle=""
-                        disabled={busy}
-                        onClick={() => void onToggleStorage()}
-                      >
-                        <Settings size={15} />
-                        <span>
-                          {storageState.mode === "server"
-                            ? local("Switch to browser-only storage", "切换为仅浏览器存储")
-                            : local("Enable automatic local save", "启用本地自动保存")}
-                        </span>
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      data-storage-toggle=""
+                      disabled={busy}
+                      onClick={() => void onToggleStorage()}
+                    >
+                      <Settings size={15} />
+                      <span>
+                        {storageState.mode === "server"
+                          ? local("Switch to browser-only storage", "切换为仅浏览器存储")
+                          : local("Enable automatic local save", "启用本地自动保存")}
+                      </span>
+                      <small role="status" data-storage-notice="">
+                        {storageNotice ||
+                          (storageState.mode === "server"
+                            ? local("Auto-saving locally", "本地自动保存中")
+                            : local("Browser only", "仅浏览器"))}
+                      </small>
+                    </button>
                   )}
                   <button
                     type="button"
@@ -986,7 +967,7 @@ export function RuntimeSettingsPanel({
                     onClick={() => onOpenOverlay("reset")}
                   >
                     <RotateCcw size={15} />
-                    <span>{tr("恢复示例数据")}</span>
+                    <span>{local("Reset workspace", "清空工作区")}</span>
                   </button>
                 </div>
               </details>
@@ -1011,8 +992,8 @@ export function RuntimeSettingsPanel({
                 </div>
                 <p className="rtHint">
                   {local(
-                    "Choose which AI assistants can be picked in each window. Switching in one window won't affect other windows.",
-                    "选择在窗口中启用哪些 AI 助手；每个窗口均可独立切换，互不影响。",
+                    "Choose which AI assistants can be picked in each PApp. Switching in one PApp won't affect others.",
+                    "选择在每个 PApp 中启用哪些 AI 助手；每个 PApp 均可独立切换，互不影响。",
                   )}
                 </p>
 
@@ -1030,14 +1011,14 @@ export function RuntimeSettingsPanel({
                     <label className="settingsPrefRow">
                       <span>
                         {local(
-                          "Default assistant for new windows",
-                          "新窗口默认助手",
+                          "Default assistant for new PApps",
+                          "新建 PApp 的默认助手",
                         )}
                       </span>
                       <select
                         aria-label={local(
-                          "Default assistant for new windows",
-                          "新窗口默认助手",
+                          "Default assistant for new PApps",
+                          "新建 PApp 的默认助手",
                         )}
                         data-default-agent-select=""
                         disabled={
@@ -1827,18 +1808,6 @@ export function RuntimeSettingsPanel({
                   </div>
                 </div>
               )}
-
-              <details className="rtDetails" data-runtime-legacy-views="">
-                <summary>
-                  <span>
-                    {local("Active view permissions", "已授权的实时视图")}
-                  </span>
-                  <ChevronDown size={14} />
-                </summary>
-                <Suspense fallback={null}>
-                  <ConnectionsContent update={update} onLaunched={close} />
-                </Suspense>
-              </details>
             </div>
           )}
 

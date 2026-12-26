@@ -1,5 +1,5 @@
 import "./zh.ts";
-import { seed } from "../src/model.ts";
+import { seed } from "../src/demoFixtures.ts";
 import { test, expect, type Page } from "@playwright/test";
 import { TEST_ORIGIN } from "./testOrigin.ts";
 

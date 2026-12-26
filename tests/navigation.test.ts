@@ -29,7 +29,8 @@ import {
 import { applyPatch, undoPatch } from "../src/studioPatch.ts";
 import { compileArchetype } from "../src/ui/archetypes.ts";
 import { install, type Mini } from "../src/studio.ts";
-import { active, seed } from "../src/model.ts";
+import { active } from "../src/model.ts";
+import { seed } from "../src/demoFixtures.ts";
 
 test("Whitelisted UiAction, ViewDefinition, OverlayPreset, and classic archetype navigation configs validate strictly", () => {
   const nav = parseUiAction({

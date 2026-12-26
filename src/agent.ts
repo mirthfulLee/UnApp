@@ -5,7 +5,8 @@ import { lang, tr, local } from "./i18n.ts";
 import { AbstractAgent } from "@ag-ui/client";
 import { EventType, type BaseEvent, type RunAgentInput } from "@ag-ui/core";
 import { Observable } from "rxjs";
-import { route, remember } from "./templates.ts";
+import type { route as routeTemplateFn } from "./templates.ts";
+const loadTemplates = () => import("./templates.ts");
 import {
   countOpUi,
   markCommitUi,
@@ -33,7 +34,14 @@ import {
   type StreamProviderId,
 } from "./protocol.ts";
 import { interpret } from "./command.ts";
-import { active, blankWorkspace, seed, openTask, uid, type Workspace } from "./model.ts";
+import {
+  active,
+  blankWorkspace,
+  isCurrentSchemaWorkspace,
+  openTask,
+  uid,
+  type Workspace,
+} from "./model.ts";
 import { context, preview } from "./intents.ts";
 import { localGoal } from "./services.ts";
 import { migrate } from "./scenes.ts";
@@ -121,7 +129,7 @@ export type StreamPreviewState = {
   progressLabel?: string;
 };
 export type PendingTemplateCache = {
-  plan: NonNullable<Awaited<ReturnType<typeof route>>>;
+  plan: NonNullable<Awaited<ReturnType<typeof routeTemplateFn>>>;
   intent: Intent;
   taskId: string;
 };
@@ -332,7 +340,7 @@ export class LocalAgent extends AbstractAgent {
         }
         const plan =
           fresh && !this.flight?.state && !runAttachments?.length
-            ? await route(state, mode, text, controller.signal)
+            ? await (await loadTemplates()).route(state, mode, text, controller.signal)
             : undefined;
         if (controller.signal.aborted) return finish();
         if (this.flight) markUi(this.flight.id, "apply");
@@ -409,7 +417,10 @@ export class LocalAgent extends AbstractAgent {
               t[t.mode].initialRead = true;
             if (!controller.signal.aborted) {
               if (opts?.deferCache) this.pendingCache = { plan, intent, taskId: t.id };
-              else t.intentSignature = await remember(plan, intent, controller.signal);
+              else
+                t.intentSignature = await (
+                  await loadTemplates()
+                ).remember(plan, intent, controller.signal);
             }
           }
           return draft;
@@ -1066,20 +1077,19 @@ export function boot(): Workspace {
   try {
     const raw = (baseline = localStorage.getItem(key));
     if (raw) {
-      const s: Workspace = JSON.parse(raw);
-      if (
-        Array.isArray(s.tasks) &&
-        (s.active === "" || s.tasks.some((t) => t.id === s.active)) &&
-        Array.isArray(s.events)
-      ) {
+      const s: unknown = JSON.parse(raw);
+      if (isCurrentSchemaWorkspace(s)) {
         try {
           return migrate(s);
         } catch {
           readOnly = true;
-          return { ...s, personal: seed().personal };
+          return { ...s, personal: blankWorkspace().personal };
         }
       }
-      readOnly = true;
+      // Clean-slate reset for incompatible pre-v2 legacy browser state
+      const fresh = blankWorkspace();
+      adoptWorkspaceBaseline(fresh);
+      return fresh;
     }
   } catch {
     readOnly = true;

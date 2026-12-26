@@ -6,8 +6,16 @@ import test from "node:test";
 import { AbstractAgent } from "@ag-ui/client";
 import { EventType, type BaseEvent, type RunAgentInput } from "@ag-ui/core";
 import { Observable } from "rxjs";
-import { LocalAgent } from "../src/agent.ts";
-import { active, blankWorkspace, seed, uid, type Workspace } from "../src/model.ts";
+import { boot, key as workspaceStorageKey, LocalAgent } from "../src/agent.ts";
+import {
+  active,
+  blankWorkspace,
+  createList,
+  uid,
+  UNAPP_WORKSPACE_SCHEMA_VERSION,
+  type Workspace,
+} from "../src/model.ts";
+import { seed } from "../src/demoFixtures.ts";
 import { context, preview } from "../src/intents.ts";
 import { command } from "../src/protocol.ts";
 import {
@@ -25,7 +33,7 @@ import { allowedWorkspace } from "../bridge/http.ts";
 import {
   BrowserStorageAdapter,
   ServerStorageAdapter,
-  collectBrowserMigrationPayload,
+  createStorageController,
 } from "../src/storage/index.ts";
 import { applyChoices, saveChoices, choicesKey, type ChoiceApp } from "../src/uiChoices.ts";
 import type { Mini } from "../src/studio.ts";
@@ -356,8 +364,8 @@ test("SQLite WorkspaceDatabase supports partitioned reads/writes, 409 optimistic
   );
 });
 
-test("Explicit migration imports workspace/pins/scenes/uiChoices and enforces security redlines against tokens, grants, and session queues", async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), "unapp-migrate-db-"));
+test("SQLite writeState enforces security redlines against tokens, grants, and session queues", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "unapp-security-db-"));
   const dbPath = join(dir, "workspace.sqlite");
   const db = new WorkspaceDatabase(dbPath);
   t.after(async () => {
@@ -365,7 +373,6 @@ test("Explicit migration imports workspace/pins/scenes/uiChoices and enforces se
     await rm(dir, { recursive: true, force: true });
   });
 
-  // Verify forbidden key classifier
   for (const forbidden of [
     "personal-agent.outbox.1",
     "personal-agent.preparing.1",
@@ -381,101 +388,228 @@ test("Explicit migration imports workspace/pins/scenes/uiChoices and enforces se
   assert.equal(isForbiddenStorageKey("personal-agent.workspace.1"), false);
   assert.equal(isForbiddenStorageKey("personal-agent.ui-choices.1"), false);
 
-  // Build realistic legacy browser storage containing BOTH valid & forbidden items
-  await withMockStorage((ls, ss) => {
-    const ws = preview(
-      blankWorkspace(),
-      { action: "archetype", archetype: makeArchetypeSelection({ id: "budget" }) },
-      true,
-      "本地演示",
-    ).next;
-    active(ws).pin = { kind: "app" };
-    bookmark(ws, "Legacy Scene");
-    ws.personal.scenes[0]!.pinned = true;
-    // Also attempt to smuggle forbidden nested fields inside workspace payload
-    const poisonedWs = {
-      ...ws,
-      oauthToken: "SECRET-OAUTH-TOKEN-123",
-      googleToken: "SECRET-GOOGLE-TOKEN-456",
-      mcpGrants: ["mail", "calendar"],
-      previewToken: "ONE-TIME-PREVIEW-789",
-      outbox: [{ text: "transient queued item" }],
-      preparing: [{ text: "transient draft item" }],
-    };
-    const choices = {
-      defaults: { layout: "table", density: "compact" },
-      paused: false,
-      samples: [],
-    };
+  const ws = preview(
+    blankWorkspace(),
+    { action: "archetype", archetype: makeArchetypeSelection({ id: "budget" }) },
+    true,
+    "本地演示",
+  ).next;
+  active(ws).pin = { kind: "app" };
+  bookmark(ws, "Pinned Scene");
+  ws.personal.scenes[0]!.pinned = true;
 
-    ls.setItem("personal-agent.workspace.1", JSON.stringify(poisonedWs));
-    ls.setItem(choicesKey, JSON.stringify(choices));
-    ls.setItem("personal-agent.templates.2", JSON.stringify([{ rev: 2 }]));
-    ls.setItem("personal-agent.semantic.1", JSON.stringify([{ revision: 1 }]));
-    ls.setItem("personal-agent.google.oauth.token", "OAUTH_TOP_SECRET");
-    ls.setItem("personal-agent.mcp.grants.1", JSON.stringify({ calendar: "granted" }));
-    ls.setItem("personal-agent.preview.token", "PREVIEW_ONETIME_SECRET");
-    ss.setItem("personal-agent.outbox.1", JSON.stringify([{ id: uid(), text: "OUTBOX_SECRET" }]));
-    ss.setItem("personal-agent.preparing.1", JSON.stringify([{ id: uid(), text: "PREPARING_SECRET" }]));
+  const poisonedWs = {
+    ...ws,
+    oauthToken: "SECRET-OAUTH-TOKEN-123",
+    googleToken: "SECRET-GOOGLE-TOKEN-456",
+    mcpGrants: ["mail", "calendar"],
+    previewToken: "ONE-TIME-PREVIEW-789",
+    outbox: [{ text: "transient queued item" }],
+    preparing: [{ text: "transient draft item" }],
+  };
+  const choices = {
+    defaults: { layout: "table", density: "compact" },
+    paused: false,
+    samples: [],
+  };
 
-    const collected = collectBrowserMigrationPayload("default", ls, ss);
-    assert.deepEqual(
-      collected.includedKeys.sort(),
-      ["personal-agent.ui-choices.1", "personal-agent.workspace.1"],
-    );
-    assert.ok(collected.skippedKeys.includes("personal-agent.google.oauth.token"));
-    assert.ok(collected.skippedKeys.includes("personal-agent.mcp.grants.1"));
-    assert.ok(collected.skippedKeys.includes("personal-agent.preview.token"));
-    assert.ok(collected.skippedKeys.includes("personal-agent.templates.2"));
-    assert.ok(collected.skippedKeys.includes("personal-agent.semantic.1"));
-    assert.ok(collected.skippedKeys.includes("session:personal-agent.outbox.1"));
-    assert.ok(collected.skippedKeys.includes("session:personal-agent.preparing.1"));
+  const w = db.writeState({
+    scopeId: "sec-scope",
+    paId: "default",
+    workspace: poisonedWs,
+    uiChoices: choices,
+    activate: true,
+  });
+  assert.equal(w.ok, true);
+  assert.equal(db.isEnabled("sec-scope"), true);
 
-    // Also test server-side migration endpoint redline when raw entries contain forbidden keys
-    const migrated = db.migrateFromBrowser({
-      scopeId: "mig-scope",
-      paId: "default",
-      entries: {
-        "personal-agent.workspace.1": JSON.stringify(poisonedWs),
-        "personal-agent.ui-choices.1": JSON.stringify(choices),
-        "personal-agent.google.oauth.token": "OAUTH_TOP_SECRET",
-        "personal-agent.mcp.grants.1": "MCP_GRANT_SECRET",
-        "personal-agent.preview.token": "PREVIEW_ONETIME_SECRET",
-        "personal-agent.outbox.1": "OUTBOX_SECRET",
-        "personal-agent.preparing.1": "PREPARING_SECRET",
-        "personal-agent.templates.2": "VOLATILE_CACHE",
-        "personal-agent.semantic.1": "SEMANTIC_CACHE",
-      },
-    });
+  const rawDump = JSON.stringify(db.rawDumpAll());
+  assert.match(rawDump, /Pinned Scene/);
+  assert.match(rawDump, /compact/);
+  for (const secret of [
+    "SECRET-OAUTH-TOKEN-123",
+    "SECRET-GOOGLE-TOKEN-456",
+    "ONE-TIME-PREVIEW-789",
+    "transient queued item",
+    "transient draft item",
+  ]) {
+    assert.doesNotMatch(rawDump, new RegExp(secret), `Forbidden secret leaked into SQLite: ${secret}`);
+  }
+});
 
-    assert.equal(migrated.ok, true);
-    assert.equal(migrated.version, 1);
-    assert.deepEqual(migrated.rebuildCaches, ["templates.2", "semantic.1"]);
-    assert.ok(migrated.skippedKeys.includes("personal-agent.google.oauth.token"));
-    assert.ok(migrated.skippedKeys.includes("personal-agent.mcp.grants.1"));
-    assert.ok(migrated.skippedKeys.includes("personal-agent.preview.token"));
-    assert.ok(migrated.skippedKeys.includes("personal-agent.outbox.1"));
-    assert.ok(migrated.skippedKeys.includes("personal-agent.preparing.1"));
-    assert.equal(db.isEnabled("mig-scope"), true);
+test("Stage 11A: Server-authoritative SQLite hydration, dirty-check auto-save deduplication, and clean v2 schema reset", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "unapp-stage11a-db-"));
+  const dbPath = join(dir, "workspace.sqlite");
+  const db = new WorkspaceDatabase(dbPath);
+  t.after(async () => {
+    db.close();
+    await rm(dir, { recursive: true, force: true });
+  });
 
-    // Inspect raw SQLite rows: valid data present, ZERO forbidden secrets/queues present!
-    const rawDump = JSON.stringify(db.rawDumpAll());
-    assert.match(rawDump, /Legacy Scene/);
-    assert.match(rawDump, /compact/);
-    for (const secret of [
-      "SECRET-OAUTH-TOKEN-123",
-      "SECRET-GOOGLE-TOKEN-456",
-      "ONE-TIME-PREVIEW-789",
-      "OAUTH_TOP_SECRET",
-      "MCP_GRANT_SECRET",
-      "PREVIEW_ONETIME_SECRET",
-      "OUTBOX_SECRET",
-      "PREPARING_SECRET",
-      "VOLATILE_CACHE",
-      "SEMANTIC_CACHE",
-    ]) {
-      assert.doesNotMatch(rawDump, new RegExp(secret), `Forbidden secret leaked into SQLite: ${secret}`);
+  let putCount = 0;
+  const mockFetch: typeof fetch = async (input, init) => {
+    const url = new URL(String(input), "http://127.0.0.1:4217");
+    const method = init?.method ?? "GET";
+    if (url.pathname === "/api/workspace/status" && method === "GET") {
+      return new Response(
+        JSON.stringify(db.status(url.searchParams.get("scope") ?? undefined)),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
     }
+    if (url.pathname === "/api/workspace/state" && method === "GET") {
+      const st = db.readState({
+        scopeId: url.searchParams.get("scope") ?? undefined,
+        paId: url.searchParams.get("paId") ?? undefined,
+        workspaceKey: url.searchParams.get("workspaceKey") ?? undefined,
+      });
+      return new Response(JSON.stringify({ ok: true, ...st }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (url.pathname === "/api/workspace/state" && method === "PUT") {
+      putCount += 1;
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      const res = db.writeState(body);
+      if (!res.ok) {
+        return new Response(
+          JSON.stringify({
+            error: "conflict",
+            currentVersion: res.currentVersion,
+            updatedAt: res.updatedAt,
+            state: res.state,
+          }),
+          { status: 409, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify(res), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    return new Response("Not Found", { status: 404 });
+  };
+
+  // (a) Server has populated v2 workspace; fresh browser context with empty OR stale localStorage
+  //     MUST hydrate from SQLite instead of overwriting server data!
+  const serverWs = blankWorkspace();
+  createList(serverWs, "Server Authoritative PApp", ["Item A", "Item B"]);
+  const seedWrite = db.writeState({
+    scopeId: "sync-scope",
+    paId: "default",
+    workspace: serverWs,
+    activate: true,
+  });
+  assert.equal(seedWrite.ok, true);
+
+  await withMockStorage(async (ls) => {
+    // Even if localStorage holds some unhydrated local tasks, server SQLite wins on fresh init
+    const staleLocal = blankWorkspace();
+    createList(staleLocal, "Unhydrated Local Draft", ["Do not overwrite server"]);
+    ls.setItem(workspaceStorageKey, JSON.stringify(staleLocal));
+
+    putCount = 0;
+    const ctrl = createStorageController({
+      scopeId: "sync-scope",
+      paId: "default",
+      fetchImpl: mockFetch,
+    });
+    const hydrated = await ctrl.init();
+    assert.ok(hydrated, "Fresh client must hydrate from existing server SQLite row");
+    assert.equal(hydrated.source, "server");
+    assert.equal(hydrated.workspace?.tasks.length, 1);
+    assert.equal(hydrated.workspace?.tasks[0]?.title, "Server Authoritative PApp");
+    assert.equal(putCount, 0, "Hydrating an existing server row must NOT issue any PUT");
+    const serverTasks = db.readState({ scopeId: "sync-scope", paId: "default" })
+      .workspace?.tasks as Array<{ title: string }> | undefined;
+    assert.equal(serverTasks?.[0]?.title, "Server Authoritative PApp");
+
+    // (b) Dirty-check auto-save deduplication: saving identical cloned workspace triggers 0 PUTs!
+    const cloneIdentical = structuredClone(hydrated.workspace!);
+    const dupRes = await ctrl.persistWorkspace(cloneIdentical);
+    assert.equal(dupRes?.ok, true);
+    assert.equal(putCount, 0, "Identical workspace content must skip redundant PUT");
+    assert.equal(ctrl.snapshot.version, 1);
+
+    // Mutating content triggers exactly 1 PUT and bumps version to 2
+    const mutated = structuredClone(hydrated.workspace!);
+    createList(mutated, "Second Real PApp", ["New Item"]);
+    const saveRes = await ctrl.persistWorkspace(mutated);
+    assert.equal(saveRes?.ok, true);
+    assert.equal(putCount, 1);
+    assert.equal(ctrl.snapshot.version, 2);
+
+    // Saving the same mutated state again triggers 0 additional PUTs
+    const dupRes2 = await ctrl.persistWorkspace(structuredClone(mutated));
+    assert.equal(dupRes2?.ok, true);
+    assert.equal(putCount, 1);
+  });
+
+  // (c) Incompatible pre-v2 legacy SQLite row & pre-v2 localStorage reset cleanly to empty v2 workspace
+  const legacyPreV2 = {
+    personal: blankWorkspace().personal,
+    active: "old-1",
+    tasks: [
+      {
+        id: "old-1",
+        kind: "list",
+        title: "项目评审会",
+        items: [],
+        filter: "全部",
+        entry: "",
+        input: "",
+        note: "",
+      },
+    ],
+    events: [],
+    goal: "",
+    question: "",
+  };
+  db.writeState({
+    scopeId: "legacy-scope",
+    paId: "default",
+    workspace: legacyPreV2,
+    activate: true,
+  });
+
+  // Direct readState flags legacyReset and returns clean empty v2 workspace
+  const legacyRead = db.readState({ scopeId: "legacy-scope", paId: "default" });
+  assert.equal(legacyRead.legacyReset, true);
+  assert.equal(
+    (legacyRead.workspace as Workspace).schemaVersion,
+    UNAPP_WORKSPACE_SCHEMA_VERSION,
+  );
+  assert.deepEqual((legacyRead.workspace as Workspace).tasks, []);
+
+  // StorageController.init persists the clean v2 reset once and returns clean empty v2 workspace
+  await withMockStorage(async (ls) => {
+    ls.setItem(workspaceStorageKey, JSON.stringify(legacyPreV2));
+    const booted = boot();
+    assert.equal(booted.schemaVersion, UNAPP_WORKSPACE_SCHEMA_VERSION);
+    assert.deepEqual(booted.tasks, []);
+    assert.equal(booted.active, "");
+
+    putCount = 0;
+    const ctrlLegacy = createStorageController({
+      scopeId: "legacy-scope",
+      paId: "default",
+      fetchImpl: mockFetch,
+    });
+    const env = await ctrlLegacy.init();
+    assert.ok(env);
+    assert.equal(env.legacyReset, true);
+    assert.equal(env.workspace?.schemaVersion, UNAPP_WORKSPACE_SCHEMA_VERSION);
+    assert.deepEqual(env.workspace?.tasks, []);
+    assert.equal(putCount, 1, "Legacy SQLite row should be cleanly overwritten once with v2");
+
+    // Subsequent read is clean v2 with no legacyReset flag
+    const cleanAfter = db.readState({ scopeId: "legacy-scope", paId: "default" });
+    assert.equal(cleanAfter.legacyReset, undefined);
+    assert.equal(
+      (cleanAfter.workspace as Workspace).schemaVersion,
+      UNAPP_WORKSPACE_SCHEMA_VERSION,
+    );
+    assert.deepEqual((cleanAfter.workspace as Workspace).tasks, []);
   });
 });
 
@@ -634,7 +768,7 @@ test("Workspace HTTP policy allows loopback health/state/write and blocks cross-
   );
   assert.equal(
     allowedWorkspace({
-      url: "/api/workspace/migrate",
+      url: "/api/workspace/mode",
       method: "POST",
       headers: baseHeaders,
     }),

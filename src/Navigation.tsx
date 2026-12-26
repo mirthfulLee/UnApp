@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { DEFAULT_TILE_URL, useLeafletMap } from "./leafletMap";
 import { local } from "./i18n.ts";
 import type { Controls } from "./Explorer";
 import { PAppRouteBar } from "./PAppRouteBar.tsx";
@@ -103,9 +104,6 @@ function InteractivePlacesMap({
   onSelectPlace: (place: PlaceSearchItem) => void;
   onPickOriginOnMap: (pt: OriginPoint) => void;
 }) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<L.Map | null>(null);
-  const layerRef = useRef<L.LayerGroup | null>(null);
   const tileRef = useRef<L.TileLayer | null>(null);
   const [tileFailed, setTileFailed] = useState(false);
 
@@ -116,22 +114,10 @@ function InteractivePlacesMap({
   const levelRef = useRef(level);
   levelRef.current = level;
 
-  // Initialize Leaflet map once and keep it alive across all 3 levels
-  useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
-    const map = L.map(containerRef.current, {
-      center: [31.2304, 121.4737],
-      zoom: 13,
-      scrollWheelZoom: false,
-      attributionControl: true,
-      zoomControl: true,
-    });
-    map.attributionControl.setPrefix(false);
-    const layer = L.layerGroup().addTo(map);
-    mapRef.current = map;
-    layerRef.current = layer;
-
-    map.on("click", (ev: L.LeafletMouseEvent) => {
+  const { containerRef, mapRef, layerRef } = useLeafletMap({
+    center: [31.2304, 121.4737],
+    zoom: 13,
+    onClick: (ev) => {
       if (levelRef.current !== "route") return;
       const lat = Number(ev.latlng.lat.toFixed(5));
       const lng = Number(ev.latlng.lng.toFixed(5));
@@ -140,21 +126,10 @@ function InteractivePlacesMap({
         lat,
         lng,
       });
-    });
+    },
+  });
 
-    const ro = new ResizeObserver(() => {
-      map.invalidateSize({ animate: false });
-    });
-    ro.observe(containerRef.current);
-
-    return () => {
-      ro.disconnect();
-      map.remove();
-      mapRef.current = null;
-      layerRef.current = null;
-      tileRef.current = null;
-    };
-  }, []);
+  useEffect(() => () => { tileRef.current = null; }, []);
 
   // Optional online map tiles layer
   useEffect(() => {
@@ -162,7 +137,7 @@ function InteractivePlacesMap({
     if (!map) return;
     if (showTiles && !tileRef.current) {
       setTileFailed(false);
-      tileRef.current = L.tileLayer("https://tile.openstreetmap.de/{z}/{x}/{y}.png", {
+      tileRef.current = L.tileLayer(DEFAULT_TILE_URL, {
         maxZoom: 18,
         referrerPolicy: "origin",
         attribution: "© Map data",

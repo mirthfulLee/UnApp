@@ -1,7 +1,8 @@
 import "./zh.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { seed, active, type Workspace } from "../src/model.ts";
+import { active, type Workspace } from "../src/model.ts";
+import { seed } from "../src/demoFixtures.ts";
 import { context } from "../src/intents.ts";
 import { examples } from "../src/demoDesign.ts";
 import { install, type Mini } from "../src/studio.ts";

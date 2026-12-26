@@ -7,9 +7,19 @@ import {
   DEFAULT_WORKSPACE_KEY,
   isForbiddenStorageKey,
 } from "../src/storage/adapter.ts";
+import {
+  blankWorkspace,
+  isCurrentSchemaWorkspace,
+  UNAPP_WORKSPACE_SCHEMA_VERSION,
+} from "../src/model.ts";
 import { isPlainRecord, stripForbiddenKeys, wordSet } from "../src/ui/guards.ts";
 
-export { DEFAULT_SCOPE_ID, DEFAULT_WORKSPACE_KEY, isForbiddenStorageKey };
+export {
+  DEFAULT_SCOPE_ID,
+  DEFAULT_WORKSPACE_KEY,
+  UNAPP_WORKSPACE_SCHEMA_VERSION,
+  isForbiddenStorageKey,
+};
 export const DEFAULT_PA_ID = "default";
 
 const SAFE_ID_RE = /^[a-zA-Z0-9._-]{1,64}$/;
@@ -87,6 +97,7 @@ export type WorkspaceSnapshotRow = ResolvedPartition & {
   uiChoices: unknown;
   datasets: Record<string, unknown>;
   harness: unknown;
+  legacyReset?: boolean;
 };
 
 export type WriteWorkspaceInput = WorkspacePartition & {
@@ -107,27 +118,6 @@ export type WriteWorkspaceResult =
       updatedAt: string | null;
       state: WorkspaceSnapshotRow;
     });
-
-export type MigrateWorkspaceInput = WorkspacePartition & {
-  workspace?: unknown;
-  uiChoices?: unknown;
-  datasets?: unknown;
-  harness?: unknown;
-  entries?: Record<string, unknown>;
-  activate?: boolean;
-};
-
-export type MigrateWorkspaceResult = ResolvedPartition & {
-  ok: true;
-  version: number;
-  updatedAt: string;
-  migratedKeys: string[];
-  skippedKeys: string[];
-  rebuildCaches: string[];
-};
-
-const paKey = (base: string, paId: string) =>
-  paId === DEFAULT_PA_ID ? `personal-agent.${base}` : `personal-agent.${base}.${paId}`;
 
 export class WorkspaceDatabase {
   readonly dbPath: string;
@@ -237,12 +227,28 @@ export class WorkspaceDatabase {
         harness: null,
       };
     }
+    const parsedWorkspace = parseCol(row.workspace_json) as
+      | Record<string, unknown>
+      | null;
+    if (parsedWorkspace !== null && !isCurrentSchemaWorkspace(parsedWorkspace)) {
+      return {
+        ...key,
+        exists: true,
+        version: Number(row.version ?? 0),
+        updatedAt: (row.updated_at as string | null) ?? null,
+        workspace: blankWorkspace() as unknown as Record<string, unknown>,
+        uiChoices: null,
+        datasets: {},
+        harness: null,
+        legacyReset: true,
+      };
+    }
     return {
       ...key,
       exists: true,
       version: Number(row.version ?? 0),
       updatedAt: (row.updated_at as string | null) ?? null,
-      workspace: parseCol(row.workspace_json),
+      workspace: parsedWorkspace,
       uiChoices: parseCol(row.ui_choices_json),
       datasets: parseCol(row.datasets_json, {}),
       harness: parseCol(row.harness_json),
@@ -323,62 +329,6 @@ export class WorkspaceDatabase {
       }
       throw err;
     }
-  }
-
-  migrateFromBrowser(input: MigrateWorkspaceInput): MigrateWorkspaceResult {
-    const key = this.resolvePartition(input);
-    const migratedKeys: string[] = [];
-    const skippedKeys: string[] = [];
-    const values: Record<string, unknown> = {
-      workspace: input.workspace,
-      uiChoices: input.uiChoices,
-      harness: input.harness,
-    };
-    const keyMap: Array<[string, string, string]> = [
-      ["workspace", paKey("workspace.1", key.paId), "workspace.1"],
-      ["uiChoices", paKey("ui-choices.1", key.paId), "ui-choices.1"],
-      ["harness", paKey("harness.1", key.paId), "harness.1"],
-    ];
-
-    if (input.entries && typeof input.entries === "object") {
-      for (const [k, v] of Object.entries(input.entries)) {
-        const match = !isForbiddenStorageKey(k)
-          ? keyMap.find(([, full, short]) => k === full || k === short)
-          : undefined;
-        if (!match) {
-          skippedKeys.push(k);
-          continue;
-        }
-        values[match[0]] = typeof v === "string" ? JSON.parse(v) : v;
-        migratedKeys.push(k);
-      }
-    }
-    for (const [field, full, short] of keyMap) {
-      const val = values[field];
-      const hasVal =
-        field === "workspace" ? val !== undefined : val !== undefined && val !== null;
-      if (hasVal && !migratedKeys.some((k) => k.includes(short.split(".")[0])))
-        migratedKeys.push(full);
-    }
-
-    const writeRes = this.writeState({
-      ...key,
-      ...(values.workspace !== undefined ? { workspace: values.workspace } : {}),
-      ...(values.uiChoices !== undefined ? { uiChoices: values.uiChoices } : {}),
-      ...(input.datasets !== undefined ? { datasets: input.datasets } : {}),
-      ...(values.harness !== undefined ? { harness: values.harness } : {}),
-      activate: input.activate !== false,
-    });
-    if (!writeRes.ok) throw new Error("Unexpected migration conflict");
-    return {
-      ...key,
-      ok: true,
-      version: writeRes.version,
-      updatedAt: writeRes.updatedAt,
-      migratedKeys,
-      skippedKeys,
-      rebuildCaches: ["templates.2", "semantic.1"],
-    };
   }
 
   deleteState(partition: WorkspacePartition = {}): {

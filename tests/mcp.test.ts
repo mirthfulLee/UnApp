@@ -5,7 +5,8 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { components, compose, meeting, type Flow } from "../src/services.ts";
-import { active, seed } from "../src/model.ts";
+import { active } from "../src/model.ts";
+import { seed } from "../src/demoFixtures.ts";
 
 test("A2UI surfaces reject foreign components and missing dependencies", () => {
   const s = seed();

@@ -10,13 +10,13 @@ import { compile, type Mini } from "./studio.ts";
 export const MAX_AUTO_CHECKPOINTS = 12;
 
 export function getCheckpointSnapshotName(cp: TaskCheckpoint): string | undefined {
-  const raw = cp.snapshotName ?? cp.bookmarkName;
+  const raw = cp.snapshotName;
   const trimmed = typeof raw === "string" ? raw.trim() : "";
   return trimmed || undefined;
 }
 
 export function getCheckpointSnapshotAt(cp: TaskCheckpoint): number {
-  return cp.snapshotAt ?? cp.bookmarkedAt ?? cp.createdAt;
+  return cp.snapshotAt ?? cp.createdAt;
 }
 
 export function getCheckpointSnapshotSource(cp: TaskCheckpoint): SnapshotSource {
@@ -106,9 +106,6 @@ export function getTaskSnapshots(task: Task): TaskCheckpoint[] {
   return getTaskCheckpoints(task).filter((cp) => isNamedSnapshot(cp));
 }
 
-/** Backwards-compatible alias for `getTaskSnapshots`. */
-export const getTaskBookmarks = getTaskSnapshots;
-
 /**
  * Enforces the bounded rolling cap (`MAX_AUTO_CHECKPOINTS` = 12) ONLY on
  * unnamed automatic checkpoints. Named snapshots (user & PA) are NEVER evicted.
@@ -161,8 +158,6 @@ export function recordTaskCheckpoint(
     snapshotName?: string;
     snapshotSource?: SnapshotSource;
     snapshotNote?: string;
-    /** Legacy alias for `snapshotName`. */
-    bookmarkName?: string;
     force?: boolean;
     now?: number;
   },
@@ -171,8 +166,7 @@ export function recordTaskCheckpoint(
   const now = opts?.now ?? Date.now();
   const snapshot = buildTaskSnapshot(task);
   const turnCount = Array.isArray(task.turns) ? task.turns.length : 0;
-  const cleanName =
-    (opts?.snapshotName ?? opts?.bookmarkName)?.trim().slice(0, 60) || undefined;
+  const cleanName = opts?.snapshotName?.trim().slice(0, 60) || undefined;
   const cleanNote = opts?.snapshotNote?.trim().slice(0, 120) || undefined;
   const summary = (opts?.summary?.trim() || defaultCheckpointSummary(task)).slice(0, 120);
 
@@ -205,8 +199,6 @@ export function recordTaskCheckpoint(
           snapshotAt: now,
           snapshotSource: opts?.snapshotSource ?? "user",
           ...(cleanNote ? { snapshotNote: cleanNote } : {}),
-          bookmarkName: cleanName,
-          bookmarkedAt: now,
         }
       : {}),
   };
@@ -241,11 +233,9 @@ export function saveTaskSnapshot(
     const found = list.find((cp) => cp.id === opts.checkpointId);
     if (!found) return null;
     found.snapshotName = clean;
-    found.snapshotAt = found.snapshotAt ?? found.bookmarkedAt ?? now;
+    found.snapshotAt = found.snapshotAt ?? now;
     found.snapshotSource = found.snapshotSource ?? source;
     if (cleanNote) found.snapshotNote = cleanNote;
-    found.bookmarkName = clean;
-    found.bookmarkedAt = found.bookmarkedAt ?? found.snapshotAt;
     task.checkpoints = pruneTaskCheckpoints(list);
     return found;
   }
@@ -262,8 +252,6 @@ export function saveTaskSnapshot(
     last.snapshotAt = now;
     last.snapshotSource = source;
     if (cleanNote) last.snapshotNote = cleanNote;
-    last.bookmarkName = clean;
-    last.bookmarkedAt = now;
     task.checkpoints = pruneTaskCheckpoints(list);
     return last;
   }
@@ -274,20 +262,6 @@ export function saveTaskSnapshot(
     snapshotSource: source,
     snapshotNote: cleanNote,
     force: true,
-    now,
-  });
-}
-
-/** Backwards-compatible alias for `saveTaskSnapshot`. */
-export function bookmarkTaskState(
-  task: Task,
-  bookmarkName: string,
-  checkpointId?: string,
-  now: number = Date.now(),
-): TaskCheckpoint | null {
-  return saveTaskSnapshot(task, bookmarkName, {
-    checkpointId,
-    source: "user",
     now,
   });
 }
@@ -304,18 +278,13 @@ export function renameTaskSnapshot(
   if (!target) return false;
   const now = Date.now();
   target.snapshotName = clean;
-  target.snapshotAt = target.snapshotAt ?? target.bookmarkedAt ?? now;
-  target.bookmarkName = clean;
-  target.bookmarkedAt = target.bookmarkedAt ?? target.snapshotAt;
+  target.snapshotAt = target.snapshotAt ?? now;
   if (task.lastPaAutoSnapshot?.checkpointId === checkpointId) {
     task.lastPaAutoSnapshot = { ...task.lastPaAutoSnapshot, title: clean };
   }
   task.checkpoints = list;
   return true;
 }
-
-/** Backwards-compatible alias for `renameTaskSnapshot`. */
-export const renameTaskBookmark = renameTaskSnapshot;
 
 export function removeTaskSnapshot(task: Task, checkpointId: string): boolean {
   const list = getTaskCheckpoints(task);
@@ -325,17 +294,12 @@ export function removeTaskSnapshot(task: Task, checkpointId: string): boolean {
   delete target.snapshotAt;
   delete target.snapshotSource;
   delete target.snapshotNote;
-  delete target.bookmarkName;
-  delete target.bookmarkedAt;
   if (task.lastPaAutoSnapshot?.checkpointId === checkpointId) {
     delete task.lastPaAutoSnapshot;
   }
   task.checkpoints = pruneTaskCheckpoints(list);
   return true;
 }
-
-/** Backwards-compatible alias for `removeTaskSnapshot`. */
-export const removeTaskBookmark = removeTaskSnapshot;
 
 /**
  * Rebuilds a lossless read-only preview Task from a saved checkpoint snapshot.

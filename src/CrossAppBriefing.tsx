@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { useLeafletMap } from "./leafletMap";
 import { lang, local } from "./i18n.ts";
 import type {
   CrossAppPrefetchedData,
@@ -106,41 +107,13 @@ function CrossAppMapCanvas({
   tall?: boolean;
   onSelectVenue: (v: ResearchVenueRecommendation) => void;
 }) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<L.Map | null>(null);
-  const layerRef = useRef<L.LayerGroup | null>(null);
   const onSelectRef = useRef(onSelectVenue);
   onSelectRef.current = onSelectVenue;
-
-  useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
-    const map = L.map(containerRef.current, {
-      center: [anchor.lat, anchor.lng],
-      zoom: 13,
-      scrollWheelZoom: false,
-      attributionControl: true,
-      zoomControl: true,
-    });
-    map.attributionControl.setPrefix(false);
-    L.tileLayer("https://tile.openstreetmap.de/{z}/{x}/{y}.png", {
-      maxZoom: 18,
-      referrerPolicy: "origin",
-      attribution: "© Map data",
-    }).addTo(map);
-    const layer = L.layerGroup().addTo(map);
-    mapRef.current = map;
-    layerRef.current = layer;
-
-    const ro = new ResizeObserver(() => map.invalidateSize({ animate: false }));
-    ro.observe(containerRef.current);
-
-    return () => {
-      ro.disconnect();
-      map.remove();
-      mapRef.current = null;
-      layerRef.current = null;
-    };
-  }, [anchor.lat, anchor.lng]);
+  const { containerRef, mapRef, layerRef } = useLeafletMap({
+    center: [anchor.lat, anchor.lng],
+    zoom: 13,
+    withTiles: true,
+  });
 
   useEffect(() => {
     const map = mapRef.current;

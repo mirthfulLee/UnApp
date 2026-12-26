@@ -171,20 +171,20 @@ test.describe("Phase 4D: Named Bookmarks, Fork, Split View & Standalone Interact
     await expect(page.locator(".studio")).toContainText("Studio Headphones");
     await expect(page.locator(".studio")).toContainText("Travel Earbuds");
 
-    // 2. R19: Save a custom named bookmark ("1500 Budget Final") via single top-right menu
+    // 2. R19: Save a custom named snapshot ("1500 Budget Final") via single top-right menu
     await page.locator("[data-surface-menu-trigger]").click();
     await page.locator("[data-surface-bookmark]").click();
-    const bmModal = page.locator("[data-bookmark-modal]");
+    const bmModal = page.locator("[data-snapshot-modal]");
     await expect(bmModal).toBeVisible();
-    await bmModal.locator("[data-bookmark-name-input]").fill("1500 Budget Final");
-    await bmModal.locator("[data-bookmark-save-btn]").click();
-    await expect(bmModal.locator("[data-bookmark-list]")).toContainText(
+    await bmModal.locator("[data-snapshot-name-input]").fill("1500 Budget Final");
+    await bmModal.locator("[data-snapshot-save-btn]").click();
+    await expect(bmModal.locator("[data-snapshot-list]")).toContainText(
       "1500 Budget Final",
     );
     await page.keyboard.press("Escape");
 
-    // Verify bookmark capsule strip appears above the surface
-    const bmStrip = page.locator("[data-bookmark-strip]");
+    // Verify snapshot capsule strip appears above the surface
+    const bmStrip = page.locator("[data-snapshot-strip]");
     await expect(bmStrip).toBeVisible();
     await expect(bmStrip).toContainText("1500 Budget Final");
 
@@ -192,9 +192,9 @@ test.describe("Phase 4D: Named Bookmarks, Fork, Split View & Standalone Interact
     await addStudioRow("Mechanical Keyboard", "Pro", "189");
     await expect(page.locator(".studio")).toContainText("Mechanical Keyboard");
 
-    // 4. Click bookmark pill -> lossless preview shows 2 items (NO Mechanical Keyboard!), read-only banner visible
-    await bmStrip.locator("[data-bookmark-pill]").first().click();
-    const previewBanner = page.locator("[data-bookmark-preview-banner]");
+    // 4. Click snapshot pill -> lossless preview shows 2 items (NO Mechanical Keyboard!), read-only banner visible
+    await bmStrip.locator("[data-snapshot-pill]").first().click();
+    const previewBanner = page.locator("[data-snapshot-preview-banner]");
     await expect(previewBanner).toBeVisible();
     await expect(previewBanner).toContainText("1500 Budget Final");
     await expect(page.locator(".studio")).toContainText("Studio Headphones");
@@ -202,7 +202,7 @@ test.describe("Phase 4D: Named Bookmarks, Fork, Split View & Standalone Interact
     await expect(page.locator("[data-composer-readonly-notice]")).toBeVisible();
 
     // Return to latest -> 3rd record is completely preserved!
-    await previewBanner.locator("[data-bookmark-exit-preview]").click();
+    await previewBanner.locator("[data-snapshot-exit-preview]").click();
     await expect(previewBanner).toBeHidden();
     await expect(page.locator(".studio")).toContainText("Mechanical Keyboard");
 
@@ -222,14 +222,14 @@ test.describe("Phase 4D: Named Bookmarks, Fork, Split View & Standalone Interact
     await expect(bmResult).toBeVisible();
     await bmResult.click();
 
-    // Landed directly in Gadget Shortlist at the bookmarked snapshot!
-    await expect(page.locator("[data-bookmark-preview-banner]")).toContainText(
+    // Landed directly in Gadget Shortlist at the saved snapshot!
+    await expect(page.locator("[data-snapshot-preview-banner]")).toContainText(
       "1500 Budget Final",
     );
     await expect(page.locator(".studio")).not.toContainText("Mechanical Keyboard");
 
-    // 6. R18: Fork from bookmark -> independent branch with provenance link back to parent
-    await page.locator("[data-bookmark-fork]").click();
+    // 6. R18: Fork from snapshot -> independent branch with provenance link back to parent
+    await page.locator("[data-snapshot-fork]").click();
     await expect(page.locator(".studio h1")).toContainText("Gadget Shortlist · Branch");
     await expect(page.locator(".studio")).toContainText("Studio Headphones");
     await expect(page.locator(".studio")).not.toContainText("Mechanical Keyboard");

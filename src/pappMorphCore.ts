@@ -166,7 +166,7 @@ export function autoSnapshotBeforeMorph(
     targetTask.lastPaAutoSnapshot = {
       checkpointId: last.id,
       title: getCheckpointSnapshotName(last) ?? title,
-      createdAt: last.snapshotAt ?? last.bookmarkedAt ?? last.createdAt,
+      createdAt: last.snapshotAt ?? last.createdAt,
       ...(last.snapshotNote ? { note: last.snapshotNote } : {}),
     };
     return last;

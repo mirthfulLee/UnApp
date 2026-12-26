@@ -26,7 +26,6 @@ import { tree } from "./studio.ts";
 import { namedApp } from "./workspace.ts";
 
 const key = scoped("personal-agent.templates.2");
-const legacy = scoped("personal-agent.templates.1");
 const hex = z.string().regex(/^[a-f0-9]{64}$/);
 const entry = z.strictObject({
   rev: z.literal(2),
@@ -40,7 +39,6 @@ type Entry = z.infer<typeof entry>;
 
 function entries(): Entry[] {
   try {
-    localStorage.removeItem(legacy);
     return z
       .array(entry)
       .max(24)
@@ -54,7 +52,6 @@ export function clearTemplates() {
   generation++;
   clearSemanticCache();
   localStorage.removeItem(key);
-  localStorage.removeItem(legacy);
 }
 async function digest(value: unknown) {
   const bytes = new TextEncoder().encode(JSON.stringify(value));

@@ -328,8 +328,10 @@ test.describe("Phase 9B: Right-Edge Turn & Colored Snapshot Scrubber Rail, Role-
     await expect(page.locator("[data-snapshot-preview-banner]")).toHaveCount(0);
     await expect(page.locator("body")).toContainText("Kerry Half-Day Plan");
 
-    // Open Conversation / Transcript modal -> verify ZERO "You"/"你"/"PA"/"Assistant" speaker header labels
-    await page.locator(".conversationLink").click();
+    // Open Conversation / Transcript modal via top-right ⋯ SurfaceActionMenu -> verify ZERO speaker header labels
+    await expect(page.locator("footer .conversationLink")).toHaveCount(0);
+    await page.locator("[data-surface-menu-trigger]").click();
+    await page.locator("[data-surface-transcript]").click();
     const transcript = page.locator(".transcript");
     await expect(transcript).toBeVisible();
     await expect(transcript.locator("section")).toHaveCount(3);

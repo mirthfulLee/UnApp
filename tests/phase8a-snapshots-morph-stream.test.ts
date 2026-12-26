@@ -148,30 +148,21 @@ function makeCommand(text: string, overrides: Partial<Command> = {}): Command {
   };
 }
 
-test("Lossless Bookmark -> Snapshot migration & snapshotSource (user | pa) persistence across SQLite", () => {
+test("Snapshot schema (user | pa) persistence across SQLite and rolling eviction cap", () => {
   const s = blankWorkspace();
   const list = createList(s, "Holiday Plan", ["Pack coat"]) as ReturnType<typeof createList> & Task;
 
-  // Inject a legacy checkpoint saved BEFORE the Snapshot rename (only bookmarkName/bookmarkedAt)
-  const legacyCp: TaskCheckpoint = {
-    id: "legacy-bm-1",
-    createdAt: 1000,
-    turnCount: 1,
-    summary: "Legacy step",
-    bookmarkName: "Old Bookmark Title",
-    bookmarkedAt: 1500,
-    snapshot: structuredClone(list) as unknown as Record<string, unknown>,
-  };
-  list.checkpoints = [legacyCp];
+  // Save a user snapshot
+  const userSnap = saveTaskSnapshot(list, "Initial Pack List", {
+    source: "user",
+    now: 1500,
+  });
+  assert.ok(userSnap);
+  assert.equal(getCheckpointSnapshotName(userSnap), "Initial Pack List");
+  assert.equal(getCheckpointSnapshotAt(userSnap), 1500);
+  assert.equal(getCheckpointSnapshotSource(userSnap), "user");
 
-  // Legacy bookmark is read losslessly as a named user snapshot
-  const snaps = getTaskSnapshots(list);
-  assert.equal(snaps.length, 1);
-  assert.equal(getCheckpointSnapshotName(snaps[0]), "Old Bookmark Title");
-  assert.equal(getCheckpointSnapshotAt(snaps[0]), 1500);
-  assert.equal(getCheckpointSnapshotSource(snaps[0]), "user");
-
-  // Save a PA auto-snapshot and a new user snapshot
+  // Save a PA auto-snapshot
   list.items.push({ id: "i2", label: "Book dinner", done: false, important: true });
   const paSnap = saveTaskSnapshot(list, "海选阶段快照", {
     source: "pa",
@@ -181,10 +172,9 @@ test("Lossless Bookmark -> Snapshot migration & snapshotSource (user | pa) persi
   assert.ok(paSnap);
   assert.equal(paSnap.snapshotSource, "pa");
   assert.equal(paSnap.snapshotName, "海选阶段快照");
-  assert.equal(paSnap.bookmarkName, "海选阶段快照");
   assert.equal(paSnap.snapshotNote, "形态跃迁前由 PA 自动保存");
 
-  // Roll past MAX_AUTO_CHECKPOINTS (12) — both legacy & PA named snapshots must survive
+  // Roll past MAX_AUTO_CHECKPOINTS (12) — both user & PA named snapshots must survive
   for (let i = 0; i < 16; i += 1) {
     list.items.push({ id: `auto-${i}`, label: `Step ${i}`, done: false, important: false });
     recordTaskCheckpoint(list, { summary: `Auto ${i}`, force: true, now: 3000 + i * 10 });
@@ -193,7 +183,7 @@ test("Lossless Bookmark -> Snapshot migration & snapshotSource (user | pa) persi
   assert.equal(survivingNamed.length, 2);
   assert.deepEqual(
     survivingNamed.map((c) => getCheckpointSnapshotName(c)),
-    ["Old Bookmark Title", "海选阶段快照"],
+    ["Initial Pack List", "海选阶段快照"],
   );
   const unnamed = getTaskCheckpoints(list).filter((c) => !getCheckpointSnapshotName(c));
   assert.equal(unnamed.length, MAX_AUTO_CHECKPOINTS);
@@ -216,14 +206,14 @@ test("Lossless Bookmark -> Snapshot migration & snapshotSource (user | pa) persi
     const loadedTask = (loaded.workspace as typeof s).tasks[0];
     const loadedSnaps = getTaskSnapshots(loadedTask);
     assert.equal(loadedSnaps.length, 2);
-    assert.equal(getCheckpointSnapshotName(loadedSnaps[0]), "Old Bookmark Title");
+    assert.equal(getCheckpointSnapshotName(loadedSnaps[0]), "Initial Pack List");
     assert.equal(getCheckpointSnapshotSource(loadedSnaps[0]), "user");
     assert.equal(getCheckpointSnapshotName(loadedSnaps[1]), "海选阶段快照");
     assert.equal(getCheckpointSnapshotSource(loadedSnaps[1]), "pa");
     assert.equal(loadedSnaps[1].snapshotNote, "形态跃迁前由 PA 自动保存");
 
-    // Rename & materialize legacy snapshot losslessly
-    assert.equal(renameTaskSnapshot(loadedTask, "legacy-bm-1", "Renamed Snapshot"), true);
+    // Rename & materialize user snapshot losslessly
+    assert.equal(renameTaskSnapshot(loadedTask, userSnap.id, "Renamed Snapshot"), true);
     const materialized = materializeCheckpointTask(loadedTask, loadedSnaps[0]);
     assert.equal(materialized.kind, "list");
     assert.equal((materialized as typeof list).items.length, 1);

@@ -29,7 +29,6 @@ const AUTH_PATHS = new Set([
 const WORKSPACE_PATHS = new Set([
   "/api/workspace/status",
   "/api/workspace/state",
-  "/api/workspace/migrate",
   "/api/workspace/mode",
 ]);
 
@@ -209,7 +208,6 @@ export function allowedWorkspace(
     return h["sec-fetch-site"] === "same-origin" && h["x-personal-agent"] === "1";
   const writeRoute =
     (path === "/api/workspace/state" && req.method === "PUT") ||
-    (path === "/api/workspace/migrate" && req.method === "POST") ||
     (path === "/api/workspace/mode" && req.method === "POST");
   return writeRoute && sameOriginJsonPost(h, maxWorkspaceBytes, env);
 }

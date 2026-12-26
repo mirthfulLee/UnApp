@@ -21,6 +21,7 @@ export type StoredWorkspaceEnvelope = {
   version: number;
   updatedAt?: string | null;
   source: "browser" | "server";
+  legacyReset?: boolean;
 };
 
 export type SaveResult =
@@ -40,19 +41,6 @@ export type StorageStatus = {
   driver: string;
   scopeId: string;
   rowCount: number;
-};
-
-export type MigrationReport = {
-  ok: boolean;
-  scopeId: string;
-  paId: string;
-  workspaceKey: string;
-  version: number;
-  updatedAt?: string;
-  migratedKeys: string[];
-  skippedKeys: string[];
-  rebuildCaches: string[];
-  error?: string;
 };
 
 export interface StorageAdapter extends DatasetPersistencePort {
@@ -96,11 +84,6 @@ export const choicesStorageKeyFor = (paId: string) =>
   scopedKey("personal-agent.ui-choices.1", paId);
 export const harnessStorageKeyFor = (paId: string) =>
   scopedKey("personal-agent.harness.1", paId);
-
-export const isAllowedMigrationKey = (key: string, paId: string) =>
-  key === workspaceStorageKeyFor(paId) ||
-  key === choicesStorageKeyFor(paId) ||
-  key === harnessStorageKeyFor(paId);
 
 export function isForbiddenStorageKey(key: string): boolean {
   const k = key.trim();

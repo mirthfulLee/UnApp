@@ -16,8 +16,8 @@ import {
 import { local, tr } from "./i18n";
 import {
   active,
+  blankWorkspace,
   openTask,
-  seed,
   type PinRefreshInterval,
   type Task,
   type Workspace,
@@ -350,15 +350,16 @@ export function ResetWorkspaceDialog({
   close: () => void;
 }) {
   return (
-    <Modal title={tr("恢复示例数据？")} close={close}>
+    <Modal title={local("Reset workspace?", "清空工作区？")} close={close}>
       <p>
-        {tr(
-          "此浏览器中的任务、个人智能设置、记忆、场景、小应用及其记录、日程、待办和草稿都将替换为初始示例，无法撤销。WSL 上的 MCP 示例日历和服务授权不变。",
-        )}{" "}
+        {local(
+          "All PApps, scenes, habits, schedules, and drafts in this workspace will be cleared back to a clean empty workspace. Saved service connections stay intact.",
+          "当前工作区中的所有 PApp、场景、习惯、日程与草稿都会清空并回到空白工作区，此操作无法撤销。已保存的服务连接不受影响。",
+        )}
       </p>
       <div className="actions">
         <button className="secondary" onClick={close}>
-          {tr("取消")}{" "}
+          {tr("取消")}
         </button>
         <button
           className="danger"
@@ -367,11 +368,11 @@ export function ResetWorkspaceDialog({
               clearTemplates();
             } catch {}
             onClearEarly();
-            update((n: Workspace) => Object.assign(n, seed()));
+            update((n: Workspace) => Object.assign(n, blankWorkspace()));
             close();
           }}
         >
-          {tr("确认恢复")}{" "}
+          {local("Reset workspace", "确认清空")}
         </button>
       </div>
     </Modal>

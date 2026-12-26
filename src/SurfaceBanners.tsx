@@ -106,7 +106,6 @@ export function SurfaceBanners({
       {task && taskSnapshots.length > 0 && (
         <div
           className="bookmarkCapsuleStrip"
-          data-bookmark-strip=""
           data-snapshot-strip=""
           aria-label={local("Saved snapshots", "已保存快照")}
         >
@@ -122,7 +121,6 @@ export function SurfaceBanners({
                 key={cp.id}
                 type="button"
                 className={"bmCapsule" + (isSelected ? " active" : "")}
-                data-bookmark-pill={cp.id}
                 data-snapshot-pill={cp.id}
                 data-snapshot-source={isPa ? "pa" : "user"}
                 aria-pressed={isSelected}
@@ -136,7 +134,6 @@ export function SurfaceBanners({
           <button
             type="button"
             className="bmCapsuleManage"
-            data-bookmark-manage=""
             data-snapshot-manage=""
             onClick={onOpenSnapshotModal}
           >
@@ -149,7 +146,6 @@ export function SurfaceBanners({
         <div
           className="bookmarkPreviewBanner"
           role="status"
-          data-bookmark-preview-banner=""
           data-snapshot-preview-banner=""
         >
           <div className="bmPreviewText">
@@ -170,7 +166,6 @@ export function SurfaceBanners({
             <button
               type="button"
               className="primary bmPreviewBtn"
-              data-bookmark-exit-preview=""
               data-snapshot-exit-preview=""
               onClick={() => onSelectPreview(null)}
             >
@@ -179,7 +174,6 @@ export function SurfaceBanners({
             <button
               type="button"
               className="secondary bmPreviewBtn"
-              data-bookmark-fork=""
               data-snapshot-fork=""
               onClick={() => onForkSnapshot(activeLeftCheckpoint.id)}
             >
@@ -189,7 +183,6 @@ export function SurfaceBanners({
             <button
               type="button"
               className="secondary bmPreviewBtn"
-              data-bookmark-split-compare=""
               data-snapshot-split-compare=""
               onClick={() => onCompareSnapshotInSplit(activeLeftCheckpoint.id)}
             >

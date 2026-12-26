@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { seed, active } from "../src/model.ts";
+import { active } from "../src/model.ts";
+import { seed } from "../src/demoFixtures.ts";
 import { migrate } from "../src/scenes.ts";
 import { context } from "../src/intents.ts";
 import {

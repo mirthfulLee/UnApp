@@ -1070,18 +1070,19 @@ test("Automatic silent SQLite persistence activates when available, protects non
         "Local Default Tasks",
       );
 
-      // 3. Even if SQLite contains an empty blank snapshot while local has real tasks, local wins & uploads safely
-      const emptyRemoteWs = blankWorkspace();
+      // 3. Server-authoritative hydration: if SQLite already has a persisted row (version > 0),
+      //    an unhydrated browser hydrates from SQLite rather than overwriting the server row
+      const serverFinanceWs = blankWorkspace();
       db.writeState({
         scopeId: "auto-scope",
         paId: "pa-finance",
-        workspace: emptyRemoteWs,
+        workspace: serverFinanceWs,
       });
-      const localFinanceWs = blankWorkspace();
-      createList(localFinanceWs, "Monthly Budget", ["Rent"]);
+      const staleLocalFinanceWs = blankWorkspace();
+      createList(staleLocalFinanceWs, "Stale Local Budget", ["Rent"]);
       ls.setItem(
         workspaceStorageKeyFor("pa-finance"),
-        JSON.stringify(localFinanceWs),
+        JSON.stringify(staleLocalFinanceWs),
       );
       const ctrlFinance = createStorageController({
         paId: "pa-finance",
@@ -1090,13 +1091,15 @@ test("Automatic silent SQLite persistence activates when available, protects non
         fetchImpl,
       });
       const hydratedFinance = await ctrlFinance.init();
-      assert.equal(hydratedFinance, null);
-      assert.equal(
+      assert.ok(hydratedFinance);
+      assert.equal(hydratedFinance.source, "server");
+      assert.deepEqual(hydratedFinance.workspace?.tasks, []);
+      assert.deepEqual(
         (
           db.readState({ scopeId: "auto-scope", paId: "pa-finance" })
             .workspace as unknown as Workspace
-        ).tasks[0]?.title,
-        "Monthly Budget",
+        ).tasks,
+        [],
       );
 
       // 4. Fresh browser (empty localStorage) automatically hydrates from existing SQLite snapshot

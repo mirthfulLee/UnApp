@@ -22,7 +22,6 @@ import { local, tr } from "./i18n";
 export type SurfaceSplitBookmark = {
   id: string;
   snapshotName?: string;
-  bookmarkName?: string;
 };
 
 export type SurfaceSplitCandidate = {
@@ -320,12 +319,11 @@ export function SurfaceActionMenu({
                       type="button"
                       role="menuitem"
                       className="surfaceMenuItem"
-                      data-split-option-bookmark={cp.id}
                       data-split-option-snapshot={cp.id}
                       onClick={() => runAndClose(() => onCompareBookmark(cp.id))}
                     >
                       <Camera size={14} />
-                      <span>{cp.snapshotName || cp.bookmarkName}</span>
+                      <span>{cp.snapshotName}</span>
                     </button>
                   ))}
                 </>

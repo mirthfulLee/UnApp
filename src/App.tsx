@@ -50,11 +50,11 @@ import {
   openHome,
 } from "./workspace";
 import {
-  bookmarkTaskState,
   getCheckpointSnapshotName,
   getTaskCheckpoints,
   getTaskSnapshots,
   materializeCheckpointTask,
+  saveTaskSnapshot,
 } from "./checkpoints";
 import { clearEphemeralMiniRows } from "./attachments";
 import {
@@ -76,6 +76,8 @@ import { useViewport } from "./useViewport";
 import { useAgent } from "./runtime/agentContext";
 import {
   active,
+  blankWorkspace,
+  isCurrentSchemaWorkspace,
   openTask,
   setWindowAgent,
   setWindowLocalDir,
@@ -89,7 +91,6 @@ import { adoptWorkspaceBaseline, saveWorkspace, readOnly } from "./agent";
 import { migrate } from "./scenes";
 import { hydrateChoices, onChoicesSaved } from "./uiChoices";
 import {
-  hasMeaningfulWorkspaceData,
   shouldPersistWorkspaceToServer,
   storageController,
   type StorageControllerState,
@@ -138,15 +139,13 @@ import type { DeleteConfirmTarget } from "./DeleteConfirmModal";
 import type { PAppRouteCapabilities, PAppRouteHandle } from "./pappRouter";
 
 import type { AppOverlayId } from "./AppOverlays";
+import { ErrorBoundary } from "./ErrorBoundary";
 
 const AppOverlays = lazy(() =>
   import("./AppOverlays").then((m) => ({ default: m.AppOverlays })),
 );
 const PreparePanel = lazy(() =>
   import("./PreparePanelView").then((m) => ({ default: m.PreparePanel })),
-);
-const ConversationButton = lazy(() =>
-  import("./Transcript.tsx").then((m) => ({ default: m.ConversationButton })),
 );
 const DecisionBoard = lazy(() =>
   import("./DecisionBoard").then((m) => ({ default: m.DecisionBoard })),
@@ -468,20 +467,24 @@ export function App() {
       if (!env || env.source !== "server") return;
       if (env.uiChoices) hydrateChoices(env.uiChoices);
       if (env.harness && harnessHook) harnessHook.hydrate(env.harness);
-      if (
-        env.workspace &&
-        Array.isArray(env.workspace.tasks) &&
-        Array.isArray(env.workspace.events) &&
-        !hasMeaningfulWorkspaceData(sRef.current)
-      ) {
-        try {
-          const hydrated = migrate(env.workspace);
-          adoptWorkspaceBaseline(hydrated);
-          hydratedWorkspaceRef.current = hydrated;
-          lastServerPersistedRef.current = hydrated;
-          agent.setState(hydrated);
-          setSaved(true);
-        } catch {}
+      if (env.exists && env.version > 0) {
+        const nextWs =
+          env.workspace && isCurrentSchemaWorkspace(env.workspace)
+            ? env.workspace
+            : env.legacyReset
+              ? blankWorkspace()
+              : null;
+        if (nextWs) {
+          try {
+            const hydrated = migrate(nextWs);
+            adoptWorkspaceBaseline(hydrated);
+            storageController.markWorkspaceSynced(hydrated);
+            hydratedWorkspaceRef.current = hydrated;
+            lastServerPersistedRef.current = hydrated;
+            agent.setState(hydrated);
+            setSaved(true);
+          } catch {}
+        }
       }
     };
     const unsubStorage = storageController.subscribe(setStorageState);
@@ -1043,10 +1046,10 @@ export function App() {
     window.addEventListener("pointerup", onUp);
   }
 
-  async function handleShareTask(targetTask: Task, bookmarkName?: string) {
+  async function handleShareTask(targetTask: Task, snapshotName?: string) {
     const mod = await loadShareSnapshot();
     const { filename } = mod.downloadShareSnapshotHtml(targetTask, {
-      bookmarkName,
+      snapshotName,
     });
     setShareNotice(
       local(`Exported ${filename}`, `已导出独立网页：${filename}`),
@@ -2179,26 +2182,29 @@ export function App() {
                           <PreparePanel queue={queue} mode={mode} />
                         </Lazy>
                       )}
-                      <div className="suggestions">
+                      <div className="suggestions" data-welcome-starters="">
                         {(
                           [
                             [
                               local(
-                                "Track popular AI agent projects on GitHub",
-                                "关注 GitHub 热门 Agent 项目",
+                                "Plan a Shanghai weekend trip with weather, map & guide",
+                                "规划上海周末出行：天气、攻略与地图路线",
                               ),
-                              GitFork,
-                            ],
-                            [
-                              local("Build a reading tracker", "做一个阅读进度应用"),
-                              PanelsTopLeft,
+                              MapPinned,
                             ],
                             [
                               local(
-                                "Create a travel list: Passport, Tickets",
-                                "新建旅行清单：机票、护照",
+                                "Compare noise-cancelling headphones under 1500 CNY",
+                                "对比 1500 元内降噪耳机，支持筛选与详情对比",
                               ),
-                              ListChecks,
+                              ShoppingBag,
+                            ],
+                            [
+                              local(
+                                "Build an interactive project & schedule tracker",
+                                "做一个交互式项目进度与日程 PApp",
+                              ),
+                              PanelsTopLeft,
                             ],
                           ] as const
                         ).map(([x, Icon]) => (
@@ -2217,6 +2223,8 @@ export function App() {
                             {x}
                           </button>
                         ))}
+                      </div>
+                      <div className="welcomeExploreRow" data-welcome-explore-row="">
                         <button
                           type="button"
                           className="showcaseChip"
@@ -2225,10 +2233,6 @@ export function App() {
                         >
                           <Sparkles size={15} />
                           <span>{local("Explore examples", "看看示例")}</span>
-                        </button>
-                        <button {...bind("goal")}>
-                          <Ellipsis />
-                          {command("goal").label}
                         </button>
                       </div>
                     </div>
@@ -2352,18 +2356,24 @@ export function App() {
                           />
                         </Lazy>
                       )}
-                      {renderSurfaceBody(
-                        leftRenderedTask,
-                        makeTaskUpdate(
-                          leftRenderedTask.id,
-                          Boolean(activeLeftCheckpoint),
-                        ),
-                        activeLeftCheckpoint
-                          ? `left-bm:${activeLeftCheckpoint.id}:`
-                          : "left:",
-                        scroller,
-                        isStreamingSurface && !activeLeftCheckpoint,
-                      )}
+                      <ErrorBoundary
+                        key={`surface:${leftRenderedTask.id}:${activeLeftCheckpoint?.id ?? "live"}`}
+                        scope="surface"
+                        onReset={() => setLeftPreview(null)}
+                      >
+                        {renderSurfaceBody(
+                          leftRenderedTask,
+                          makeTaskUpdate(
+                            leftRenderedTask.id,
+                            Boolean(activeLeftCheckpoint),
+                          ),
+                          activeLeftCheckpoint
+                            ? `left-bm:${activeLeftCheckpoint.id}:`
+                            : "left:",
+                          scroller,
+                          isStreamingSurface && !activeLeftCheckpoint,
+                        )}
+                      </ErrorBoundary>
                     </div>
                   )}
                 </div>
@@ -2385,7 +2395,11 @@ export function App() {
                         onSaveSnapshot={(cpId, name) => {
                           update((n) => {
                             const cur = n.tasks.find((x) => x.id === task.id);
-                            if (cur) bookmarkTaskState(cur, name, cpId);
+                            if (cur)
+                              saveTaskSnapshot(cur, name, {
+                                checkpointId: cpId,
+                                source: "user",
+                              });
                           });
                         }}
                         onForkCheckpoint={(cpId) =>
@@ -2460,7 +2474,11 @@ export function App() {
                                 const cur = n.tasks.find(
                                   (x) => x.id === rightLiveTask.id,
                                 );
-                                if (cur) bookmarkTaskState(cur, name, cpId);
+                                if (cur)
+                                  saveTaskSnapshot(cur, name, {
+                                    checkpointId: cpId,
+                                    source: "user",
+                                  });
                               });
                             }}
                             onForkCheckpoint={(cpId) =>
@@ -2487,19 +2505,7 @@ export function App() {
                 </Suspense>
               )}
             </div>
-            {leftRenderedTask && (
-              <footer>
-                {focusedLiveTask && (
-                  <Lazy>
-                    <ConversationButton
-                      task={focusedLiveTask}
-                      open={() => readConversation(focusedLiveTask)}
-                    />
-                  </Lazy>
-                )}
-                {composer()}
-              </footer>
-            )}
+            {leftRenderedTask && <footer>{composer()}</footer>}
           </section>
           {!isSplitOpen && task?.kind === "plan" && (
             <div className="rail">
@@ -2511,13 +2517,19 @@ export function App() {
         </div>
       </main>
       {(overlay || review || pappMenu || paMenu || deleteConfirm || authLocked) && (
-        <Lazy>
-          <AppOverlays
-            overlay={overlay}
-            show={show}
-            close={close}
-            openSettings={openSettings}
-            settingsTab={settingsTab}
+        <ErrorBoundary
+          key={`overlay:${overlay ?? "modal"}`}
+          scope="overlay"
+          onReset={close}
+        >
+          <Lazy>
+            <AppOverlays
+              overlay={overlay}
+              show={show}
+              close={close}
+              openSettings={openSettings}
+              settingsTab={settingsTab}
+              onSettingsTabChange={setSettingsTab}
             s={s}
             task={task}
             archived={archived}
@@ -2572,6 +2584,7 @@ export function App() {
                       try {
                         const hydrated = migrate(env.workspace);
                         adoptWorkspaceBaseline(hydrated);
+                        storageController.markWorkspaceSynced(hydrated);
                         serverHydratedRef.current = true;
                         hydratedWorkspaceRef.current = hydrated;
                         lastServerPersistedRef.current = hydrated;
@@ -2646,8 +2659,9 @@ export function App() {
             executeDeletePAppConfirmed={executeDeletePAppConfirmed}
             executeDeletePaConfirmed={executeDeletePaConfirmed}
             update={update}
-          />
-        </Lazy>
+            />
+          </Lazy>
+        </ErrorBoundary>
       )}
     </div>
   );

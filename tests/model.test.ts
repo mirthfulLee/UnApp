@@ -2,20 +2,8 @@ import "./zh.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { LocalAgent } from "../src/agent.ts";
-import {
-  active,
-  finish,
-  iso,
-  issue,
-  options,
-  original,
-  seed,
-  shift,
-  slot,
-  type List,
-  type Plan,
-  type Workspace,
-} from "../src/model.ts";
+import { active, finish, iso, issue, options, original, shift, slot, type List, type Plan, type Workspace } from "../src/model.ts";
+import { seed } from "../src/demoFixtures.ts";
 import { interpret } from "../src/command.ts";
 
 test("A time is reserved only when confirmed; touching boundaries are fine", () => {

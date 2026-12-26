@@ -1,7 +1,8 @@
 import "./zh.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { seed, active } from "../src/model.ts";
+import { active } from "../src/model.ts";
+import { seed } from "../src/demoFixtures.ts";
 import { migrate, sceneOf, bookmark, launch } from "../src/scenes.ts";
 import { context } from "../src/intents.ts";
 import { examples } from "../src/demoDesign.ts";

@@ -12,7 +12,7 @@ import {
   evaluatePaAutoEvolutionEligibility,
   type PaEvolutionTurnRecord,
 } from "../src/evolutionGate.ts";
-import { seed } from "../src/model.ts";
+import { seed } from "../src/demoFixtures.ts";
 import { dueAt, enqueue } from "../src/reflection.ts";
 import {
   createInitialHarnessState,

@@ -267,7 +267,7 @@ export function Timeline({ s, p, update, close }: Props) {
         })}
       </div>
       <div className="row between daily">
-        <h3>{p.date === iso() ? tr("今日日程") : relative(p.date) + tr("日程")}</h3>
+        <h3>{p.date === iso() ? tr("今日日程") : `${relative(p.date)} · ${tr("日程")}`}</h3>
         {focus?.date && focus.date !== p.date ? (
           <button onClick={() => showDay(focus.date)}>
             {tr("回到")}

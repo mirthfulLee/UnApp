@@ -38,7 +38,8 @@ import {
   sumUi,
 } from "../src/uiMetrics.ts";
 import { LocalAgent } from "../src/agent.ts";
-import { active, blankWorkspace, seed, type Workspace } from "../src/model.ts";
+import { active, blankWorkspace, type Workspace } from "../src/model.ts";
+import { seed } from "../src/demoFixtures.ts";
 import { context } from "../src/intents.ts";
 import { maxBytes, streamCommand, type Command } from "../src/protocol.ts";
 

@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { z } from "zod/v4";
-import { active, seed } from "../src/model.ts";
+import { active } from "../src/model.ts";
+import { seed } from "../src/demoFixtures.ts";
 import { examples } from "../src/demoDesign.ts";
 import { commitRun, forRun, type Job } from "../src/queue.ts";
 import { install, tree, report, saveRow, type Mini } from "../src/studio.ts";

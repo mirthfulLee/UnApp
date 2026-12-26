@@ -150,39 +150,17 @@ test("Zero-config 1-min Showcase: archetypes, streaming Op Patch, multi-view dyn
   expect(errors).toEqual([]);
 });
 
-test("GitHub Issues (Inbox · Offline Mock) hydrates via MCP Services panel and clears on revocation", async ({
+test("Settings Service Market tab renders unified ServiceStorePanel without legacy views or errors", async ({
   page: p,
 }) => {
   const { errors } = await isolateOffline(p);
-  await p.goto(`/?extensions=none&scope=${freshScope("showcase-gh")}`);
+  await p.goto(`/?extensions=none&scope=${freshScope("showcase-market")}`);
   await expect(p.locator(".shell")).toHaveAttribute("data-extensions", "none");
 
-  // Open Service Market tab via Settings and expand Active view permissions to launch GitHub Issues (Sample)
   await p.getByRole("button", { name: "Settings", exact: true }).click();
   await p.locator('[data-settings-tab-btn="connections"]').click();
-  await p.locator("[data-runtime-legacy-views] summary").click();
-  await expect(p.locator("[data-connector-guides]")).toBeVisible();
-  await p
-    .getByRole("button", { name: "Open GitHub Issues (Sample)" })
-    .click();
-
-  const ghInbox = p.locator(
-    '.studio[data-dataset-id="mcp:github:list_issues"]',
-  );
-  await expect(ghInbox).toBeVisible({ timeout: 12000 });
-  await expect(ghInbox).toHaveAttribute("data-archetype", "inbox");
-  await expect(ghInbox).toHaveAttribute("data-dataset-status", "ready");
-  expect(await ghInbox.locator(".stRow").count()).toBeGreaterThan(0);
-
-  // Revoke from Service Market -> Active view permissions -> clears the Inbox dataset immediately
-  await p.getByRole("button", { name: "Settings", exact: true }).click();
-  await p.locator('[data-settings-tab-btn="connections"]').click();
-  await p.locator("[data-runtime-legacy-views] summary").click();
-  const ghRow = p.locator(".linkRow").filter({ hasText: "GitHub Issues & PRs" });
-  await ghRow.getByRole("button", { name: "Revoke" }).click();
-  await p.keyboard.press("Escape");
-
-  await expect(ghInbox).toHaveAttribute("data-dataset-status", "revoked");
-  await expect(ghInbox.locator(".stRow")).toHaveCount(0);
+  await expect(p.locator("[data-service-store]")).toBeVisible();
+  await expect(p.locator("[data-runtime-legacy-views]")).toHaveCount(0);
+  expect(await p.locator("[data-plugin-card]").count()).toBeGreaterThanOrEqual(26);
   expect(errors).toEqual([]);
 });

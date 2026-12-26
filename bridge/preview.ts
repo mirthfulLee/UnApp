@@ -376,20 +376,6 @@ async function handleWorkspaceRoute(
             409,
           );
     }
-    if (parsedUrl.pathname === "/api/workspace/migrate" && req.method === "POST") {
-      const entries =
-        body.entries && typeof body.entries === "object" && !Array.isArray(body.entries)
-          ? (body.entries as Record<string, unknown>)
-          : undefined;
-      return send(
-        res,
-        db.migrateFromBrowser({
-          ...writeBase,
-          entries,
-          activate: body.activate !== false,
-        }),
-      );
-    }
     if (parsedUrl.pathname === "/api/workspace/mode" && req.method === "POST") {
       const scopeId = resolveScopeOverride(optStr(body.scopeId), unifiedScope);
       db.setEnabled(scopeId, body.enabled === true);

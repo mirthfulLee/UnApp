@@ -38,7 +38,7 @@ export type ShareSnapshotPayload = {
   lang: "zh" | "en";
   title: string;
   subtitle?: string;
-  bookmarkName?: string;
+  snapshotName?: string;
   exportedAt: string;
   kindLabel: string;
   layout: "cards" | "table";
@@ -130,7 +130,7 @@ function parseLeadingNumber(raw: string): number | undefined {
 function buildMiniPayload(
   task: Mini & Task,
   lang: "zh" | "en",
-  bookmarkName?: string,
+  snapshotName?: string,
 ): ShareSnapshotPayload {
   let spec;
   try {
@@ -251,7 +251,7 @@ function buildMiniPayload(
     version: 1,
     lang,
     title,
-    ...(bookmarkName ? { bookmarkName: scrubSensitiveText(bookmarkName) } : {}),
+    ...(snapshotName ? { snapshotName: scrubSensitiveText(snapshotName) } : {}),
     exportedAt: new Date().toISOString().slice(0, 10),
     kindLabel: lang === "zh" ? "交互视图快照" : "Interactive Snapshot",
     layout: task.layout ?? spec?.layout ?? "cards",
@@ -266,7 +266,7 @@ function buildMiniPayload(
 function buildListPayload(
   task: Extract<Task, { kind: "list" }>,
   lang: "zh" | "en",
-  bookmarkName?: string,
+  snapshotName?: string,
 ): ShareSnapshotPayload {
   const title = scrubSensitiveText(task.alias || task.title) ||
     (lang === "zh" ? "待办清单" : "Checklist");
@@ -303,7 +303,7 @@ function buildListPayload(
     version: 1,
     lang,
     title,
-    ...(bookmarkName ? { bookmarkName: scrubSensitiveText(bookmarkName) } : {}),
+    ...(snapshotName ? { snapshotName: scrubSensitiveText(snapshotName) } : {}),
     exportedAt: new Date().toISOString().slice(0, 10),
     kindLabel: lang === "zh" ? "清单快照" : "Checklist Snapshot",
     layout: "cards",
@@ -321,7 +321,7 @@ function buildListPayload(
 function buildPlanPayload(
   task: Extract<Task, { kind: "plan" }>,
   lang: "zh" | "en",
-  bookmarkName?: string,
+  snapshotName?: string,
 ): ShareSnapshotPayload {
   const title = scrubSensitiveText(task.alias || task.title) ||
     (lang === "zh" ? "日程安排" : "Schedule");
@@ -339,7 +339,7 @@ function buildPlanPayload(
     lang,
     title,
     subtitle: slotStr,
-    ...(bookmarkName ? { bookmarkName: scrubSensitiveText(bookmarkName) } : {}),
+    ...(snapshotName ? { snapshotName: scrubSensitiveText(snapshotName) } : {}),
     exportedAt: new Date().toISOString().slice(0, 10),
     kindLabel: lang === "zh" ? "日程快照" : "Schedule Snapshot",
     layout: "cards",
@@ -373,7 +373,7 @@ function buildPlanPayload(
 function buildDiscoverPayload(
   task: Extract<Task, { kind: "discover" }>,
   lang: "zh" | "en",
-  bookmarkName?: string,
+  snapshotName?: string,
 ): ShareSnapshotPayload {
   const title = scrubSensitiveText(task.alias || task.title) ||
     (lang === "zh" ? "发现结果" : "Discovery Snapshot");
@@ -504,7 +504,7 @@ function buildDiscoverPayload(
     lang,
     title,
     subtitle: scrubSensitiveText(panel.query || panel.to.q || ""),
-    ...(bookmarkName ? { bookmarkName: scrubSensitiveText(bookmarkName) } : {}),
+    ...(snapshotName ? { snapshotName: scrubSensitiveText(snapshotName) } : {}),
     exportedAt: new Date().toISOString().slice(0, 10),
     kindLabel: lang === "zh" ? "专题快照" : "Topic Snapshot",
     layout: "cards",
@@ -522,7 +522,7 @@ function buildDiscoverPayload(
 function buildGenericPayload(
   task: Task,
   lang: "zh" | "en",
-  bookmarkName?: string,
+  snapshotName?: string,
 ): ShareSnapshotPayload {
   const title = scrubSensitiveText(task.alias || task.title) ||
     (lang === "zh" ? "分享页面" : "Shared View");
@@ -558,7 +558,7 @@ function buildGenericPayload(
     version: 1,
     lang,
     title,
-    ...(bookmarkName ? { bookmarkName: scrubSensitiveText(bookmarkName) } : {}),
+    ...(snapshotName ? { snapshotName: scrubSensitiveText(snapshotName) } : {}),
     exportedAt: new Date().toISOString().slice(0, 10),
     kindLabel: lang === "zh" ? "页面快照" : "Page Snapshot",
     layout: "cards",
@@ -575,18 +575,18 @@ function buildGenericPayload(
  */
 export function buildShareSnapshotPayload(
   task: Task,
-  opts?: { bookmarkName?: string; language?: "zh" | "en" },
+  opts?: { snapshotName?: string; language?: "zh" | "en" },
 ): ShareSnapshotPayload {
   const lang = opts?.language ?? (getLanguage() === "zh" ? "zh" : "en");
-  if (task.kind === "mini") return buildMiniPayload(task, lang, opts?.bookmarkName);
-  if (task.kind === "list") return buildListPayload(task, lang, opts?.bookmarkName);
-  if (task.kind === "plan") return buildPlanPayload(task, lang, opts?.bookmarkName);
-  if (task.kind === "discover") return buildDiscoverPayload(task, lang, opts?.bookmarkName);
-  return buildGenericPayload(task, lang, opts?.bookmarkName);
+  if (task.kind === "mini") return buildMiniPayload(task, lang, opts?.snapshotName);
+  if (task.kind === "list") return buildListPayload(task, lang, opts?.snapshotName);
+  if (task.kind === "plan") return buildPlanPayload(task, lang, opts?.snapshotName);
+  if (task.kind === "discover") return buildDiscoverPayload(task, lang, opts?.snapshotName);
+  return buildGenericPayload(task, lang, opts?.snapshotName);
 }
 
-export function buildShareFileName(title: string, bookmarkName?: string): string {
-  const base = [scrubSensitiveText(title), bookmarkName ? scrubSensitiveText(bookmarkName) : ""]
+export function buildShareFileName(title: string, snapshotName?: string): string {
+  const base = [scrubSensitiveText(title), snapshotName ? scrubSensitiveText(snapshotName) : ""]
     .filter(Boolean)
     .join("-");
   const safe = base
@@ -604,7 +604,7 @@ export function buildShareFileName(title: string, bookmarkName?: string): string
  */
 export function generateShareSnapshotHtml(
   task: Task,
-  opts?: { bookmarkName?: string; language?: "zh" | "en" },
+  opts?: { snapshotName?: string; language?: "zh" | "en" },
 ): string {
   const payload = buildShareSnapshotPayload(task, opts);
   const safeTitle = escapeHtmlText(payload.title);
@@ -1051,8 +1051,8 @@ export function generateShareSnapshotHtml(
         var hero = el("header", "hero");
         var top = el("div", "heroTop");
         top.appendChild(el("span", "pill", data.kindLabel || (zh ? "交互快照" : "Snapshot")));
-        if (data.bookmarkName) {
-          top.appendChild(el("span", "pill", (zh ? "书签：" : "Bookmark: ") + data.bookmarkName));
+        if (data.snapshotName) {
+          top.appendChild(el("span", "pill", (zh ? "快照：" : "Snapshot: ") + data.snapshotName));
         }
         if (data.exportedAt) {
           top.appendChild(el("span", "pill muted", data.exportedAt));
@@ -1310,10 +1310,10 @@ export function generateShareSnapshotHtml(
  */
 export function downloadShareSnapshotHtml(
   task: Task,
-  opts?: { bookmarkName?: string; language?: "zh" | "en" },
+  opts?: { snapshotName?: string; language?: "zh" | "en" },
 ): { filename: string; html: string } {
   const payload = buildShareSnapshotPayload(task, opts);
-  const filename = buildShareFileName(payload.title, opts?.bookmarkName);
+  const filename = buildShareFileName(payload.title, opts?.snapshotName);
   const html = generateShareSnapshotHtml(task, opts);
 
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });

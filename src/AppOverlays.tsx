@@ -1,9 +1,11 @@
 import { lazy, Suspense, type ReactNode } from "react";
+import { MessagesSquare } from "lucide-react";
+import "./transcript.css";
 import {
-  bookmarkTaskState,
   getTaskSnapshots,
-  removeTaskBookmark,
-  renameTaskBookmark,
+  removeTaskSnapshot,
+  renameTaskSnapshot,
+  saveTaskSnapshot,
 } from "./checkpoints";
 import { canDeleteProfile } from "./identity";
 import { local, tr } from "./i18n";
@@ -44,9 +46,6 @@ const Commands = lazy(() =>
 const Transcript = lazy(() =>
   import("./TranscriptModal").then((m) => ({ default: m.Transcript })),
 );
-const ConversationButton = lazy(() =>
-  import("./Transcript.tsx").then((m) => ({ default: m.ConversationButton })),
-);
 const PersonalCenter = lazy(() =>
   import("./PersonalCenter").then((m) => ({ default: m.PersonalCenter })),
 );
@@ -82,7 +81,7 @@ const ModePicker = lazy(() =>
 const PaProfileModal = lazy(() =>
   import("./PaProfileModal").then((m) => ({ default: m.PaProfileModal })),
 );
-const BookmarkHistoryModal = lazy(() =>
+const SnapshotHistoryModal = lazy(() =>
   import("./BookmarkHistoryModal").then((m) => ({
     default: m.BookmarkHistoryModal,
   })),
@@ -161,6 +160,7 @@ export type AppOverlaysProps = {
   close: () => void;
   openSettings: (nextTab?: SettingsTab) => void;
   settingsTab: SettingsTab;
+  onSettingsTabChange: (nextTab: SettingsTab) => void;
   s: Workspace;
   task?: Task;
   archived: Task[];
@@ -250,6 +250,7 @@ export function AppOverlays({
   close,
   openSettings,
   settingsTab,
+  onSettingsTabChange,
   s,
   task,
   archived,
@@ -441,32 +442,36 @@ export function AppOverlays({
           if (!snapTask) return null;
           return (
             <Lazy>
-              <BookmarkHistoryModal
+              <SnapshotHistoryModal
                 task={snapTask}
                 activePreviewId={
                   activeLeftCheckpoint && leftPreview?.taskId === snapTask.id
                     ? activeLeftCheckpoint.id
                     : undefined
                 }
-                onSaveBookmark={(name) => {
+                onSaveSnapshot={(name) => {
                   update((n) => {
                     const cur = n.tasks.find((x) => x.id === snapTask.id);
-                    if (cur) bookmarkTaskState(cur, name);
+                    if (cur) saveTaskSnapshot(cur, name, { source: "user" });
                   });
                 }}
-                onBookmarkStep={(checkpointId, name) => {
+                onSnapshotStep={(checkpointId, name) => {
                   update((n) => {
                     const cur = n.tasks.find((x) => x.id === snapTask.id);
-                    if (cur) bookmarkTaskState(cur, name, checkpointId);
+                    if (cur)
+                      saveTaskSnapshot(cur, name, {
+                        checkpointId,
+                        source: "user",
+                      });
                   });
                 }}
-                onRenameBookmark={(checkpointId, nextName) => {
+                onRenameSnapshot={(checkpointId, nextName) => {
                   update((n) => {
                     const cur = n.tasks.find((x) => x.id === snapTask.id);
-                    if (cur) renameTaskBookmark(cur, checkpointId, nextName);
+                    if (cur) renameTaskSnapshot(cur, checkpointId, nextName);
                   });
                 }}
-                onRemoveBookmark={(checkpointId) => {
+                onRemoveSnapshot={(checkpointId) => {
                   if (
                     leftPreview?.taskId === snapTask.id &&
                     leftPreview.checkpointId === checkpointId
@@ -482,7 +487,7 @@ export function AppOverlays({
                   }
                   update((n) => {
                     const cur = n.tasks.find((x) => x.id === snapTask.id);
-                    if (cur) removeTaskBookmark(cur, checkpointId);
+                    if (cur) removeTaskSnapshot(cur, checkpointId);
                   });
                 }}
                 onPreviewCheckpoint={(checkpointId) => {
@@ -511,13 +516,17 @@ export function AppOverlays({
             renderItem={(t) => (
               <div className="past" key={t.id}>
                 {renderRow(t)}
-                <Lazy>
-                  <ConversationButton
-                    task={t}
-                    open={() => readConversation(t, true)}
-                    compact
-                  />
-                </Lazy>
+                <button
+                  className="conversationLink"
+                  type="button"
+                  onClick={() => readConversation(t, true)}
+                  title={local("Conversation", "对话记录") + " · " + displayName(t)}
+                  aria-label={local("Conversation", "对话记录") + " · " + displayName(t)}
+                  aria-haspopup="dialog"
+                >
+                  <MessagesSquare size={14} aria-hidden />
+                  <span>{local("Conversation", "对话记录")}</span>
+                </button>
               </div>
             )}
             close={close}
@@ -533,6 +542,7 @@ export function AppOverlays({
         <Lazy>
           <RuntimeSettingsPanel
             initialTab={settingsTab}
+            onTabChange={onSettingsTabChange}
             close={close}
             onSignedOut={() => setAuthLocked(true)}
             onRuntimeUpdated={(snap: RuntimeSettingsSnapshot) => {
@@ -555,17 +565,6 @@ export function AppOverlays({
             testDemoUi={testDemoUi}
             storageState={storageState}
             storageNotice={storageNotice}
-            onMigrateStorage={async () => {
-              const rep = await storageController.migrateToServer();
-              setStorageNotice(
-                rep.ok
-                  ? local(
-                      `Synced to local database (v${rep.version})`,
-                      `已同步到本地保存 (v${rep.version})`,
-                    )
-                  : local("Sync failed", "同步失败"),
-              );
-            }}
             onToggleStorage={async () => {
               const nextEnabled = storageState.mode !== "server";
               const ok = await storageController.setServerMode(nextEnabled, s);

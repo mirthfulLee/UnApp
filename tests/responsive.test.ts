@@ -22,7 +22,8 @@ import {
   type ChoiceApp,
 } from "../src/uiChoices.ts";
 import { bind } from "../src/blueprints.ts";
-import { active, seed } from "../src/model.ts";
+import { active } from "../src/model.ts";
+import { seed } from "../src/demoFixtures.ts";
 import { install, tree } from "../src/studio.ts";
 import { applyPatch } from "../src/studioPatch.ts";
 import { command, result, streamCommand } from "../src/protocol.ts";

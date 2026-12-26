@@ -56,8 +56,12 @@ const ComposerOutbox = lazy(() =>
 function fit(el: HTMLTextAreaElement) {
   const scroll = el.scrollTop;
   el.style.height = "auto";
-  el.style.height = el.scrollHeight + "px";
-  el.scrollTop = scroll;
+  const nextHeight = el.scrollHeight;
+  const maxHeight = parseFloat(getComputedStyle(el).maxHeight);
+  const exceedsMax = Number.isFinite(maxHeight) && maxHeight > 0 && nextHeight > maxHeight + 1;
+  el.style.height = (exceedsMax ? maxHeight : nextHeight) + "px";
+  el.style.overflowY = exceedsMax ? "auto" : "hidden";
+  el.scrollTop = exceedsMax ? scroll : 0;
   if (el === document.activeElement) {
     el.parentElement?.scrollIntoView({ block: "nearest" });
     el.closest(".composerWrap")?.scrollIntoView({ block: "nearest" });

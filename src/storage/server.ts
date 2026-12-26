@@ -151,6 +151,7 @@ export class ServerStorageAdapter implements StorageAdapter {
         uiChoices: unknown | null;
         datasets: Record<string, DatasetMap>;
         harness?: unknown | null;
+        legacyReset?: boolean;
       };
       this.fallbackActive = false;
       this.versions.set(partitionId(resolved), data.version ?? 0);
@@ -163,6 +164,7 @@ export class ServerStorageAdapter implements StorageAdapter {
         version: data.version ?? 0,
         updatedAt: data.updatedAt ?? null,
         source: "server",
+        ...(data.legacyReset ? { legacyReset: true } : {}),
       };
     } catch {
       this.fallbackActive = true;

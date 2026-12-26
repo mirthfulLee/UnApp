@@ -28,7 +28,6 @@ import {
   createOptimisticBuildingPApp,
 } from "./optimisticPApp";
 import { tree, type Mini } from "./studio";
-import { remember } from "./templates";
 import { DirtyStateTracker } from "./ui/stream";
 import {
   commitRun,
@@ -620,11 +619,15 @@ export function useRequests(
     const persisted = publish(next);
     if (persisted && applied) early.drop(id);
     if (persisted && pendingCache) {
-      void remember(
-        pendingCache.plan,
-        pendingCache.intent,
-        new AbortController().signal,
-      ).then((sig) => {
+      void import("./templates")
+        .then((m) =>
+          m.remember(
+            pendingCache.plan,
+            pendingCache.intent,
+            new AbortController().signal,
+          ),
+        )
+        .then((sig) => {
         if (!sig) return;
         const found = (agent.state as Workspace).tasks.find(
           (t) => t.id === pendingCache.taskId,

@@ -7,7 +7,7 @@ import {
   listUnpinnedRecentTasks,
   restoreDeletedTasks,
 } from "../src/workspace.ts";
-import { bookmarkTaskState, getTaskBookmarks } from "../src/checkpoints.ts";
+import { getTaskSnapshots, saveTaskSnapshot } from "../src/checkpoints.ts";
 import {
   createStorageController,
   hasMeaningfulWorkspaceData,
@@ -24,7 +24,7 @@ test("deleteTasks removes active PApp, switches cleanly to adjacent PApp, and re
   a.position = 1;
   b.position = 2;
   c.position = 3;
-  bookmarkTaskState(b, "Before flight", undefined, 1000);
+  saveTaskSnapshot(b, "Before flight", { now: 1000 });
   openTask(ws, b.id);
 
   // Delete middle active PApp B
@@ -43,8 +43,8 @@ test("deleteTasks removes active PApp, switches cleanly to adjacent PApp, and re
   const restoredB = ws.tasks.find((t) => t.id === b.id);
   assert.ok(restoredB);
   assert.equal(restoredB.position, 2);
-  assert.equal(getTaskBookmarks(restoredB).length, 1);
-  assert.equal(getTaskBookmarks(restoredB)[0].bookmarkName, "Before flight");
+  assert.equal(getTaskSnapshots(restoredB).length, 1);
+  assert.equal(getTaskSnapshots(restoredB)[0].snapshotName, "Before flight");
   assert.equal(ws.active, b.id);
 });
 

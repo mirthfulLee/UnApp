@@ -34,7 +34,8 @@ import {
   revokeCapabilityInWorkspace,
 } from "../src/data/store.ts";
 import { dataChannel, type DataChannelEvent } from "../src/data/channel.ts";
-import { active, blankWorkspace, seed, uid, type Task, type Workspace } from "../src/model.ts";
+import { active, blankWorkspace, uid, type Task, type Workspace } from "../src/model.ts";
+import { seed } from "../src/demoFixtures.ts";
 import { boot, key as workspaceKey, saveWorkspace } from "../src/agent.ts";
 import { migrate, bookmark } from "../src/scenes.ts";
 import { install, removeRow, report, saveRow, tree, type Mini } from "../src/studio.ts";
