@@ -79,6 +79,13 @@ export const isAgentModelsUrl = (url?: string): boolean => {
   return !query || /^[a-zA-Z0-9_=&.-]+$/.test(query);
 };
 
+export const isAgentUsageUrl = (url?: string): boolean => {
+  if (!url || url.length > 256) return false;
+  const [path, query] = url.split("?");
+  if (path !== "/api/agents/usage") return false;
+  return !query || /^[a-zA-Z0-9_=&.-]+$/.test(query);
+};
+
 function sameOriginJsonPost(
   h: IncomingMessage["headers"],
   limit: number,
@@ -123,6 +130,20 @@ export function allowedAgentModels(
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
   if (!isAgentModelsUrl(req.url) || !isAllowedRequestHost(req.headers.host, env)) {
+    return false;
+  }
+  return (
+    req.method === "GET" &&
+    req.headers["sec-fetch-site"] === "same-origin" &&
+    req.headers["x-personal-agent"] === "1"
+  );
+}
+
+export function allowedAgentUsage(
+  req: Pick<IncomingMessage, "url" | "method" | "headers">,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (!isAgentUsageUrl(req.url) || !isAllowedRequestHost(req.headers.host, env)) {
     return false;
   }
   return (

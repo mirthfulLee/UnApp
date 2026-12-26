@@ -107,6 +107,18 @@ test("One minute first check, cooldown, capped retry, snooze and no-op consumpti
   assert.equal(m.evolution.reflection.last?.result, "无需变化");
   enqueue(m, "I prefer formal answers.", "直接反馈", undefined, 10200);
   assert.equal(dueAt(m), 10000 + period);
+  // Frequency gate: a single turn after 24h cooldown does NOT auto-trigger reflection
+  const afterCooldown = 10000 + period + 60_000;
+  assert.equal(
+    dueAt(m, false, 0, {
+      lastReflectedAt: 10000,
+      turns: [{ at: afterCooldown - 3600_000, pappId: "app-1", status: "completed" }],
+      now: afterCooldown,
+    }),
+    Infinity,
+  );
+  // Manual reflection remains allowed regardless of frequency gate
+  assert.equal(dueAt(m, true), 0);
 });
 test("Migration extends old success and failure windows once, preserving evidence and manual retry", () => {
   for (const invalid of [true, false]) {

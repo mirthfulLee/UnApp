@@ -37,14 +37,21 @@ import {
 } from "./crossAppResearch.ts";
 import { getAgentModelCatalog } from "./modelCatalog.ts";
 import {
+  getAgentsUsageSnapshot,
+  normalizeUsageRange,
+  recordUnappUsage,
+} from "./agentUsage.ts";
+import {
   allowed,
   allowedAgentModels,
+  allowedAgentUsage,
   allowedAuth,
   allowedPlugins,
   allowedRuntimeSettings,
   allowedWorkspace,
   beginSse,
   isAgentModelsUrl,
+  isAgentUsageUrl,
   isAuthUrl,
   isPluginsUrl,
   isRuntimeSettingsUrl,
@@ -566,6 +573,41 @@ async function handleAgentModelsRoute(
   }
 }
 
+async function handleAgentUsageRoute(
+  req: IncomingMessage,
+  res: ServerResponse,
+) {
+  if (!remoteAllowed(req) || !allowedAgentUsage(req)) {
+    return send(res, { error: "input" }, 403);
+  }
+  if (isAccessAuthRequired() && !accessAuth.isAuthenticated(req)) {
+    return send(res, { error: "unauthorized", authRequired: true }, 401);
+  }
+  res.setHeader("X-Unapp-Usage", "none");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  res.once("close", () => controller.abort());
+  try {
+    const parsedUrl = new URL(req.url!, "http://127.0.0.1:4217");
+    const rawRange = parsedUrl.searchParams.get("range");
+    if (rawRange !== null && !["today", "7d", "30d"].includes(rawRange)) {
+      return send(res, { error: "input" }, 400);
+    }
+    const range = normalizeUsageRange(rawRange);
+    const refresh = parsedUrl.searchParams.get("refresh") === "1";
+    const snapshot = await getAgentsUsageSnapshot({
+      range,
+      refresh,
+      signal: controller.signal,
+    });
+    return send(res, snapshot);
+  } catch {
+    return send(res, { error: "failed" }, 500);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function handlePluginsRoute(
   req: IncomingMessage,
   res: ServerResponse,
@@ -732,6 +774,8 @@ export const privateBridge: Plugin = {
           return handleWorkspaceRoute(req, res, unifiedScope);
         if (isAgentModelsUrl(req.url))
           return handleAgentModelsRoute(req, res);
+        if (isAgentUsageUrl(req.url))
+          return handleAgentUsageRoute(req, res);
         if (isPluginsUrl(req.url))
           return handlePluginsRoute(req, res);
         if (isRuntimeSettingsUrl(req.url))
@@ -888,6 +932,31 @@ export const privateBridge: Plugin = {
                     providerEmittedOps > 0 || res.destroyed || res.writableEnded,
                   emit: emitResearchProgress,
                 });
+            const streamStartedAt = Date.now();
+            let streamRecorded = false;
+            let streamReportedUsage: string | undefined;
+            let streamTelemetryAgentId: string =
+              normalizeAgentId(rawWindowAgent) ?? activeAgentId(process.env);
+            const recordStreamTurn = (
+              ok: boolean,
+              responsePayload?: unknown,
+              usageHeader?: string,
+            ) => {
+              if (streamRecorded) return;
+              streamRecorded = true;
+              recordUnappUsage({
+                agentId: streamTelemetryAgentId,
+                modelId: cmd.modelId,
+                ok,
+                reportedUsageHeader: usageHeader ?? streamReportedUsage,
+                promptText: raw,
+                responseText:
+                  responsePayload !== undefined
+                    ? JSON.stringify(responsePayload)
+                    : undefined,
+                durationMs: Date.now() - streamStartedAt,
+              });
+            };
             try {
               const provider = isExplicitDemoStream
                 ? demoAllowedNow
@@ -905,6 +974,12 @@ export const privateBridge: Plugin = {
                     : parsed.data.provider !== "codex"
                       ? resolveProvider(parsed.data.provider)
                       : resolveProvider();
+              streamTelemetryAgentId =
+                provider.id === "demo-stream"
+                  ? "demo-stream"
+                  : normalizeAgentId(rawWindowAgent) ??
+                    (query.provider ? normalizeAgentId(query.provider) : null) ??
+                    activeAgentId(process.env);
 
               // Dual-Actor Follow-Up Actuation on Active PApp (same-phase refine only)
               if (provider.id !== "demo-stream" && shouldActuateActivePApp(cmd)) {
@@ -918,6 +993,7 @@ export const privateBridge: Plugin = {
                   signal: controller.signal,
                   reportUsage: (h) => {
                     actuateUsage = h;
+                    streamReportedUsage = h;
                     if (!res.headersSent) res.setHeader("X-Unapp-Usage", h);
                   },
                 }).catch(() => null);
@@ -954,6 +1030,7 @@ export const privateBridge: Plugin = {
                     },
                     commitSeq,
                   );
+                  recordStreamTurn(true, actuated, actuateUsage);
                   return;
                 }
               }
@@ -976,6 +1053,7 @@ export const privateBridge: Plugin = {
                       onProgress: emitResearchProgress,
                       reportUsage: (h) => {
                         curateUsage = h;
+                        streamReportedUsage = h;
                         if (!res.headersSent) res.setHeader("X-Unapp-Usage", h);
                       },
                     },
@@ -1006,6 +1084,7 @@ export const privateBridge: Plugin = {
                           : { ...sev, seq: nextSeq };
                       writeSse(res, outEv.type, outEv, nextSeq);
                     }
+                    recordStreamTurn(true, spec, curateUsage);
                     return;
                   }
                 }
@@ -1028,6 +1107,8 @@ export const privateBridge: Plugin = {
               }
               const seqOffset = lastSeq;
               let providerEmittedStart = false;
+              let streamFinalCommit: unknown;
+              let streamHadError = false;
               await provider.inferStream(
                 cmd,
                 {
@@ -1045,6 +1126,13 @@ export const privateBridge: Plugin = {
                   lastEventAt = Date.now();
                   if (ev.type === "start") providerEmittedStart = true;
                   if (ev.type === "op") providerEmittedOps += 1;
+                  if (ev.type === "commit") {
+                    streamFinalCommit = ev;
+                    if (typeof ev.usage === "string") streamReportedUsage = ev.usage;
+                  }
+                  if (ev.type === "error" || ev.type === "abort") {
+                    streamHadError = true;
+                  }
                   if (ev.type === "commit" || ev.type === "error" || ev.type === "abort") {
                     stopHeartbeat();
                   }
@@ -1117,11 +1205,14 @@ export const privateBridge: Plugin = {
                 },
                 controller.signal,
                 (h) => {
+                  streamReportedUsage = h;
                   if (!res.headersSent) res.setHeader("X-Unapp-Usage", h);
                 },
               );
+              recordStreamTurn(!streamHadError, streamFinalCommit);
             } catch (err) {
               stopHeartbeat();
+              recordStreamTurn(false);
               if (!res.destroyed && !res.writableEnded) {
                 const code = controller.signal.aborted
                   ? "timeout"
@@ -1190,6 +1281,16 @@ export const privateBridge: Plugin = {
                     : resolveProvider();
                 })()
             : resolveProvider();
+          const intentStartedAt = Date.now();
+          let intentReportedUsage: string | undefined;
+          const intentTelemetryAgentId =
+            intentProvider.id === "demo-stream"
+              ? "demo-stream"
+              : normalizeAgentId(requestedWindowAgent) ?? activeAgentId(process.env);
+          const intentModelId =
+            req.url === "/api/intent" && data?.success
+              ? (data.data as { modelId?: string }).modelId
+              : undefined;
           let research: CrossAppResearchResult | null = null;
           if (
             req.url === "/api/intent" &&
@@ -1203,10 +1304,22 @@ export const privateBridge: Plugin = {
                 cmdData,
                 {
                   signal: controller.signal,
-                  reportUsage: (h) => res.setHeader("X-Unapp-Usage", h),
+                  reportUsage: (h) => {
+                    intentReportedUsage = h;
+                    res.setHeader("X-Unapp-Usage", h);
+                  },
                 },
               ).catch(() => null);
               if (actuated && actuated.pappActions.length > 0) {
+                recordUnappUsage({
+                  agentId: intentTelemetryAgentId,
+                  modelId: intentModelId,
+                  ok: !controller.signal.aborted,
+                  reportedUsageHeader: intentReportedUsage,
+                  promptText: raw,
+                  responseText: JSON.stringify(actuated),
+                  durationMs: Date.now() - intentStartedAt,
+                });
                 return send(
                   res,
                   controller.signal.aborted
@@ -1229,7 +1342,10 @@ export const privateBridge: Plugin = {
                   research,
                   {
                     signal: controller.signal,
-                    reportUsage: (h) => res.setHeader("X-Unapp-Usage", h),
+                    reportUsage: (h) => {
+                      intentReportedUsage = h;
+                      res.setHeader("X-Unapp-Usage", h);
+                    },
                   },
                 ).catch(() => null);
                 if (curated) {
@@ -1237,6 +1353,15 @@ export const privateBridge: Plugin = {
                     curated,
                     cmdData.lang,
                   );
+                  recordUnappUsage({
+                    agentId: intentTelemetryAgentId,
+                    modelId: intentModelId,
+                    ok: !controller.signal.aborted,
+                    reportedUsageHeader: intentReportedUsage,
+                    promptText: raw,
+                    responseText: JSON.stringify(spec),
+                    durationMs: Date.now() - intentStartedAt,
+                  });
                   return send(
                     res,
                     controller.signal.aborted
@@ -1254,7 +1379,10 @@ export const privateBridge: Plugin = {
           const rawAnswer = await intentProvider.infer(
             data!.data,
             controller.signal,
-            (h) => res.setHeader("X-Unapp-Usage", h),
+            (h) => {
+              intentReportedUsage = h;
+              res.setHeader("X-Unapp-Usage", h);
+            },
           );
           let answer = rawAnswer;
           if (req.url === "/api/intent" && rawAnswer && typeof rawAnswer === "object") {
@@ -1295,8 +1423,26 @@ export const privateBridge: Plugin = {
               answer = { ...(rawAnswer as Record<string, unknown>), ...morphExtras };
             }
           }
+          if (req.url === "/api/intent" || reflecting || coordinating || req.url === "/api/delegate") {
+            recordUnappUsage({
+              agentId: intentTelemetryAgentId,
+              modelId: intentModelId,
+              ok: !controller.signal.aborted,
+              reportedUsageHeader: intentReportedUsage,
+              promptText: raw,
+              responseText: JSON.stringify(answer),
+              durationMs: Date.now() - intentStartedAt,
+            });
+          }
           send(res, controller.signal.aborted ? { error: "timeout" } : answer);
         } catch (error) {
+          if (req.url === "/api/intent" || reflecting || coordinating || req.url === "/api/delegate") {
+            recordUnappUsage({
+              agentId: activeAgentId(process.env),
+              ok: false,
+              durationMs: 0,
+            });
+          }
           if (!res.headersSent) {
             const code = controller.signal.aborted
               ? "timeout"

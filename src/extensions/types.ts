@@ -72,6 +72,9 @@ export type HarnessHook = {
     now?: number;
     minSupport?: number;
     externalProposals?: readonly unknown[];
+    activity?:
+      | import("../evolutionGate.ts").PaAutoEvolutionInput
+      | import("../evolutionGate.ts").PaAutoEvolutionEligibility;
   }): ShadowEvolutionCycleResult;
   composeProposal(proposal: HarnessProposal | unknown): {
     state: HarnessEvolutionState;

@@ -21,6 +21,12 @@ import {
   proposeHarnessEvolutions,
   type HarnessProposal,
 } from "./replay.ts";
+import {
+  evaluatePaAutoEvolutionEligibility,
+  isEligibilityResult,
+  type PaAutoEvolutionEligibility,
+  type PaAutoEvolutionInput,
+} from "../evolutionGate.ts";
 
 export const HARNESS_STATE_VERSION = 1 as const;
 export const MAX_LEDGER_ENTRIES = 60;
@@ -171,7 +177,14 @@ export function resetHarnessToBaseline(
 export type ShadowEvolutionCycleResult = {
   state: HarnessEvolutionState;
   ran: boolean;
-  reason: "completed" | "paused" | "rate_limited" | "no_proposals";
+  reason:
+    | "completed"
+    | "paused"
+    | "rate_limited"
+    | "low_recent_frequency"
+    | "insufficient_new_signals"
+    | "no_proposals";
+  eligibility?: PaAutoEvolutionEligibility;
   accepted: HarnessLedgerEntry[];
   rejected: HarnessLedgerEntry[];
 };
@@ -184,10 +197,12 @@ export function runShadowEvolutionCycle(
     lang?: "en" | "zh";
     minSupport?: number;
     externalProposals?: readonly unknown[];
+    activity?: PaAutoEvolutionInput | PaAutoEvolutionEligibility;
   },
 ): ShadowEvolutionCycleResult {
   const manual = opts?.manual === true;
   const now = opts?.now ?? Date.now();
+  let eligibility: PaAutoEvolutionEligibility | undefined;
 
   if (!manual) {
     if (state.paused)
@@ -207,6 +222,39 @@ export function runShadowEvolutionCycle(
         rejected: [],
       };
     }
+    if (opts?.activity) {
+      eligibility = isEligibilityResult(opts.activity)
+        ? opts.activity
+        : evaluatePaAutoEvolutionEligibility({
+            ...opts.activity,
+            paused: opts.activity.paused || state.paused,
+            lastReflectedAt:
+              opts.activity.lastReflectedAt !== undefined
+                ? opts.activity.lastReflectedAt
+                : state.lastAutoRunAt > 0
+                  ? state.lastAutoRunAt
+                  : null,
+            now,
+          });
+      if (!eligibility.eligible) {
+        const mappedReason =
+          eligibility.reason === "paused"
+            ? "paused"
+            : eligibility.reason === "cooldown"
+              ? "rate_limited"
+              : eligibility.reason === "low-recent-frequency"
+                ? "low_recent_frequency"
+                : "insufficient_new_signals";
+        return {
+          state,
+          ran: false,
+          reason: mappedReason,
+          eligibility,
+          accepted: [],
+          rejected: [],
+        };
+      }
+    }
   }
 
   const allCandidates: unknown[] = [
@@ -223,6 +271,7 @@ export function runShadowEvolutionCycle(
       state: nextState,
       ran: true,
       reason: "no_proposals",
+      ...(eligibility ? { eligibility } : {}),
       accepted: [],
       rejected: [],
     };
@@ -238,6 +287,7 @@ export function runShadowEvolutionCycle(
     state: nextState,
     ran: true,
     reason: "completed",
+    ...(eligibility ? { eligibility } : {}),
     accepted,
     rejected,
   };

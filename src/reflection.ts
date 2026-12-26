@@ -1,5 +1,27 @@
 import { z } from "zod/v4";
 import type { Memory } from "./personal.ts";
+import {
+  evaluatePaAutoEvolutionEligibility,
+  isEligibilityResult,
+  type PaAutoEvolutionEligibility,
+  type PaAutoEvolutionInput,
+} from "./evolutionGate.ts";
+
+export {
+  collectWorkspaceEvolutionActivity,
+  evaluatePaAutoEvolutionEligibility,
+  PA_EVOLUTION_COOLDOWN_MS,
+  PA_EVOLUTION_MIN_EXPLICIT_SIGNALS,
+  PA_EVOLUTION_MIN_RECENT_PAPPS,
+  PA_EVOLUTION_MIN_RECENT_TURNS,
+  PA_EVOLUTION_MIN_UNCONSOLIDATED_TURNS,
+  PA_EVOLUTION_RECENT_WINDOW_MS,
+  type PaAutoEvolutionEligibility,
+  type PaAutoEvolutionInput,
+  type PaAutoEvolutionReason,
+  type PaEvolutionSignalRecord,
+  type PaEvolutionTurnRecord,
+} from "./evolutionGate.ts";
 
 // The wire protocol has no task IDs, scope names, timestamps, chat, rows or tool data.
 export const facets = {
@@ -230,10 +252,29 @@ export function batchFor(m: Memory, lang: "en" | "zh" = "en"): Batch {
   );
   return reflectionInput.parse({ lang, evidence, current });
 }
-export function dueAt(m: Memory, immediate = false, reservedUntil = 0) {
+export function dueAt(
+  m: Memory,
+  immediate = false,
+  reservedUntil = 0,
+  activity?: PaAutoEvolutionInput | PaAutoEvolutionEligibility,
+) {
   const r = m.evolution.reflection;
   if (!collecting(m) || !r.queue.length) return Infinity;
-  return immediate ? r.retry : Math.max(r.due, reservedUntil, r.retry);
+  if (immediate) return r.retry;
+  if (activity) {
+    const elig = isEligibilityResult(activity)
+      ? activity
+      : evaluatePaAutoEvolutionEligibility({
+          ...activity,
+          paused: activity.paused || r.paused || m.evolution.paused,
+          lastReflectedAt:
+            activity.lastReflectedAt !== undefined
+              ? activity.lastReflectedAt
+              : (r.last?.at ?? null),
+        });
+    if (!elig.eligible) return Infinity;
+  }
+  return Math.max(r.due, reservedUntil, r.retry);
 }
 export function failed(m: Memory, invalid: boolean, now = Date.now()) {
   const r = m.evolution.reflection;

@@ -65,6 +65,59 @@ export const agentModelCatalogSchema = z.strictObject({
 });
 export type AgentModelCatalog = z.infer<typeof agentModelCatalogSchema>;
 
+export type UsageRange = "today" | "7d" | "30d";
+export type AgentQuotaStatus = "ok" | "not-reported" | "unavailable";
+
+export type AgentQuotaWindow = {
+  id: string;
+  label: string;
+  usedPercent: number;
+  windowMinutes?: number;
+  resetsAt: number | null;
+  group?: string;
+};
+
+export type AgentTokenUsageSummary = {
+  range: UsageRange;
+  requests: number;
+  errorRequests?: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedInputTokens?: number;
+  totalTokens: number;
+  totalDurationMs?: number;
+  lastUsedAt: number | null;
+};
+
+export type HostCliUsageSummary = {
+  range: UsageRange;
+  sessions: number;
+  inputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  lastUsedAt: number | null;
+};
+
+export type AgentUsageEntry = {
+  agentId: string;
+  label: string;
+  available: boolean;
+  quotaStatus: AgentQuotaStatus;
+  planLabel?: string;
+  windows: AgentQuotaWindow[];
+  unappUsage: AgentTokenUsageSummary;
+  hostCliUsage?: HostCliUsageSummary;
+  updatedAt: number;
+};
+
+export type AgentsUsageSnapshot = {
+  range: UsageRange;
+  generatedAt: number;
+  cached: boolean;
+  agents: AgentUsageEntry[];
+};
+
 export const streamProviders = [
   "codex",
   "antigravity",
@@ -518,6 +571,32 @@ export async function fetchAgentModels(
   if (!response.ok) throw Error(messages.failed);
   const json: unknown = await response.json();
   return agentModelCatalogSchema.parse(json);
+}
+
+export async function fetchAgentsUsage(
+  signal?: AbortSignal,
+  opts?: { range?: UsageRange; refresh?: boolean },
+): Promise<AgentsUsageSnapshot> {
+  const qs = new URLSearchParams();
+  if (opts?.range) qs.set("range", opts.range);
+  if (opts?.refresh) qs.set("refresh", "1");
+  const q = qs.toString();
+  const response = await fetch(`/api/agents/usage${q ? `?${q}` : ""}`, {
+    method: "GET",
+    credentials: "same-origin",
+    redirect: "error",
+    signal,
+    headers: {
+      "X-Personal-Agent": "1",
+      "X-UnApp-Language": lang,
+    },
+  });
+  if (response.status === 401) {
+    notifyAuthRequired();
+    throw Error(messages.login);
+  }
+  if (!response.ok) throw Error(messages.failed);
+  return (await response.json()) as AgentsUsageSnapshot;
 }
 
 export type StreamPostResult =

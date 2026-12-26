@@ -111,11 +111,26 @@ export function ReflectionPanel({
                   ? local("Paused", "已暂停")
                   : !r.queue.length
                     ? local("No new evidence", "暂无新证据")
-                    : local("Pending: ", "待处理：") +
-                      r.queue.length +
-                      (control.suspended
-                        ? ""
-                        : " · " + when(dueAt(m, false, control.reservedUntil)))}
+                    : !control.eligibility.eligible &&
+                        (control.eligibility.reason === "low-recent-frequency" ||
+                          control.eligibility.reason === "insufficient-new-signals")
+                      ? local(
+                          "Pending: " + r.queue.length + " · Learns automatically during active use",
+                          "待处理：" + r.queue.length + " · 日常频繁使用时自动整理学习",
+                        )
+                      : local("Pending: ", "待处理：") +
+                        r.queue.length +
+                        (control.suspended
+                          ? ""
+                          : " · " +
+                            when(
+                              dueAt(
+                                m,
+                                false,
+                                control.reservedUntil,
+                                control.eligibility,
+                              ),
+                            ))}
             </small>
             <button
               className="secondary"
