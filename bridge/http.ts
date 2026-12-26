@@ -181,7 +181,10 @@ export function allowedWorkspace(
   const h = req.headers;
   const path = req.url!.split("?")[0];
   if (path === "/api/workspace/status" && req.method === "GET") return true;
-  if (path === "/api/workspace/state" && req.method === "GET")
+  if (
+    path === "/api/workspace/state" &&
+    (req.method === "GET" || req.method === "DELETE")
+  )
     return h["sec-fetch-site"] === "same-origin" && h["x-personal-agent"] === "1";
   const writeRoute =
     (path === "/api/workspace/state" && req.method === "PUT") ||

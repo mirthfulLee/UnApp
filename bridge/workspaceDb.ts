@@ -381,6 +381,29 @@ export class WorkspaceDatabase {
     };
   }
 
+  deleteState(partition: WorkspacePartition = {}): {
+    ok: true;
+    scopeId: string;
+    paId: string;
+    deletedCount: number;
+  } {
+    const scopeId = normalizeSafeId(partition.scopeId, DEFAULT_SCOPE_ID, "scopeId");
+    const paId = normalizeSafeId(partition.paId, DEFAULT_PA_ID, "paId");
+    if (partition.workspaceKey) {
+      const workspaceKey = normalizeWorkspaceKey(partition.workspaceKey);
+      const res = this.db
+        .prepare(
+          "DELETE FROM workspace_snapshots WHERE scope_id = ? AND pa_id = ? AND workspace_key = ?",
+        )
+        .run(scopeId, paId, workspaceKey);
+      return { ok: true, scopeId, paId, deletedCount: Number(res.changes ?? 0) };
+    }
+    const res = this.db
+      .prepare("DELETE FROM workspace_snapshots WHERE scope_id = ? AND pa_id = ?")
+      .run(scopeId, paId);
+    return { ok: true, scopeId, paId, deletedCount: Number(res.changes ?? 0) };
+  }
+
   rawDumpAll() {
     return this.db
       .prepare(

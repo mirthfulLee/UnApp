@@ -176,7 +176,9 @@ export function shouldAutoRefreshPin(
   nowMs: number,
   visibilityState: string,
   customOverrideMs?: number,
+  paPaused = false,
 ): boolean {
+  if (paPaused) return false;
   if (visibilityState !== "visible") return false;
   if (!isRefreshablePinnedTask(task)) return false;
   const ms = intervalToMs(getPinRefreshInterval(task), customOverrideMs);

@@ -60,10 +60,18 @@ export function Modal({
         ? "drawer"
         : "modal");
   const isBottomSheet = resolvedPresentation === "bottom-sheet";
+  const isDrawer = kind.split(/\s+/).includes("drawer");
+  const isConfirm =
+    resolvedPresentation === "confirm" ||
+    kind.split(/\s+/).includes("deleteConfirmModal");
+  const shadeClass =
+    "shade" +
+    (isDrawer ? " drawerShade" : "") +
+    (isConfirm ? " confirmShade" : "");
   return (
     <Dialog.Root open onOpenChange={(open) => !open && close()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
+        <Dialog.Overlay className={shadeClass} />
         <Dialog.Content
           onEscapeKeyDown={(e) => {
             if (e.repeat || e.isComposing || e.keyCode === 229) e.preventDefault();

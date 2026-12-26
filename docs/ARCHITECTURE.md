@@ -11,8 +11,8 @@ UnApp is structured around the **`UnApp → PA → PApp`** conceptual triad — 
 | Layer | Role | Lifecycle & Isolation |
 | --- | --- | --- |
 | **`UnApp`** | Unified host runtime & local-first workspace | Owns the security kernel, service plugins, managed MCP host, and partitioned SQLite storage |
-| **`PA`** | Personal Agent in the outer rail | Isolated per `paId` partition with independent PApps, memory, avatar, and preferences |
-| **`PApp`** | Personal Agent App generated & co-operated by both User and PA | Progressive interactive micro-app (`Cards ⇄ Map ⇄ Shortlist`, archetypes, Detail Drawers) with bi-directional `pappState` + declarative `pappActions`, bookmarks, fork, split view, standalone `.html` share, and instant delete + 5s Undo |
+| **`PA`** | Personal Agent in the outer rail | Isolated per `paId` partition with independent PApps, memory, avatar, pause/resume state, and preferences |
+| **`PApp`** | Personal Agent App generated & co-operated by both User and PA | Progressive interactive micro-app (`Cards ⇄ Map ⇄ Shortlist`, archetypes, Detail Drawers) with 0ms live building stage, bi-directional `pappState` + declarative `pappActions`, dual-mode multi-turn morphing, permanent Snapshots & PA auto-snapshots, fork, split view, standalone `.html` share, and right-click context menus with confirmed deletion |
 
 In the **Dual-Actor Interactive PApp** loop, the user directly manipulates filters, sort order, shortlists, map routes, and detail drawers at zero token cost, while `surfaceContext` projects a bounded, sanitized `pappState` to the PA so follow-up prompts can issue declarative `pappActions` that actuate the live PApp without overwriting user selections.
 
@@ -120,6 +120,7 @@ Server-side bridge modules in `bridge/` run behind loopback and optional multi-d
   - `GET /api/workspace/status` — health & activation status (`200 OK`)
   - `GET /api/workspace/state` — read partitioned snapshot, `uiChoices`, `datasets`, `harness`, `version`
   - `PUT /api/workspace/state` — optimistic-locked write (`200 OK` or `409 Conflict`)
+  - `DELETE /api/workspace/state` — remove a deleted PA's partitioned workspace state
   - `POST /api/workspace/migrate` — explicit browser-to-SQLite migration
   - `POST /api/workspace/mode` — toggle SQLite persistence per scope
 
@@ -142,7 +143,7 @@ Users can explicitly migrate browser `localStorage` data via **Settings → Migr
 | `src/extensions/` | `ExtensionRegistry` plus built-in `soul`, `multi-pa`, and `harness-evolution` extensions. |
 | `src/harness/` | Declarative L1/L2 `HarnessSurfaceSpec`, Immutable Security Kernel, structural trace buffer, and offline Shadow Replay ledger. |
 | `src/StudioView.tsx`, `src/StudioDailyViews.tsx`, `src/StudioOverlays.tsx`, `src/AppDrilldownViews.tsx` | Core malleable micro-app renderer, lazy daily archetypes (`schedule`/`doc`/`chart`), Radix overlays, and zero-token native multi-level drill-down views (`shop`/`web`/`mail`). |
-| `src/checkpoints.ts`, `src/BookmarkHistoryModal.tsx`, `src/shareSnapshot.ts`, `src/ServiceStorePanel.tsx` | Bounded checkpoints & named bookmarks, multi-granularity Fork, lazy standalone interactive `.html` exporter, and lazy 7-category Service Market UI. |
+| `src/checkpoints.ts`, `src/BookmarkHistoryModal.tsx`, `src/shareSnapshot.ts`, `src/ServiceStorePanel.tsx` | Bounded checkpoints, permanent Snapshots & PA proactive auto-snapshots, multi-granularity Fork, lazy standalone interactive `.html` exporter, and lazy 7-category Service Market UI. |
 | `src/attachments.ts`, `src/surfaceContext.ts`, `src/pinnedRefresh.ts` | Memory-only multimodal attachments, bounded active surface context, and visibility-gated pinned refresh. |
 | `bridge/plugins/`, `bridge/promptOptimizer.ts` | 7-category 26+ service plugin registry, dual-layer detail/route enrichment, pure TLS read-only IMAP client, and prefix-stable prompt optimizer. |
 | `bridge/providers/`, `bridge/sandboxRunner.ts`, `bridge/codexAppServer.ts`, `bridge/acp*.ts` | Unified agent catalog (`catalog.ts`), shared read-only subprocess sandbox (`sandboxRunner.ts`), native `codex app-server` streaming (`codexAppServer.ts`), `AcpLaunchSpec` + `AcpDialect` (`acpDialect.ts`, `acpRegistry.ts`, `acp.ts`), standalone `ag-ui` (`agUi.ts`), `openaiCompatible.ts`, `demoStream.ts`, and `streamOps.ts`. |

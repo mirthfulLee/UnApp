@@ -11,11 +11,13 @@ import {
 } from "./avatars";
 import { local } from "./i18n";
 import {
+  currentId,
   deleteProfile,
   saveProfile,
   switchTo,
   type Profile,
 } from "./identity";
+import { storageController } from "./storage/index";
 import { Modal } from "./ui";
 import "./paModal.css";
 
@@ -166,10 +168,15 @@ export function PaProfileModal({
     setSaving(true);
     setError("");
     try {
-      const fallback = profiles.find((p) => p.id !== currentProfile.id);
+      const idx = profiles.findIndex((p) => p.id === currentProfile.id);
+      const fallback =
+        profiles[idx + 1] ??
+        profiles[idx - 1] ??
+        profiles.find((p) => p.id !== currentProfile.id);
+      await storageController.deletePaWorkspace(currentProfile.id);
       await deleteProfile(currentProfile.id);
       close();
-      if (fallback) {
+      if (currentProfile.id === currentId && fallback) {
         switchTo(fallback.id);
       }
     } catch (err) {

@@ -44,6 +44,7 @@ export const profile = z.strictObject({
   avatar: profileAvatar.optional(),
   grants: z.array(capability).max(5).optional(),
   coordinate: z.boolean().optional(),
+  paused: z.boolean().optional(),
 });
 export type Profile = z.infer<typeof profile>;
 const directory = z.strictObject({
@@ -138,9 +139,51 @@ export function saveProfile(p: Profile, previous?: Profile) {
     else d.profiles[i] = p;
   });
 }
+export function canDeleteProfile(profiles: readonly Profile[]): boolean {
+  return profiles.length > 1;
+}
+
+export function setProfilePaused(id: string, paused: boolean) {
+  return modify(directoryKey, directory, initialDirectory, (d) => {
+    const target = d.profiles.find((a) => a.id === id);
+    if (!target) return;
+    if (paused) target.paused = true;
+    else delete target.paused;
+  });
+}
+
+export function purgePaLocalStorage(id: string) {
+  const bases = [
+    "personal-agent.workspace.1",
+    "personal-agent.ui-choices.1",
+    "personal-agent.harness.1",
+    "personal-agent.reflect.until.1",
+    "personal-agent.templates.2",
+    "personal-agent.semantic.1",
+  ];
+  const suffix = id === "default" ? "" : "." + id;
+  try {
+    if (typeof localStorage !== "undefined") {
+      for (const base of bases) {
+        localStorage.removeItem(base + suffix);
+      }
+      localStorage.removeItem("personal-agent.seen." + id);
+    }
+  } catch {
+    /* ignore */
+  }
+  try {
+    if (typeof sessionStorage !== "undefined") {
+      sessionStorage.removeItem("personal-agent.queue.1" + suffix);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
 export function deleteProfile(id: string) {
   return modify(directoryKey, directory, initialDirectory, (d) => {
-    if (d.profiles.length <= 1) {
+    if (!canDeleteProfile(d.profiles)) {
       throw Error(
         local(
           "Keep at least one assistant.",

@@ -1,4 +1,4 @@
-import { currentId } from "../identity.ts";
+import { currentId, purgePaLocalStorage } from "../identity.ts";
 import type { Workspace } from "../model.ts";
 import { standardSoul } from "../personal.ts";
 import {
@@ -13,7 +13,6 @@ import {
 } from "./adapter.ts";
 import { BrowserStorageAdapter } from "./browser.ts";
 import { ServerStorageAdapter, type FetchLike } from "./server.ts";
-import { migrateBrowserToServer } from "./migrate.ts";
 
 export * from "./adapter.ts";
 export { BrowserStorageAdapter } from "./browser.ts";
@@ -409,6 +408,13 @@ export class StorageController {
   persistHarness = (harness: unknown) =>
     this.runServerSave(() => this.server.saveHarness(harness));
 
+  async deletePaWorkspace(paId: string): Promise<void> {
+    purgePaLocalStorage(paId);
+    if (this.state.serverAvailable || this.state.mode === "server") {
+      await this.server.deletePaWorkspace(paId, this.state.scopeId);
+    }
+  }
+
   async probeServer(): Promise<StorageStatus | null> {
     const status = await this.server.checkStatus(this.state.scopeId);
     this.state.serverAvailable = Boolean(status?.available);
@@ -418,6 +424,7 @@ export class StorageController {
   }
 
   async migrateToServer(): Promise<MigrationReport> {
+    const { migrateBrowserToServer } = await import("./migrate.ts");
     const report = await migrateBrowserToServer({
       scopeId: this.state.scopeId,
       paId: this.paId,

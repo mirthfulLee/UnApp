@@ -113,10 +113,12 @@
   color: var(--accent);
 }
 .exMap {
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
   height: 310px;
   width: 100%;
   border-radius: 6px;
-  isolation: isolate;
   background-color: #f0f4f6;
 }
 .explore li {

@@ -125,7 +125,9 @@ export function PinPAppDialog({
                   task.kind === "mini" && task.mcpConnector,
                 );
                 update((n) => {
-                  const cur = active(n);
+                  const cur =
+                    n.tasks.find((x) => x.id === taskIdToPin) ?? active(n);
+                  if (!cur) return;
                   cur.pin =
                     k === "view"
                       ? { kind: k, read: readKey(task) }
@@ -379,11 +381,13 @@ export function ResetWorkspaceDialog({
 export function RenamePAppDialog({
   title,
   initialValue,
+  taskId,
   update,
   close,
 }: {
   title: string;
   initialValue: string;
+  taskId?: string;
   update: Update;
   close: () => void;
 }) {
@@ -395,7 +399,10 @@ export function RenamePAppDialog({
           e.preventDefault();
           if (rename.trim()) {
             update((n) => {
-              const t = active(n);
+              const t =
+                (taskId ? n.tasks.find((x) => x.id === taskId) : undefined) ??
+                active(n);
+              if (!t) return;
               if (t.kind === "list") t.title = rename.trim();
               else t.alias = rename.trim();
             });

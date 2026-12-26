@@ -8,6 +8,7 @@ import {
   Columns2,
   Ellipsis,
   GitBranch,
+  MessagesSquare,
   PanelsTopLeft,
   Pin,
   PinOff,
@@ -36,6 +37,7 @@ export type SurfaceActionMenuProps = {
   onPin: () => void;
   bookmarkCount: number;
   onBookmarks: () => void;
+  onTranscript?: () => void;
   onFork: () => void;
   isSplitOpen: boolean;
   onCloseSplit: () => void;
@@ -64,6 +66,7 @@ export function SurfaceActionMenu({
   onPin,
   bookmarkCount,
   onBookmarks,
+  onTranscript,
   onFork,
   isSplitOpen,
   onCloseSplit,
@@ -172,6 +175,18 @@ export function SurfaceActionMenu({
                   <b className="surfaceMenuCount">{bookmarkCount}</b>
                 )}
               </button>
+              {onTranscript && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="surfaceMenuItem"
+                  data-surface-transcript=""
+                  onClick={() => runAndClose(onTranscript)}
+                >
+                  <MessagesSquare size={15} />
+                  <span>{local("Conversation log", "对话记录")}</span>
+                </button>
+              )}
               {showTimeline && onTimeline && (
                 <button
                   type="button"

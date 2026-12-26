@@ -432,6 +432,38 @@ export function useRequests(
       if (!remaining.length) pause(false);
     }
   }
+  function abortAll(reason?: string) {
+    cancel();
+    ask(undefined);
+    revise(undefined);
+    const items = latest.current;
+    if (items.length) {
+      const stopMsg = reason || local("Assistant paused", "当前 PA 已暂停");
+      edit((s) => {
+        for (const j of items) {
+          if (j.shellTaskId) {
+            const cur = s.tasks.find((t) => t.id === j.shellTaskId);
+            if (cur?.building) {
+              cur.building = { ...cur.building, status: "error", error: stopMsg };
+            }
+          } else {
+            restoreDraft(s, j);
+          }
+        }
+      });
+      for (const j of items) {
+        const droppedAtts = jobAttachmentsRef.current.get(j.id);
+        if (droppedAtts) {
+          revokeAttachmentUrls(droppedAtts);
+          jobAttachmentsRef.current.delete(j.id);
+        }
+        finishUi(j.id, "error");
+      }
+      change([]);
+    }
+    pause(false);
+    warn("");
+  }
   function beginRevision(job: Job) {
     if (revision || review || job.id === running?.id || !latest.current.includes(job))
       return;
@@ -785,6 +817,7 @@ export function useRequests(
     resume,
     remove,
     purgeTasks,
+    abortAll,
     revision,
     beginRevision,
     updateRevision: (text: string) => revise((r) => r && { ...r, text }),

@@ -73,7 +73,11 @@ export class ServerStorageAdapter implements StorageAdapter {
     return next;
   }
 
-  private apiFetch(path: string, method: "GET" | "POST" | "PUT", body?: unknown) {
+  private apiFetch(
+    path: string,
+    method: "GET" | "POST" | "PUT" | "DELETE",
+    body?: unknown,
+  ) {
     return this.fetchImpl(`${this.baseUrl}${path}`, {
       method,
       credentials: "same-origin",
@@ -337,6 +341,24 @@ export class ServerStorageAdapter implements StorageAdapter {
         datasets: nextDatasets,
       }),
     );
+  }
+
+  async deletePaWorkspace(
+    paId: string,
+    scopeId?: string,
+  ): Promise<boolean> {
+    const scope = scopeId ?? this.defaultKey.scopeId;
+    try {
+      const qs = new URLSearchParams({ scope, paId });
+      const res = await this.apiFetch(`/api/workspace/state?${qs}`, "DELETE");
+      if (res.status === 401) {
+        notifyAuthRequired();
+        return false;
+      }
+      return res.ok;
+    } catch {
+      return false;
+    }
   }
 
   async revokeCapability(capability: ServiceCapability): Promise<void> {

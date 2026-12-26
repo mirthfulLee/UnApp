@@ -1,6 +1,7 @@
-import { Progress } from "./CoordinationProgress";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import {
+  lazy,
+  Suspense,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -9,10 +10,12 @@ import {
   type DragEvent,
   type KeyboardEvent,
 } from "react";
+const Progress = lazy(() =>
+  import("./CoordinationProgress").then((m) => ({ default: m.Progress })),
+);
 import {
   AlertCircle,
   ArrowUp,
-  FileText,
   FolderOpen,
   Info,
   LoaderCircle,
@@ -20,7 +23,6 @@ import {
   Settings,
   Square,
   ListPlus,
-  Pencil,
   Check,
   Zap,
   Play,
@@ -36,12 +38,6 @@ import {
   revokeAttachmentUrls,
   type DraftAttachment,
 } from "./attachments";
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
 import { IconButton } from "./ui";
 import type { Requests } from "./useRequests";
 import {
@@ -49,6 +45,13 @@ import {
   type WindowAgentPickerProps,
 } from "./WindowAgentPicker";
 import "./composer.css";
+
+const ComposerAttachTray = lazy(() =>
+  import("./ComposerExtras").then((m) => ({ default: m.ComposerAttachTray })),
+);
+const ComposerOutbox = lazy(() =>
+  import("./ComposerExtras").then((m) => ({ default: m.ComposerOutbox })),
+);
 
 function fit(el: HTMLTextAreaElement) {
   const scroll = el.scrollTop;
@@ -118,50 +121,6 @@ function useMessage(
   };
 }
 
-function Revision({
-  q,
-  text,
-  title,
-}: {
-  q: Requests;
-  text: string;
-  title: string;
-}) {
-  const { field } = useMessage(
-    text,
-    q.updateRevision,
-    q.saveRevision,
-    q.cancelRevision,
-  );
-  return (
-    <div className="revision">
-      <div className="row">
-        <span title={title}>{title}</span>
-        <IconButton
-          label={local("Cancel edit", "取消编辑")}
-          onClick={q.cancelRevision}
-        >
-          <X />
-        </IconButton>
-        <IconButton
-          className="saveRevision"
-          label={local("Save changes", "保存修改")}
-          disabled={!text.trim()}
-          onClick={q.saveRevision}
-        >
-          <Check />
-        </IconButton>
-      </div>
-      <textarea
-        {...field}
-        autoFocus
-        aria-label={local("Queued message", "排队消息")}
-        enterKeyHint="done"
-      />
-    </div>
-  );
-}
-
 export type WindowFolderPickerProps = {
   allowedDirs: string[];
   selectedDir?: string;
@@ -184,6 +143,7 @@ export function Composer({
   targetTaskId,
   focusTargetLabel,
   readOnlyNotice,
+  paPaused,
 }: {
   s: Workspace;
   q: Requests;
@@ -196,6 +156,10 @@ export function Composer({
     label: string;
     onBackToLatest: () => void;
     onForkToEdit: () => void;
+  };
+  paPaused?: {
+    name: string;
+    onResume: () => void;
   };
 }) {
   const effectiveTaskId = targetTaskId !== undefined ? targetTaskId : s.active;
@@ -362,7 +326,7 @@ export function Composer({
       ? queue
       : tr("发送指令");
   const canSend =
-    !readOnlyNotice && Boolean(value.trim() || attachments.length > 0);
+    !readOnlyNotice && !paPaused && Boolean(value.trim() || attachments.length > 0);
   function dispatchSubmit(once?: "queue" | "interrupt") {
     if (!canSend) return;
     const currentAtts = attachmentsRef.current;
@@ -400,6 +364,31 @@ export function Composer({
       {focusTargetLabel && (
         <div className="composerFocusBar" data-composer-focus-target="">
           <span>{focusTargetLabel}</span>
+        </div>
+      )}
+      {paPaused && (
+        <div
+          className="composerReadOnlyNotice composerPausedNotice"
+          role="status"
+          data-pa-paused-banner=""
+        >
+          <span>
+            {local(
+              `${paPaused.name} is paused. Existing PApps stay interactive; resume to send new prompts.`,
+              `「${paPaused.name}」已暂停。现有 PApp 仍可交互；恢复后即可继续发送新指令。`,
+            )}
+          </span>
+          <div className="composerReadOnlyActions">
+            <button
+              type="button"
+              className="primary"
+              data-pa-resume-inline=""
+              onClick={paPaused.onResume}
+            >
+              <Play size={13} />
+              {local("Resume PA", "恢复此 PA")}
+            </button>
+          </div>
         </div>
       )}
       {readOnlyNotice && (
@@ -460,133 +449,38 @@ export function Composer({
         </div>
       )}
       {hasTrayItems && (
-        <div
-          className="attachTray"
-          data-composer-attachments={attachments.length > 0 ? "true" : undefined}
-          aria-label={local("Attached context", "已添加的附件与文件夹")}
-        >
-          {selectedDir && folderPicker && (
-            <div
-              className="attachChip folderChip"
-              data-composer-folder-chip=""
-              title={selectedDir}
-            >
-              <FolderOpen size={14} className="folderChipIcon" />
-              <span className="folderChipName">
-                {folderBaseName(selectedDir)}
-              </span>
-              <button
-                type="button"
-                className="attRemove"
-                data-composer-folder-clear=""
-                aria-label={local("Remove linked folder", "取消关联文件夹")}
-                onClick={() => folderPicker.onSelectDir(null)}
-              >
-                <X size={13} />
-              </button>
-            </div>
-          )}
-          {attachments.map((att) => (
-            <div
-              key={att.id}
-              className="attachChip"
-              data-attachment-item={att.name}
-              data-attachment-kind={att.kind}
-            >
-              {att.kind === "image" && att.objectUrl ? (
-                <img
-                  className="attThumb"
-                  src={att.objectUrl}
-                  alt={att.name}
-                  data-attachment-thumb="true"
-                />
-              ) : (
-                <span className="attIcon">
-                  <FileText size={16} />
-                </span>
-              )}
-              <div className="attMeta">
-                <strong title={att.name}>{att.name}</strong>
-                <small>
-                  {att.width && att.height ? `${att.width}×${att.height} · ` : ""}
-                  {formatBytes(att.size)}
-                  {att.truncated && (
-                    <span className="attTruncated" data-attachment-truncated="true">
-                      {" · "}
-                      {local("truncated", "已截断")}
-                    </span>
-                  )}
-                </small>
-              </div>
-              <button
-                type="button"
-                className="attRemove"
-                aria-label={local("Remove ", "移除 ") + att.name}
-                onClick={() => removeAttachment(att.id)}
-              >
-                <X size={13} />
-              </button>
-            </div>
-          ))}
-        </div>
+        <Suspense fallback={null}>
+          <ComposerAttachTray
+            selectedDir={selectedDir}
+            onClearDir={
+              folderPicker ? () => folderPicker.onSelectDir(null) : undefined
+            }
+            attachments={attachments}
+            onRemoveAttachment={removeAttachment}
+          />
+        </Suspense>
       )}
       {flight && (
-        <Progress
-          state={flight}
-          paused={q.paused}
-          blocked={!!q.revision}
-          retry={q.resume}
-          cancel={() => (running ? q.stop() : q.remove(first.id))}
-        />
+        <Suspense fallback={null}>
+          <Progress
+            state={flight}
+            paused={q.paused}
+            blocked={!!q.revision}
+            retry={q.resume}
+            cancel={() => (running ? q.stop() : q.remove(first.id))}
+          />
+        </Suspense>
       )}
       {(pending.length > 0 ||
         (flight && q.paused && !flight.failed.length)) && (
-        <div
-          className="outbox"
-          aria-label={local("Waiting requests", "等待发送")}
-        >
-          {q.paused && (!flight || !flight.failed.length) && (
-            <button
-              className="resume"
-              type="button"
-              disabled={!!q.revision}
-              onClick={() => q.resume()}
-            >
-              <Play />
-              {local("Resume queue", "继续队列")}
-            </button>
-          )}
-          {pending.map((job, i) =>
-            q.revision?.id === job.id ? (
-              <Revision
-                key={job.id}
-                q={q}
-                text={q.revision.text}
-                title={`${i + 1}. ${labels[job.mode]} · ${source(job.source, job.shellTaskId)}`}
-              />
-            ) : (
-              <div key={job.id} className="row">
-                <span title={job.text}>
-                  {i + 1}. {labels[job.mode]} · {source(job.source, job.shellTaskId)} ·{" "}
-                  {job.text}
-                </span>
-                <IconButton
-                  label={local("Edit request", "编辑请求")}
-                  disabled={!!q.revision}
-                  onClick={() => q.beginRevision(job)}
-                >
-                  <Pencil />
-                </IconButton>
-                <IconButton
-                  label={local("Remove request", "移除请求")}
-                  onClick={() => q.remove(job.id)}
-                >
-                  <X />
-                </IconButton>
-              </div>
-            ),
-          )}
-        </div>
+        <Suspense fallback={null}>
+          <ComposerOutbox
+            q={q}
+            pending={pending}
+            showResume={Boolean(q.paused && (!flight || !flight.failed.length))}
+            source={source}
+          />
+        </Suspense>
       )}
       <form
         className={"composer" + (dragging ? " dragging" : "")}

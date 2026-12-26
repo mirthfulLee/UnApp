@@ -23,6 +23,7 @@ export function computePopoverPosition(input: {
   gap?: number;
   minHeight?: number;
   maxCapHeight?: number;
+  preferredPlacement?: "top" | "bottom";
 }): PopoverGeometry {
   const margin = input.margin ?? 12;
   const gap = input.gap ?? 8;
@@ -42,9 +43,16 @@ export function computePopoverPosition(input: {
   const spaceBelow = Math.max(0, vh - input.triggerRect.bottom - margin - gap);
   const desiredHeight = Math.max(120, input.desiredHeight);
 
-  // Automatic Vertical Flip: open downward when above doesn't fit and below has more room
+  // Automatic Vertical Flip: honor preferredPlacement, flipping when the opposite side has more room
+  const preferred = input.preferredPlacement ?? "top";
   const placement: "top" | "bottom" =
-    spaceAbove < desiredHeight && spaceBelow > spaceAbove ? "bottom" : "top";
+    preferred === "bottom"
+      ? spaceBelow < desiredHeight && spaceAbove > spaceBelow
+        ? "top"
+        : "bottom"
+      : spaceAbove < desiredHeight && spaceBelow > spaceAbove
+        ? "bottom"
+        : "top";
 
   const maxViewportHeight = Math.max(120, vh - margin * 2);
 

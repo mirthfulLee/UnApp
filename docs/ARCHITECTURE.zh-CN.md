@@ -11,8 +11,8 @@ UnApp 围绕 **`UnApp → PA → PApp`** 三层核心概念模型设计——**U
 | 层级 | 职责定位 | 生命周期与隔离边界 |
 | --- | --- | --- |
 | **`UnApp`** | 统一宿主运行时与本地优先个人工作台 | 托管不可变安全内核、服务插件宿主、受管 MCP Host 与分区 SQLite 存储 |
-| **`PA`** | 最外侧导航轨中的个人助手（Personal Agent） | 按 `paId` 严格隔离各自的 PApps、记忆、头像与偏好 |
-| **`PApp`** | 由用户与 PA 共同操作的个人助手微应用（Personal Agent App） | 支持渐进披露交互（`卡片 ⇄ 地图 ⇄ 备选清单`、经典骨架、详情抽屉）、双向 `pappState` + 声明式 `pappActions`、可命名书签、分叉、左右分屏、独立 `.html` 分享及一键删除 + 5 秒撤销 |
+| **`PA`** | 最外侧导航轨中的个人助手（Personal Agent） | 按 `paId` 严格隔离各自的 PApps、记忆、头像、暂停/恢复状态与偏好 |
+| **`PApp`** | 由用户与 PA 共同操作的个人助手微应用（Personal Agent App） | 支持 0ms 乐观实时构建舞台、渐进披露交互（`卡片 ⇄ 地图 ⇄ 备选清单`、经典骨架、详情抽屉）、双向 `pappState` + 声明式 `pappActions`、跨阶段形态演进、永久快照与 PA 自动快照、分叉、左右分屏、独立 `.html` 分享及右键菜单 + 强制删除确认 |
 
 在**双主体交互式 PApp**闭环中，用户以零 Token 延迟直接完成筛选、排序、收藏、地图路线与详情抽屉浏览；`surfaceContext` 则将有界脱敏的 `pappState` 同步给 PA，使后续自然语言指令可通过声明式 `pappActions` 直接联动操纵活的 PApp 界面而不冲掉用户已有选择。
 
@@ -120,6 +120,7 @@ UnApp 通过四级渐进阶梯响应用户意图——能本地瞬时完成绝�
   - `GET /api/workspace/status` — 健康与启用状态检查（`200 OK`）
   - `GET /api/workspace/state` — 读取分区快照、`uiChoices`、`datasets`、`harness` 与 `version`
   - `PUT /api/workspace/state` — 乐观锁写入（`200 OK` 或 `409 Conflict`）
+  - `DELETE /api/workspace/state` — 彻底清理已删除 PA 的分区工作区状态
   - `POST /api/workspace/migrate` — 显式浏览器数据迁移接口
   - `POST /api/workspace/mode` — 切换当前作用域的 SQLite 持久化模式
 
@@ -142,7 +143,7 @@ UnApp 通过四级渐进阶梯响应用户意图——能本地瞬时完成绝�
 | `src/extensions/` | `ExtensionRegistry` 与三大内置扩展（`soul`、`multi-pa`、`harness-evolution`）。 |
 | `src/harness/` | 声明式 L1/L2 `HarnessSurfaceSpec`、不可变安全内核、结构轨迹缓冲与离线 Shadow Replay 账本。 |
 | `src/StudioView.tsx`、`src/StudioDailyViews.tsx`、`src/StudioOverlays.tsx`、`src/AppDrilldownViews.tsx` | 核心可塑性微应用渲染器、懒加载高频骨架（`schedule`/`doc`/`chart`）、Radix 受控覆盖层与 0-Token 多级页面下钻视图（商品/资讯/邮件）。 |
-| `src/checkpoints.ts`、`src/BookmarkHistoryModal.tsx`、`src/shareSnapshot.ts`、`src/ServiceStorePanel.tsx` | 有界检查点与永久可命名书签、多粒度分叉（Fork）、懒加载独立可交互 `.html` 分享导出与懒加载 7 大类服务市场界面。 |
+| `src/checkpoints.ts`、`src/BookmarkHistoryModal.tsx`、`src/shareSnapshot.ts`、`src/ServiceStorePanel.tsx` | 有界检查点、永久快照与 PA 主动自动快照、多粒度分叉（Fork）、懒加载独立可交互 `.html` 分享导出与懒加载 7 大类服务市场界面。 |
 | `src/attachments.ts`、`src/surfaceContext.ts`、`src/pinnedRefresh.ts` | 纯内存多模态附件、有界活跃界面上下文与可见性门控 Pinned 后台刷新。 |
 | `bridge/plugins/`、`bridge/promptOptimizer.ts` | 7 大类 26+ 服务插件宿主、双层详情/路线富化驱动、纯 TLS 只读 IMAP 客户端与 Prefix-Stable 省 Token 引擎。 |
 | `bridge/providers/`、`bridge/sandboxRunner.ts`、`bridge/codexAppServer.ts`、`bridge/acp*.ts` | 统一 Agent 注册表（`catalog.ts`）、共享只读子进程沙箱（`sandboxRunner.ts`）、原生 `codex app-server` 流式客户端（`codexAppServer.ts`）、`AcpLaunchSpec` + `AcpDialect`（`acpDialect.ts`、`acpRegistry.ts`、`acp.ts`）、独立 `ag-ui`（`agUi.ts`）、`openaiCompatible.ts`、`demoStream.ts` 与 `streamOps.ts`。 |

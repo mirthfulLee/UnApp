@@ -470,47 +470,28 @@ test.describe("Phase 7: Dual-Actor Interactive PApp, Deletion/Undo, Batch Clear 
     await createListPApp("DraftOne");
     await createListPApp("DraftTwo");
 
-    // 2. Sidebar 1-click instant delete on unpinned Recent PApp ("DraftTwo") + 5s Undo
+    // 2. Sidebar has zero exposed row delete buttons; delete via ⋯ menu -> mandatory Delete Confirmation Modal
     const draftTwoRow = sidebar
       .locator('[data-sidebar-section="recent"]')
       .filter({ hasText: "DraftTwo" });
+    await expect(draftTwoRow.locator("[data-delete-papp]")).toHaveCount(0);
     await draftTwoRow.hover();
-    await draftTwoRow.locator("[data-delete-papp]").click();
+    await draftTwoRow.locator("[data-papp-menu-trigger]").click();
+    await page.locator("[data-papp-menu-delete]").click();
 
-    await expect(
-      sidebar
-        .locator('[data-sidebar-section="recent"]')
-        .filter({ hasText: "DraftTwo" }),
-    ).toHaveCount(0);
-    await expect(page.locator("[data-undo-delete-toast]")).toBeVisible();
-    await expect(page.locator("[data-undo-delete-toast]")).toContainText(
-      'Deleted "DraftTwo"',
-    );
-
-    // Click Undo -> DraftTwo restored cleanly!
-    await page.locator("[data-undo-delete-papp]").click();
+    // Cancel preserves DraftTwo
+    const confirmModal = page.locator("[data-delete-confirm-modal]");
+    await expect(confirmModal).toBeVisible();
+    await expect(confirmModal).toContainText("DraftTwo");
+    await confirmModal.locator("[data-delete-confirm-cancel]").click();
+    await expect(confirmModal).toBeHidden();
     await expect(
       sidebar
         .locator('[data-sidebar-section="recent"]')
         .filter({ hasText: "DraftTwo" }),
     ).toHaveCount(1);
-    await expect(page.locator(".checklist h1")).toHaveText("DraftTwo");
 
-    // Verify Pinned item requires 2-step confirmation (1st click arms, does NOT delete yet)
-    const pinnedRow = sidebar
-      .locator('[data-sidebar-section="pinned"]')
-      .filter({ hasText: "KeepPinned" });
-    await pinnedRow.hover();
-    await pinnedRow.locator("[data-delete-papp]").click();
-    await expect(
-      pinnedRow.locator('[data-delete-papp][data-delete-armed="true"]'),
-    ).toBeVisible();
-    // Still present after 1st click
-    await expect(
-      sidebar.locator('[data-sidebar-section="pinned"]'),
-    ).toHaveCount(1);
-
-    // 3. Open Split View (DraftTwo on left, DraftOne on right) -> Delete active PApp via SurfaceActionMenu
+    // 3. Open Split View (DraftTwo on left, DraftOne on right) -> Delete active PApp via SurfaceActionMenu + confirm
     await page.locator("[data-surface-menu-trigger]").click();
     await page.locator("[data-surface-split]").click();
     await page
@@ -520,6 +501,8 @@ test.describe("Phase 7: Dual-Actor Interactive PApp, Deletion/Undo, Batch Clear 
 
     await page.locator("[data-surface-menu-trigger]").click();
     await page.locator('[data-surface-menu-action="delete"]').click();
+    await expect(confirmModal).toBeVisible();
+    await confirmModal.locator("[data-delete-confirm-submit]").click();
 
     // Split view exits cleanly and promotes surviving pane ("DraftOne") with zero crashes
     await expect(page.locator('[data-split-view="false"]')).toBeVisible();
@@ -530,45 +513,12 @@ test.describe("Phase 7: Dual-Actor Interactive PApp, Deletion/Undo, Batch Clear 
         .filter({ hasText: "DraftTwo" }),
     ).toHaveCount(0);
 
-    // 4. Create one more unpinned Recent PApp ("DraftThree") so >= 2 unpinned exist -> Batch Clear
-    await createListPApp("DraftThree");
-    const clearBtn = sidebar.locator("[data-clear-recent-papps]");
-    await expect(clearBtn).toBeVisible();
-
-    // 1st click arms 2-step confirmation
-    await clearBtn.click();
-    await expect(clearBtn).toHaveAttribute("data-clear-armed", "true");
-    // 2nd click clears ONLY unpinned Recent PApps, leaving Pinned ("KeepPinned") 100% untouched!
-    await clearBtn.click();
-
-    await expect(
-      sidebar
-        .locator('[data-sidebar-section="recent"]')
-        .filter({ hasText: "DraftOne" }),
-    ).toHaveCount(0);
-    await expect(
-      sidebar
-        .locator('[data-sidebar-section="recent"]')
-        .filter({ hasText: "DraftThree" }),
-    ).toHaveCount(0);
+    // Verify Pinned ("KeepPinned") remains intact and Recent has no batch Clear button
+    await expect(sidebar.locator("[data-clear-recent-papps]")).toHaveCount(0);
     await expect(
       sidebar
         .locator('[data-sidebar-section="pinned"]')
         .filter({ hasText: "KeepPinned" }),
-    ).toHaveCount(1);
-    await expect(page.locator(".checklist h1")).toHaveText("KeepPinned");
-
-    // Undo restores cleared Recent PApps
-    await page.locator("[data-undo-delete-papp]").click();
-    await expect(
-      sidebar
-        .locator('[data-sidebar-section="recent"]')
-        .filter({ hasText: "DraftOne" }),
-    ).toHaveCount(1);
-    await expect(
-      sidebar
-        .locator('[data-sidebar-section="recent"]')
-        .filter({ hasText: "DraftThree" }),
     ).toHaveCount(1);
 
     expect(errors).toEqual([]);
@@ -633,12 +583,14 @@ test.describe("Phase 7: Dual-Actor Interactive PApp, Deletion/Undo, Batch Clear 
       await page.locator(".shell").getAttribute("data-storage-version"),
     );
 
-    // 2. Delete that very last remaining PApp via sidebar 1-click delete
+    // 2. Delete that very last remaining PApp via sidebar ⋯ menu + Delete Confirmation Modal
     const soloRow = page
       .locator("[data-pa-sidebar] [data-sidebar-row]")
       .filter({ hasText: "Solo PApp To Delete" });
     await soloRow.hover();
-    await soloRow.locator("[data-delete-papp]").click();
+    await soloRow.locator("[data-papp-menu-trigger]").click();
+    await page.locator("[data-papp-menu-delete]").click();
+    await page.locator("[data-delete-confirm-submit]").click();
 
     // Immediately returns to clean welcome screen with 0 PApps
     await expect(page.locator("[data-pa-sidebar] [data-sidebar-row]")).toHaveCount(0);

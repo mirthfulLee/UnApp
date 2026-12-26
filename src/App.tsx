@@ -7,17 +7,11 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import {
   CalendarClock,
-  ChevronDown,
-  ChevronUp,
   ClipboardList,
-  Columns2,
   Ellipsis,
-  GitBranch,
   GitFork,
-  History,
   Library,
   ListChecks,
   LoaderCircle,
@@ -25,6 +19,7 @@ import {
   MapPinned,
   PanelLeft,
   PanelsTopLeft,
+  Pause,
   Pin,
   Plus,
   RefreshCw,
@@ -35,29 +30,22 @@ import {
   ShoppingBag,
   Sparkles,
   Store,
-  Trash2,
   TriangleAlert,
-  Undo2,
   X,
 } from "lucide-react";
 import { beginUi, markUi, finishUi } from "./uiMetrics";
 import { useTeam } from "./useTeam";
 import type { Proposal } from "./team";
 import { extensions } from "./extensions/index";
-import { ConversationButton } from "./Transcript.tsx";
 import { Composer } from "./Composer";
 import { useRequests, type PersistOptions } from "./useRequests";
 import { Hotkeys, hint, type Action } from "./Commands";
 import {
   archive,
-  clearUnpinnedRecentTasks,
   deleteTasks,
   displayName,
   historyOf,
-  listUnpinnedRecentTasks,
   openHome,
-  restoreDeletedTasks,
-  type DeletedPAppBatch,
 } from "./workspace";
 import {
   bookmarkTaskState,
@@ -68,13 +56,7 @@ import {
   removeTaskBookmark,
   renameTaskBookmark,
 } from "./checkpoints";
-import {
-  clearEphemeralMiniRows,
-  getEphemeralMiniMeta,
-  getEphemeralMiniRows,
-  setEphemeralMiniRows,
-  type EphemeralAttachmentMeta,
-} from "./attachments";
+import { clearEphemeralMiniRows } from "./attachments";
 import {
   getLanguage,
   local,
@@ -82,7 +64,12 @@ import {
   tr,
 } from "./i18n";
 import { resolveProfileAvatar } from "./avatars";
-import { switchTo } from "./identity";
+import {
+  canDeleteProfile,
+  deleteProfile,
+  setProfilePaused,
+  switchTo,
+} from "./identity";
 import { clearAgentModelCatalogCache } from "./WindowAgentPicker";
 import { useReflection } from "./useReflection";
 import { useViewport } from "./useViewport";
@@ -144,11 +131,12 @@ import {
   type UiAction,
   type ViewStateSnapshot,
 } from "./ui/navigation";
-import type { Row } from "./studio";
 import type {
   RuntimeSettingsSnapshot,
   SettingsTab,
 } from "./RuntimeSettingsPanel";
+import type { ContextMenuAnchor } from "./SidebarContextMenus";
+import type { DeleteConfirmTarget } from "./DeleteConfirmModal";
 
 const Commands = lazy(() =>
   import("./CommandsPalette").then((m) => ({ default: m.Commands })),
@@ -158,6 +146,9 @@ const PreparePanel = lazy(() =>
 );
 const Transcript = lazy(() =>
   import("./TranscriptModal").then((m) => ({ default: m.Transcript })),
+);
+const ConversationButton = lazy(() =>
+  import("./Transcript.tsx").then((m) => ({ default: m.ConversationButton })),
 );
 const PersonalCenter = lazy(() =>
   import("./PersonalCenter").then((m) => ({ default: m.PersonalCenter })),
@@ -251,6 +242,21 @@ const RenamePAppDialog = lazy(() =>
 const HistoryPAppsDialog = lazy(() =>
   import("./AppSecondaryDialogs").then((m) => ({
     default: m.HistoryPAppsDialog,
+  })),
+);
+const PAppContextMenu = lazy(() =>
+  import("./SidebarContextMenus").then((m) => ({
+    default: m.PAppContextMenu,
+  })),
+);
+const PaContextMenu = lazy(() =>
+  import("./SidebarContextMenus").then((m) => ({
+    default: m.PaContextMenu,
+  })),
+);
+const DeleteConfirmModal = lazy(() =>
+  import("./DeleteConfirmModal").then((m) => ({
+    default: m.DeleteConfirmModal,
   })),
 );
 const loadShareSnapshot = () => import("./shareSnapshot");
@@ -377,15 +383,18 @@ export function App() {
   allowedLocalDirsRef.current = allowedLocalDirs;
   const [epoch, reopen] = useState(0);
   const [renameInitial, setRenameInitial] = useState("");
-  const [undoDelete, setUndoDelete] = useState<{
-    batch: DeletedPAppBatch;
-    ephemeral: Map<string, { rows: Row[]; meta: EphemeralAttachmentMeta }>;
+  const [modalTaskId, setModalTaskId] = useState<string | null>(null);
+  const [editingPaId, setEditingPaId] = useState<string | null>(null);
+  const [pappMenu, setPappMenu] = useState<{
+    taskId: string;
+    anchor: ContextMenuAnchor;
   } | null>(null);
-  const undoTimerRef = useRef<number | null>(null);
-  const [armedPinDeleteId, setArmedPinDeleteId] = useState<string | null>(null);
-  const pinDeleteTimerRef = useRef<number | null>(null);
-  const [clearRecentArmed, setClearRecentArmed] = useState(false);
-  const clearRecentTimerRef = useRef<number | null>(null);
+  const [paMenu, setPaMenu] = useState<{
+    paId: string;
+    anchor: ContextMenuAnchor;
+  } | null>(null);
+  const [deleteConfirm, setDeleteConfirm] =
+    useState<DeleteConfirmTarget | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const rightScroller = useRef<HTMLDivElement>(null);
   const splitContainerRef = useRef<HTMLDivElement>(null);
@@ -490,9 +499,11 @@ export function App() {
   );
   const busy = queue.jobs.length > 0;
   const review = queue.review;
+  const isPaPaused = Boolean(team.me.paused);
   const reflection = useReflection(
     agent,
-    !!(hasSoul && isReady && s.personal && saved && !busy && !review && mode === "codex"),
+    !isPaPaused &&
+      !!(hasSoul && isReady && s.personal && saved && !busy && !review && mode === "codex"),
   );
 
   useEffect(() => {
@@ -616,6 +627,7 @@ export function App() {
   };
 
   const handleRefreshAllPinned = async () => {
+    if (isPaPaused) return;
     const refreshables = (sRef.current.tasks ?? []).filter(isRefreshablePin);
     if (!refreshables.length) return;
     const mod = await loadPinnedRefresh();
@@ -638,14 +650,14 @@ export function App() {
     .join("|");
 
   useEffect(() => {
-    if (!isReady || authLocked || !autoRefreshKey) return;
+    if (!isReady || authLocked || isPaPaused || !autoRefreshKey) return;
     const hasScheduled = (sRef.current.tasks ?? []).some(
       (t) => isRefreshablePin(t) && pinIntervalOf(t) !== "off",
     );
     if (!hasScheduled) return;
 
     const runDue = async () => {
-      if (document.visibilityState !== "visible") return;
+      if (isPaPaused || document.visibilityState !== "visible") return;
       const mod = await loadPinnedRefresh();
       const coord =
         pinCoordinatorRef.current ??
@@ -654,7 +666,13 @@ export function App() {
       const overrideMs = mod.readTestRefreshIntervalOverride();
       const now = Date.now();
       const due = (sRef.current.tasks ?? []).filter((t): t is MiniTask =>
-        mod.shouldAutoRefreshPin(t, now, document.visibilityState, overrideMs),
+        mod.shouldAutoRefreshPin(
+          t,
+          now,
+          document.visibilityState,
+          overrideMs,
+          isPaPaused,
+        ),
       );
       if (!due.length) return;
       setRefreshingPins(true);
@@ -683,7 +701,7 @@ export function App() {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [isReady, authLocked, autoRefreshKey]);
+  }, [isReady, authLocked, isPaPaused, autoRefreshKey]);
 
   useEffect(() => {
     if (!isReady || !s.active) return;
@@ -754,16 +772,6 @@ export function App() {
   useEffect(() => {
     if (isReady && s.tasks) persist(s, { userMutated: false });
   }, [isReady, s]);
-  useEffect(
-    () => () => {
-      if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current);
-      if (pinDeleteTimerRef.current !== null)
-        window.clearTimeout(pinDeleteTimerRef.current);
-      if (clearRecentTimerRef.current !== null)
-        window.clearTimeout(clearRecentTimerRef.current);
-    },
-    [],
-  );
   useEffect(() => {
     const restoreTop = pendingCrossAppScroll.current;
     if (restoreTop !== null) {
@@ -832,7 +840,11 @@ export function App() {
   };
   const plan = task?.kind === "plan";
   const update: Update = queue.edit;
-  const close = () => show(null);
+  const close = () => {
+    setModalTaskId(null);
+    setEditingPaId(null);
+    show(null);
+  };
 
   const makeTaskUpdate = (
     targetTaskId: string,
@@ -956,92 +968,69 @@ export function App() {
     setMobileSplitTab("left");
   }
 
-  function armPinDelete(taskId: string) {
-    if (pinDeleteTimerRef.current !== null) {
-      window.clearTimeout(pinDeleteTimerRef.current);
-    }
-    setArmedPinDeleteId(taskId);
-    pinDeleteTimerRef.current = window.setTimeout(() => {
-      pinDeleteTimerRef.current = null;
-      setArmedPinDeleteId(null);
-    }, 3000);
+  function requestDeletePApp(targetTask: Task) {
+    setPappMenu(null);
+    setPaMenu(null);
+    setDeleteConfirm({
+      kind: "papp",
+      taskId: targetTask.id,
+      title: displayName(targetTask),
+    });
   }
 
-  function armClearRecent() {
-    if (clearRecentTimerRef.current !== null) {
-      window.clearTimeout(clearRecentTimerRef.current);
-    }
-    setClearRecentArmed(true);
-    clearRecentTimerRef.current = window.setTimeout(() => {
-      clearRecentTimerRef.current = null;
-      setClearRecentArmed(false);
-    }, 3000);
+  function requestDeletePa(targetPaId: string) {
+    if (!canDeleteProfile(team.directory.profiles)) return;
+    const target = team.directory.profiles.find((p) => p.id === targetPaId);
+    if (!target) return;
+    setPappMenu(null);
+    setPaMenu(null);
+    setDeleteConfirm({
+      kind: "pa",
+      paId: target.id,
+      name: target.name,
+    });
   }
 
-  function executeDeletePApps(
-    ids: readonly string[],
-    deleteMode: "single" | "clearRecent" = "single",
-  ) {
-    const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
-    if (!uniqueIds.length) return;
-    const deletedSet = new Set(uniqueIds);
-
-    if (pinDeleteTimerRef.current !== null) {
-      window.clearTimeout(pinDeleteTimerRef.current);
-      pinDeleteTimerRef.current = null;
+  function handleTogglePaPause(targetPaId: string) {
+    const target = team.directory.profiles.find((p) => p.id === targetPaId);
+    if (!target) return;
+    const nextPaused = !target.paused;
+    if (nextPaused && targetPaId === team.me.id) {
+      queue.abortAll();
     }
-    setArmedPinDeleteId(null);
-    if (clearRecentTimerRef.current !== null) {
-      window.clearTimeout(clearRecentTimerRef.current);
-      clearRecentTimerRef.current = null;
-    }
-    setClearRecentArmed(false);
+    void setProfilePaused(targetPaId, nextPaused);
+  }
 
-    // 1. Immediately abort any in-flight requests & purge queued prompts for deleted PApps
-    queue.purgeTasks(uniqueIds);
+  function executeDeletePAppConfirmed(taskId: string) {
+    if (!taskId) return;
 
-    // 2. Snapshot & release memory-only ephemeral attachment rows so Undo is lossless
-    const ephemeralSnap = new Map<
-      string,
-      { rows: Row[]; meta: EphemeralAttachmentMeta }
-    >();
-    for (const id of uniqueIds) {
-      const rows = getEphemeralMiniRows(id);
-      const meta = getEphemeralMiniMeta(id);
-      if (rows && meta) {
-        ephemeralSnap.set(id, { rows: structuredClone(rows), meta: { ...meta } });
-      }
-      clearEphemeralMiniRows(id);
-    }
+    // 1. Immediately abort any in-flight requests & purge queued prompts for deleted PApp
+    queue.purgeTasks([taskId]);
+
+    // 2. Release memory-only ephemeral attachment rows
+    clearEphemeralMiniRows(taskId);
 
     // 3. Clean up secondary UI state & safely resolve Split View
     setPinUnread((prev) => {
-      let changed = false;
+      if (!(taskId in prev)) return prev;
       const copy = { ...prev };
-      for (const id of uniqueIds) {
-        if (id in copy) {
-          delete copy[id];
-          changed = true;
-        }
-      }
-      return changed ? copy : prev;
+      delete copy[taskId];
+      return copy;
     });
-    if (leftPreview && deletedSet.has(leftPreview.taskId)) {
+    if (leftPreview && leftPreview.taskId === taskId) {
       setLeftPreview(null);
     }
     setCrossAppStack((prev) =>
       prev.filter(
-        (entry) =>
-          !deletedSet.has(entry.fromTaskId) && !deletedSet.has(entry.toTaskId),
+        (entry) => entry.fromTaskId !== taskId && entry.toTaskId !== taskId,
       ),
     );
-    if (viewed && deletedSet.has(viewed.id)) {
+    if (viewed && viewed.id === taskId) {
       view(undefined);
       if (overlay === "transcript") close();
     }
     if (
-      task &&
-      deletedSet.has(task.id) &&
+      (task?.id === taskId || modalTaskId === taskId) &&
       (overlay === "bookmarks" ||
         overlay === "pin" ||
         overlay === "rename" ||
@@ -1052,8 +1041,8 @@ export function App() {
 
     let promoteSplitTaskId = "";
     if (splitRight) {
-      const rightDeleted = deletedSet.has(splitRight.taskId);
-      const leftDeleted = Boolean(task && deletedSet.has(task.id));
+      const rightDeleted = splitRight.taskId === taskId;
+      const leftDeleted = Boolean(task && task.id === taskId);
       if (rightDeleted) {
         handleCloseSplit();
       } else if (leftDeleted) {
@@ -1065,12 +1054,8 @@ export function App() {
     }
 
     // 4. Delete from workspace & force-persist even when deleting the very last PApp
-    let batch: DeletedPAppBatch | null = null;
     queue.editAndForcePersist((next) => {
-      batch =
-        deleteMode === "clearRecent"
-          ? clearUnpinnedRecentTasks(next)
-          : deleteTasks(next, uniqueIds);
+      deleteTasks(next, [taskId]);
       if (
         promoteSplitTaskId &&
         next.tasks.some((t) => t.id === promoteSplitTaskId && !t.archived)
@@ -1078,59 +1063,24 @@ export function App() {
         openTask(next, promoteSplitTaskId);
       }
     });
-
-    // 5. Present 5-second non-blocking Undo pill
-    if (batch) {
-      if (undoTimerRef.current !== null) {
-        window.clearTimeout(undoTimerRef.current);
-      }
-      setUndoDelete({ batch, ephemeral: ephemeralSnap });
-      undoTimerRef.current = window.setTimeout(() => {
-        undoTimerRef.current = null;
-        setUndoDelete(null);
-      }, 5000);
-    }
   }
 
-  function handleUndoDelete() {
-    if (!undoDelete) return;
-    if (undoTimerRef.current !== null) {
-      window.clearTimeout(undoTimerRef.current);
-      undoTimerRef.current = null;
+  async function executeDeletePaConfirmed(targetPaId: string) {
+    if (!canDeleteProfile(team.directory.profiles)) return;
+    const profiles = team.directory.profiles;
+    const idx = profiles.findIndex((p) => p.id === targetPaId);
+    const fallback =
+      profiles[idx + 1] ??
+      profiles[idx - 1] ??
+      profiles.find((p) => p.id !== targetPaId);
+    if (targetPaId === team.me.id) {
+      queue.abortAll(local("Assistant deleted", "此 PA 已删除"));
     }
-    const { batch, ephemeral } = undoDelete;
-    for (const [id, entry] of ephemeral.entries()) {
-      setEphemeralMiniRows(id, entry.rows, entry.meta);
+    await storageController.deletePaWorkspace(targetPaId);
+    await deleteProfile(targetPaId);
+    if (targetPaId === team.me.id && fallback) {
+      switchTo(fallback.id);
     }
-    queue.editAndForcePersist((next) => {
-      restoreDeletedTasks(next, batch);
-    });
-    setUndoDelete(null);
-  }
-
-  function handleSidebarDeleteClick(t: Task) {
-    if (t.pin) {
-      if (armedPinDeleteId === t.id) {
-        executeDeletePApps([t.id], "single");
-      } else {
-        armPinDelete(t.id);
-      }
-      return;
-    }
-    executeDeletePApps([t.id], "single");
-  }
-
-  function handleClearRecentClick() {
-    const targets = listUnpinnedRecentTasks(s);
-    if (targets.length < 2) return;
-    if (clearRecentArmed) {
-      executeDeletePApps(
-        targets.map((t) => t.id),
-        "clearRecent",
-      );
-      return;
-    }
-    armClearRecent();
   }
 
   function handleStartSplitResize(e: React.PointerEvent<HTMLDivElement>) {
@@ -1277,6 +1227,14 @@ export function App() {
     <Composer
       s={s}
       targetTaskId={isSplitOpen ? focusedLiveTask?.id : undefined}
+      paPaused={
+        isPaPaused
+          ? {
+              name: team.me.name,
+              onResume: () => void setProfilePaused(team.me.id, false),
+            }
+          : undefined
+      }
       focusTargetLabel={
         isSplitOpen && focusedLiveTask
           ? (effectiveFocusedPane === "right"
@@ -1357,7 +1315,6 @@ export function App() {
   const history = local("History", "历史记录");
   const opened = s.tasks.filter((t) => !t.archived);
   const ordered = [...opened].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
-  const unpinnedRecentCount = listUnpinnedRecentTasks(s).length;
   const archived = historyOf(s);
   const pins = s.tasks.filter((t) => t.pin);
   const hasRefreshablePins = pins.some(isRefreshablePin);
@@ -1476,7 +1433,7 @@ export function App() {
       label: local("Delete PApp", "删除此 PApp"),
       disabled: !task,
       run: () => {
-        if (task) executeDeletePApps([task.id], "single");
+        if (task) requestDeletePApp(task);
       },
     },
     {
@@ -1665,83 +1622,54 @@ export function App() {
       </button>
     );
     if (t.archived && !isPin) return mainButton;
-    const isArmedDelete = Boolean(t.pin && armedPinDeleteId === t.id);
-    const deleteAria = isArmedDelete
-      ? local("Click again to delete", "再次点击删除")
-      : local("Delete PApp", "删除此 PApp") + " · " + displayName(t);
+    const isMenuOpen = pappMenu?.taskId === t.id;
     return (
       <div
         key={(isPin ? "pin:" : "rec:") + t.id}
-        className={"sidebarRow" + (isArmedDelete ? " armedDelete" : "")}
+        className={"sidebarRow" + (isMenuOpen ? " menuOpen" : "")}
         data-sidebar-row={t.id}
         data-sidebar-section={isPin ? "pinned" : "recent"}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setPaMenu(null);
+          setPappMenu({
+            taskId: t.id,
+            anchor: { kind: "point", x: e.clientX, y: e.clientY },
+          });
+        }}
       >
         {mainButton}
         <div className="sidebarRowActions">
           <button
             type="button"
-            className={"sidebarRowDelete" + (isArmedDelete ? " armed" : "")}
-            data-delete-papp={t.id}
-            data-delete-armed={isArmedDelete ? "true" : undefined}
-            aria-label={deleteAria}
-            title={deleteAria}
+            className="sidebarRowMore"
+            data-papp-menu-trigger={t.id}
+            aria-haspopup="menu"
+            aria-expanded={isMenuOpen}
+            aria-label={local("More actions", "更多操作") + " · " + displayName(t)}
             onClick={(e) => {
               e.stopPropagation();
-              handleSidebarDeleteClick(t);
+              setPaMenu(null);
+              const rect = e.currentTarget.getBoundingClientRect();
+              setPappMenu((cur) =>
+                cur?.taskId === t.id
+                  ? null
+                  : {
+                      taskId: t.id,
+                      anchor: {
+                        kind: "rect",
+                        top: rect.top,
+                        bottom: rect.bottom,
+                        left: rect.left,
+                        right: rect.right,
+                        width: rect.width,
+                      },
+                    },
+              );
             }}
           >
-            {isArmedDelete ? (
-              <span>{local("Delete?", "确认删除")}</span>
-            ) : (
-              <Trash2 size={13} />
-            )}
+            <Ellipsis size={14} />
           </button>
-          <Dropdown.Root>
-            <Dropdown.Trigger asChild>
-              <button
-                type="button"
-                className="sidebarRowMore"
-                data-sidebar-item-menu={t.id}
-                aria-label={local("More actions", "更多操作") + " · " + displayName(t)}
-                onClick={(e) => e.stopPropagation()}
-              >
-                <Ellipsis size={14} />
-              </button>
-            </Dropdown.Trigger>
-            <Dropdown.Portal>
-              <Dropdown.Content align="end" sideOffset={4} className="drop">
-                <Dropdown.Item
-                  data-sidebar-split={t.id}
-                  onSelect={() => handleOpenInSplit({ kind: "task", taskId: t.id })}
-                >
-                  <Columns2 size={15} />
-                  {local("Open in split view", "在分屏中打开")}
-                </Dropdown.Item>
-                <Dropdown.Item
-                  data-sidebar-fork={t.id}
-                  onSelect={() => handleForkTask(t.id)}
-                >
-                  <GitBranch size={15} />
-                  {local("Fork PApp", "分叉此 PApp")}
-                </Dropdown.Item>
-                <Dropdown.Item
-                  data-sidebar-fork-split={t.id}
-                  onSelect={() => handleForkTask(t.id, { openInSplit: true })}
-                >
-                  <Columns2 size={15} />
-                  {local("Fork in split view", "分叉并在右侧对比")}
-                </Dropdown.Item>
-                <Dropdown.Item
-                  className="dangerItem"
-                  data-sidebar-delete={t.id}
-                  onSelect={() => executeDeletePApps([t.id], "single")}
-                >
-                  <Trash2 size={15} />
-                  {local("Delete PApp", "删除此 PApp")}
-                </Dropdown.Item>
-              </Dropdown.Content>
-            </Dropdown.Portal>
-          </Dropdown.Root>
         </div>
       </div>
     );
@@ -1759,15 +1687,32 @@ export function App() {
                 <button
                   key={p.id}
                   type="button"
-                  className={"paRailBtn" + (isMe ? " active" : "")}
+                  className={
+                    "paRailBtn" +
+                    (isMe ? " active" : "") +
+                    (p.paused ? " paused" : "")
+                  }
                   data-pa-rail-item={p.id}
                   data-pa-active={String(isMe)}
+                  data-pa-paused={p.paused ? "true" : undefined}
                   aria-current={isMe ? "page" : undefined}
-                  aria-label={p.name}
-                  title={p.name}
+                  aria-label={
+                    p.paused ? `${p.name} (${local("Paused", "已暂停")})` : p.name
+                  }
+                  title={
+                    p.paused ? `${p.name} · ${local("Paused", "已暂停")}` : p.name
+                  }
                   disabled={!isMe && !canSwitchPa}
                   onClick={() => {
                     if (!isMe && canSwitchPa) switchTo(p.id);
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setPappMenu(null);
+                    setPaMenu({
+                      paId: p.id,
+                      anchor: { kind: "point", x: e.clientX, y: e.clientY },
+                    });
                   }}
                 >
                   <img
@@ -1777,6 +1722,11 @@ export function App() {
                     width={32}
                     height={32}
                   />
+                  {p.paused && (
+                    <span className="paRailPausedBadge" aria-hidden="true">
+                      <Pause size={8} fill="currentColor" />
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -1824,16 +1774,17 @@ export function App() {
           data-pa-edit-trigger=""
           title={local("Edit assistant", "编辑当前助手") + " · " + team.me.role}
           aria-label={team.me.name}
-          onClick={() => show("paEdit")}
+          onClick={() => {
+            setEditingPaId(team.me.id);
+            show("paEdit");
+          }}
         >
-          <img
-            className="paSidebarAvatar"
-            src={meAvatar.src}
-            alt={team.me.name}
-            width={28}
-            height={28}
-          />
           <span className="paSidebarName">{team.me.name}</span>
+          {team.me.paused && (
+            <span className="paSidebarPausedPill" data-pa-sidebar-paused="">
+              {local("Paused", "已暂停")}
+            </span>
+          )}
           {hasMultiPa && team.attention > 0 && (
             <b className="paAttentionBadge">{team.attention}</b>
           )}
@@ -1864,7 +1815,7 @@ export function App() {
           {hasRefreshablePins && (
             <button
               type="button"
-              disabled={refreshingPins}
+              disabled={refreshingPins || isPaPaused}
               data-pinned-refresh-all=""
               aria-label={local("Refresh all pinned", "全部刷新常用界面")}
               title={local("Refresh all pinned", "全部刷新常用界面")}
@@ -1886,43 +1837,12 @@ export function App() {
         )}
         <div className="spaceTitle">
           <h2>{recentLabel}</h2>
-          {unpinnedRecentCount >= 2 && (
-            <button
-              type="button"
-              className={"clearRecentBtn" + (clearRecentArmed ? " armed" : "")}
-              data-clear-recent-papps=""
-              data-clear-armed={clearRecentArmed ? "true" : undefined}
-              title={
-                clearRecentArmed
-                  ? local(
-                      `Click again to clear ${unpinnedRecentCount} unpinned PApps`,
-                      `再次点击清空 ${unpinnedRecentCount} 个未固定 PApp`,
-                    )
-                  : local("Clear unpinned recent PApps", "清空未固定的最近 PApp")
-              }
-              onClick={handleClearRecentClick}
-            >
-              {clearRecentArmed
-                ? local(`Clear ${unpinnedRecentCount}?`, "确认清空？")
-                : local("Clear", "清空")}
-            </button>
-          )}
-          <button {...bind("previous")} aria-label={command("previous").label}>
-            <ChevronUp />
-          </button>
-          <button {...bind("next")} aria-label={command("next").label}>
-            <ChevronDown />
-          </button>
         </div>
         {ordered.map((t) => row(t))}
         {!opened.length && (
           <small>{local("No recent PApps", "还没有打开的 PApp")}</small>
         )}
       </div>
-      <button {...bind("history")}>
-        <History />
-        {history}
-      </button>
     </nav>
   );
 
@@ -1959,7 +1879,7 @@ export function App() {
               : undefined
           }
           onRetry={() => queue.retryBuildingTask(surfaceTask.id)}
-          onDelete={() => executeDeletePApps([surfaceTask.id], "single")}
+          onDelete={() => requestDeletePApp(surfaceTask)}
         />
       </Lazy>
     ) : surfaceTask.kind === "decision" ? (
@@ -2069,7 +1989,10 @@ export function App() {
       data-storage-version={String(storageState.version)}
       data-active-pa={team.me.id}
     >
-      <Hotkeys actions={actions} blocked={!!overlay || !!review} />
+      <Hotkeys
+        actions={actions}
+        blocked={!!overlay || !!review || !!deleteConfirm}
+      />
       <div
         className="paRail"
         data-pa-rail=""
@@ -2084,15 +2007,32 @@ export function App() {
               <button
                 key={p.id}
                 type="button"
-                className={"paRailBtn" + (isMe ? " active" : "")}
+                className={
+                  "paRailBtn" +
+                  (isMe ? " active" : "") +
+                  (p.paused ? " paused" : "")
+                }
                 data-pa-rail-item={p.id}
                 data-pa-active={String(isMe)}
+                data-pa-paused={p.paused ? "true" : undefined}
                 aria-current={isMe ? "page" : undefined}
-                aria-label={p.name}
-                title={p.name}
+                aria-label={
+                  p.paused ? `${p.name} (${local("Paused", "已暂停")})` : p.name
+                }
+                title={
+                  p.paused ? `${p.name} · ${local("Paused", "已暂停")}` : p.name
+                }
                 disabled={!isMe && !canSwitchPa}
                 onClick={() => {
                   if (!isMe && canSwitchPa) switchTo(p.id);
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setPappMenu(null);
+                  setPaMenu({
+                    paId: p.id,
+                    anchor: { kind: "point", x: e.clientX, y: e.clientY },
+                  });
                 }}
               >
                 <img
@@ -2102,6 +2042,11 @@ export function App() {
                   width={36}
                   height={36}
                 />
+                {p.paused && (
+                  <span className="paRailPausedBadge" aria-hidden="true">
+                    <Pause size={9} fill="currentColor" />
+                  </span>
+                )}
               </button>
             );
           })}
@@ -2174,49 +2119,6 @@ export function App() {
           <div className="shareToast" role="status" data-share-toast="">
             <Share2 size={14} />
             <span>{shareNotice}</span>
-          </div>
-        )}
-        {undoDelete && (
-          <div
-            className="undoDeletePill"
-            role="status"
-            aria-live="polite"
-            data-undo-delete-toast=""
-          >
-            <span className="undoDeleteText">
-              {undoDelete.batch.entries.length === 1
-                ? local(
-                    `Deleted "${undoDelete.batch.label}"`,
-                    `已删除「${undoDelete.batch.label}」`,
-                  )
-                : local(
-                    `Cleared ${undoDelete.batch.entries.length} recent PApps`,
-                    `已清空 ${undoDelete.batch.entries.length} 个最近 PApp`,
-                  )}
-            </span>
-            <button
-              type="button"
-              className="undoDeleteBtn"
-              data-undo-delete-papp=""
-              onClick={handleUndoDelete}
-            >
-              <Undo2 size={14} />
-              {local("Undo", "撤销")}
-            </button>
-            <button
-              type="button"
-              className="undoDeleteClose"
-              aria-label={local("Dismiss", "关闭")}
-              onClick={() => {
-                if (undoTimerRef.current !== null) {
-                  window.clearTimeout(undoTimerRef.current);
-                  undoTimerRef.current = null;
-                }
-                setUndoDelete(null);
-              }}
-            >
-              <X size={13} />
-            </button>
           </div>
         )}
         <div className="columns">
@@ -2373,7 +2275,11 @@ export function App() {
                             pinDisabled={command("pin").disabled}
                             onPin={command("pin").run}
                             bookmarkCount={taskSnapshots.length}
-                            onBookmarks={() => show("bookmarks")}
+                            onBookmarks={() => {
+                              setModalTaskId(task.id);
+                              show("bookmarks");
+                            }}
+                            onTranscript={() => readConversation(task)}
                             onFork={() =>
                               handleForkTask(task.id, {
                                 checkpointId: activeLeftCheckpoint?.id,
@@ -2421,7 +2327,7 @@ export function App() {
                             onClose={command("archive").run}
                             deleteDisabled={!task}
                             onDelete={() => {
-                              if (task) executeDeletePApps([task.id], "single");
+                              if (task) requestDeletePApp(task);
                             }}
                             showTimeline={Boolean(plan)}
                             onTimeline={() => show("timeline")}
@@ -2490,7 +2396,19 @@ export function App() {
                 </div>
               </div>
               {isSplitOpen && rightRenderedTask && rightLiveTask && (
-                <Lazy>
+                <Suspense
+                  fallback={
+                    <>
+                      <div className="splitResizer" aria-hidden="true" />
+                      <div
+                        className="splitPane splitPaneRight"
+                        style={{
+                          flexBasis: `${((1 - splitRatio) * 100).toFixed(2)}%`,
+                        }}
+                      />
+                    </>
+                  }
+                >
                   <SplitPaneRight
                     rightRenderedTask={rightRenderedTask}
                     rightLiveTask={rightLiveTask}
@@ -2525,16 +2443,18 @@ export function App() {
                       false,
                     )}
                   </SplitPaneRight>
-                </Lazy>
+                </Suspense>
               )}
             </div>
             {leftRenderedTask && (
               <footer>
                 {focusedLiveTask && (
-                  <ConversationButton
-                    task={focusedLiveTask}
-                    open={() => readConversation(focusedLiveTask)}
-                  />
+                  <Lazy>
+                    <ConversationButton
+                      task={focusedLiveTask}
+                      open={() => readConversation(focusedLiveTask)}
+                    />
+                  </Lazy>
                 )}
                 {composer()}
               </footer>
@@ -2577,7 +2497,11 @@ export function App() {
           <PaProfileModal
             mode={overlay === "paCreate" ? "create" : "edit"}
             profiles={team.directory.profiles}
-            currentProfile={team.me}
+            currentProfile={
+              (editingPaId
+                ? team.directory.profiles.find((p) => p.id === editingPaId)
+                : undefined) ?? team.me
+            }
             canSwitch={canSwitchPa}
             hasMultiPa={hasMultiPa}
             onOpenTeam={openTeam}
@@ -2650,63 +2574,77 @@ export function App() {
           />
         </Lazy>
       )}
-      {overlay === "bookmarks" && task && (
-        <Lazy>
-          <BookmarkHistoryModal
-            task={task}
-            activePreviewId={activeLeftCheckpoint?.id}
-            onSaveBookmark={(name) => {
-              update((n) => {
-                const cur = n.tasks.find((x) => x.id === task.id);
-                if (cur) bookmarkTaskState(cur, name);
-              });
-            }}
-            onBookmarkStep={(checkpointId, name) => {
-              update((n) => {
-                const cur = n.tasks.find((x) => x.id === task.id);
-                if (cur) bookmarkTaskState(cur, name, checkpointId);
-              });
-            }}
-            onRenameBookmark={(checkpointId, nextName) => {
-              update((n) => {
-                const cur = n.tasks.find((x) => x.id === task.id);
-                if (cur) renameTaskBookmark(cur, checkpointId, nextName);
-              });
-            }}
-            onRemoveBookmark={(checkpointId) => {
-              if (leftPreview?.checkpointId === checkpointId) {
-                setLeftPreview(null);
-              }
-              if (
-                splitRight?.kind === "bookmark" &&
-                splitRight.checkpointId === checkpointId
-              ) {
-                handleCloseSplit();
-              }
-              update((n) => {
-                const cur = n.tasks.find((x) => x.id === task.id);
-                if (cur) removeTaskBookmark(cur, checkpointId);
-              });
-            }}
-            onPreviewCheckpoint={(checkpointId) => {
-              setLeftPreview({ taskId: task.id, checkpointId });
-              setFocusedPane("left");
-              setMobileSplitTab("left");
-            }}
-            onForkCheckpoint={(checkpointId) => {
-              handleForkTask(task.id, { checkpointId });
-            }}
-            onCompareCheckpoint={(checkpointId) => {
-              handleOpenInSplit({
-                kind: "bookmark",
-                taskId: task.id,
-                checkpointId,
-              });
-            }}
-            close={close}
-          />
-        </Lazy>
-      )}
+      {overlay === "bookmarks" &&
+        (() => {
+          const snapTask =
+            (modalTaskId
+              ? s.tasks.find((x) => x.id === modalTaskId)
+              : undefined) ?? task;
+          if (!snapTask) return null;
+          return (
+            <Lazy>
+              <BookmarkHistoryModal
+                task={snapTask}
+                activePreviewId={
+                  activeLeftCheckpoint && leftPreview?.taskId === snapTask.id
+                    ? activeLeftCheckpoint.id
+                    : undefined
+                }
+                onSaveBookmark={(name) => {
+                  update((n) => {
+                    const cur = n.tasks.find((x) => x.id === snapTask.id);
+                    if (cur) bookmarkTaskState(cur, name);
+                  });
+                }}
+                onBookmarkStep={(checkpointId, name) => {
+                  update((n) => {
+                    const cur = n.tasks.find((x) => x.id === snapTask.id);
+                    if (cur) bookmarkTaskState(cur, name, checkpointId);
+                  });
+                }}
+                onRenameBookmark={(checkpointId, nextName) => {
+                  update((n) => {
+                    const cur = n.tasks.find((x) => x.id === snapTask.id);
+                    if (cur) renameTaskBookmark(cur, checkpointId, nextName);
+                  });
+                }}
+                onRemoveBookmark={(checkpointId) => {
+                  if (
+                    leftPreview?.taskId === snapTask.id &&
+                    leftPreview.checkpointId === checkpointId
+                  ) {
+                    setLeftPreview(null);
+                  }
+                  if (
+                    splitRight?.kind === "bookmark" &&
+                    splitRight.taskId === snapTask.id &&
+                    splitRight.checkpointId === checkpointId
+                  ) {
+                    handleCloseSplit();
+                  }
+                  update((n) => {
+                    const cur = n.tasks.find((x) => x.id === snapTask.id);
+                    if (cur) removeTaskBookmark(cur, checkpointId);
+                  });
+                }}
+                onPreviewCheckpoint={(checkpointId) => {
+                  handleOpenBookmark(snapTask.id, checkpointId);
+                }}
+                onForkCheckpoint={(checkpointId) => {
+                  handleForkTask(snapTask.id, { checkpointId });
+                }}
+                onCompareCheckpoint={(checkpointId) => {
+                  handleOpenInSplit({
+                    kind: "bookmark",
+                    taskId: snapTask.id,
+                    checkpointId,
+                  });
+                }}
+                close={close}
+              />
+            </Lazy>
+          );
+        })()}
       {overlay === "history" && (
         <Lazy>
           <HistoryPAppsDialog
@@ -2715,11 +2653,13 @@ export function App() {
             renderItem={(t) => (
               <div className="past" key={t.id}>
                 {row(t)}
-                <ConversationButton
-                  task={t}
-                  open={() => readConversation(t, true)}
-                  compact
-                />
+                <Lazy>
+                  <ConversationButton
+                    task={t}
+                    open={() => readConversation(t, true)}
+                    compact
+                  />
+                </Lazy>
               </div>
             )}
             close={close}
@@ -2811,17 +2751,25 @@ export function App() {
           />
         </Lazy>
       )}
-      {overlay === "pin" && task && (
-        <Lazy>
-          <PinPAppDialog
-            task={task}
-            initialInterval={pinIntervalDraft}
-            update={update}
-            onResetDraft={() => setPinIntervalDraft("off")}
-            close={close}
-          />
-        </Lazy>
-      )}
+      {overlay === "pin" &&
+        (() => {
+          const pinTask =
+            (modalTaskId
+              ? s.tasks.find((x) => x.id === modalTaskId)
+              : undefined) ?? task;
+          if (!pinTask) return null;
+          return (
+            <Lazy>
+              <PinPAppDialog
+                task={pinTask}
+                initialInterval={pinIntervalDraft}
+                update={update}
+                onResetDraft={() => setPinIntervalDraft("off")}
+                close={close}
+              />
+            </Lazy>
+          );
+        })()}
       {hasSoul && (overlay === "personal" || overlay === "library") && (
         <Lazy>
           <PersonalCenter
@@ -2941,8 +2889,105 @@ export function App() {
           <RenamePAppDialog
             title={command("rename").label}
             initialValue={renameInitial}
+            taskId={modalTaskId ?? task?.id}
             update={update}
             close={close}
+          />
+        </Lazy>
+      )}
+      {pappMenu &&
+        (() => {
+          const menuTask = s.tasks.find((x) => x.id === pappMenu.taskId);
+          if (!menuTask) return null;
+          const menuPinnedScene = scenes.find(
+            (x) => x.original === menuTask.id,
+          );
+          const isMenuPinned = Boolean(menuTask.pin || menuPinnedScene);
+          return (
+            <Lazy>
+              <PAppContextMenu
+                taskId={menuTask.id}
+                taskTitle={displayName(menuTask)}
+                isPinned={isMenuPinned}
+                snapshotCount={getTaskSnapshots(menuTask).length}
+                canOpenInSplit={Boolean(
+                  !menuTask.archived && task && menuTask.id !== task.id,
+                )}
+                anchor={pappMenu.anchor}
+                onPin={() => {
+                  if (isMenuPinned) {
+                    update((n) => {
+                      const cur = n.tasks.find((x) => x.id === menuTask.id);
+                      if (cur?.pin) delete cur.pin;
+                      else if (menuPinnedScene) {
+                        const sc = n.personal.scenes.find(
+                          (x) => x.id === menuPinnedScene.id,
+                        );
+                        if (sc) sc.pinned = false;
+                      }
+                    });
+                  } else {
+                    setModalTaskId(menuTask.id);
+                    show("pin");
+                  }
+                }}
+                onRename={() => {
+                  setModalTaskId(menuTask.id);
+                  setRenameInitial(displayName(menuTask));
+                  show("rename");
+                }}
+                onSnapshots={() => {
+                  setModalTaskId(menuTask.id);
+                  show("bookmarks");
+                }}
+                onTranscript={() => readConversation(menuTask)}
+                onFork={() => handleForkTask(menuTask.id)}
+                onOpenInSplit={() =>
+                  handleOpenInSplit({ kind: "task", taskId: menuTask.id })
+                }
+                onDelete={() => requestDeletePApp(menuTask)}
+                onClose={() => setPappMenu(null)}
+              />
+            </Lazy>
+          );
+        })()}
+      {paMenu &&
+        (() => {
+          const targetPa = team.directory.profiles.find(
+            (p) => p.id === paMenu.paId,
+          );
+          if (!targetPa) return null;
+          return (
+            <Lazy>
+              <PaContextMenu
+                paId={targetPa.id}
+                paName={targetPa.name}
+                paused={Boolean(targetPa.paused)}
+                canDelete={canDeleteProfile(team.directory.profiles)}
+                anchor={paMenu.anchor}
+                onEdit={() => {
+                  setEditingPaId(targetPa.id);
+                  show("paEdit");
+                }}
+                onTogglePause={() => handleTogglePaPause(targetPa.id)}
+                onDelete={() => requestDeletePa(targetPa.id)}
+                onClose={() => setPaMenu(null)}
+              />
+            </Lazy>
+          );
+        })()}
+      {deleteConfirm && (
+        <Lazy>
+          <DeleteConfirmModal
+            target={deleteConfirm}
+            onConfirm={async () => {
+              if (deleteConfirm.kind === "papp") {
+                executeDeletePAppConfirmed(deleteConfirm.taskId);
+              } else {
+                await executeDeletePaConfirmed(deleteConfirm.paId);
+              }
+            }}
+            close={() => setDeleteConfirm(null)}
           />
         </Lazy>
       )}

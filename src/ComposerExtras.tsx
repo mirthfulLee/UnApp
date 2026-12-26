@@ -1,0 +1,239 @@
+import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
+import { Check, FileText, FolderOpen, Pencil, Play, X } from "lucide-react";
+import { local } from "./i18n";
+import { labels } from "./protocol";
+import type { DraftAttachment } from "./attachments";
+import type { Job } from "./queue";
+import type { Requests } from "./useRequests";
+import { IconButton } from "./ui";
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function folderBaseName(dirPath: string): string {
+  const parts = dirPath.replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] || dirPath;
+}
+
+function fitArea(el: HTMLTextAreaElement) {
+  const scroll = el.scrollTop;
+  el.style.height = "auto";
+  el.style.height = el.scrollHeight + "px";
+  el.scrollTop = scroll;
+}
+
+function Revision({
+  q,
+  text,
+  title,
+}: {
+  q: Requests;
+  text: string;
+  title: string;
+}) {
+  const area = useRef<HTMLTextAreaElement>(null);
+  const composing = useRef(false);
+  useLayoutEffect(() => {
+    if (area.current) fitArea(area.current);
+  }, [text]);
+  function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (
+      composing.current ||
+      e.nativeEvent.isComposing ||
+      e.nativeEvent.keyCode === 229
+    )
+      return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      if (!e.repeat) q.cancelRevision();
+    } else if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      if (!e.repeat) q.saveRevision();
+    }
+  }
+  return (
+    <div className="revision">
+      <div className="row">
+        <span title={title}>{title}</span>
+        <IconButton
+          label={local("Cancel edit", "取消编辑")}
+          onClick={q.cancelRevision}
+        >
+          <X />
+        </IconButton>
+        <IconButton
+          className="saveRevision"
+          label={local("Save changes", "保存修改")}
+          disabled={!text.trim()}
+          onClick={q.saveRevision}
+        >
+          <Check />
+        </IconButton>
+      </div>
+      <textarea
+        ref={area}
+        rows={1}
+        value={text}
+        maxLength={280}
+        autoComplete="off"
+        autoFocus
+        aria-label={local("Queued message", "排队消息")}
+        enterKeyHint="done"
+        onCompositionStart={() => {
+          composing.current = true;
+        }}
+        onCompositionEnd={() => {
+          composing.current = false;
+        }}
+        onChange={(e) => q.updateRevision(e.target.value)}
+        onKeyDown={onKeyDown}
+      />
+    </div>
+  );
+}
+
+export function ComposerAttachTray({
+  selectedDir,
+  onClearDir,
+  attachments,
+  onRemoveAttachment,
+}: {
+  selectedDir?: string;
+  onClearDir?: () => void;
+  attachments: readonly DraftAttachment[];
+  onRemoveAttachment: (id: string) => void;
+}) {
+  return (
+    <div
+      className="attachTray"
+      data-composer-attachments={attachments.length > 0 ? "true" : undefined}
+      aria-label={local("Attached context", "已添加的附件与文件夹")}
+    >
+      {selectedDir && onClearDir && (
+        <div
+          className="attachChip folderChip"
+          data-composer-folder-chip=""
+          title={selectedDir}
+        >
+          <FolderOpen size={14} className="folderChipIcon" />
+          <span className="folderChipName">{folderBaseName(selectedDir)}</span>
+          <button
+            type="button"
+            className="attRemove"
+            data-composer-folder-clear=""
+            aria-label={local("Remove linked folder", "取消关联文件夹")}
+            onClick={onClearDir}
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
+      {attachments.map((att) => (
+        <div
+          key={att.id}
+          className="attachChip"
+          data-attachment-item={att.name}
+          data-attachment-kind={att.kind}
+        >
+          {att.kind === "image" && att.objectUrl ? (
+            <img
+              className="attThumb"
+              src={att.objectUrl}
+              alt={att.name}
+              data-attachment-thumb="true"
+            />
+          ) : (
+            <span className="attIcon">
+              <FileText size={16} />
+            </span>
+          )}
+          <div className="attMeta">
+            <strong title={att.name}>{att.name}</strong>
+            <small>
+              {att.width && att.height ? `${att.width}×${att.height} · ` : ""}
+              {formatBytes(att.size)}
+              {att.truncated && (
+                <span className="attTruncated" data-attachment-truncated="true">
+                  {" · "}
+                  {local("truncated", "已截断")}
+                </span>
+              )}
+            </small>
+          </div>
+          <button
+            type="button"
+            className="attRemove"
+            aria-label={local("Remove ", "移除 ") + att.name}
+            onClick={() => onRemoveAttachment(att.id)}
+          >
+            <X size={13} />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function ComposerOutbox({
+  q,
+  pending,
+  showResume,
+  source,
+}: {
+  q: Requests;
+  pending: readonly Job[];
+  showResume: boolean;
+  source: (id: string, shellTaskId?: string) => string;
+}) {
+  return (
+    <div
+      className="outbox"
+      aria-label={local("Waiting requests", "等待发送")}
+    >
+      {showResume && (
+        <button
+          className="resume"
+          type="button"
+          disabled={!!q.revision}
+          onClick={() => q.resume()}
+        >
+          <Play />
+          {local("Resume queue", "继续队列")}
+        </button>
+      )}
+      {pending.map((job, i) =>
+        q.revision?.id === job.id ? (
+          <Revision
+            key={job.id}
+            q={q}
+            text={q.revision.text}
+            title={`${i + 1}. ${labels[job.mode]} · ${source(job.source, job.shellTaskId)}`}
+          />
+        ) : (
+          <div key={job.id} className="row">
+            <span title={job.text}>
+              {i + 1}. {labels[job.mode]} · {source(job.source, job.shellTaskId)} ·{" "}
+              {job.text}
+            </span>
+            <IconButton
+              label={local("Edit request", "编辑请求")}
+              disabled={!!q.revision}
+              onClick={() => q.beginRevision(job)}
+            >
+              <Pencil />
+            </IconButton>
+            <IconButton
+              label={local("Remove request", "移除请求")}
+              onClick={() => q.remove(job.id)}
+            >
+              <X />
+            </IconButton>
+          </div>
+        ),
+      )}
+    </div>
+  );
+}

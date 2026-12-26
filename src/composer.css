@@ -108,7 +108,7 @@
 }
 .agentModelPopover {
   position: fixed;
-  z-index: 60;
+  z-index: 1650;
   width: min(304px, calc(100vw - 24px));
   max-width: calc(100vw - 24px);
   max-height: calc(100dvh - 24px);
@@ -481,7 +481,7 @@
   color: var(--sub);
 }
 .composerFolderMenu {
-  z-index: 60;
+  z-index: 1650;
   max-width: min(320px, calc(100vw - 24px));
   max-height: min(360px, var(--radix-dropdown-menu-content-available-height, 60dvh));
   overflow-y: auto;
@@ -505,6 +505,16 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.composerPausedNotice {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+.composerPausedNotice .primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 .composer .sendTools {
   display: flex;
@@ -604,7 +614,17 @@
     width: 36px;
     height: 36px;
   }
-  .composer .sendTools {
+  .composerPausedNotice {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+.composerPausedNotice .primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.composer .sendTools {
     gap: 6px;
   }
 }

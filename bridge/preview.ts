@@ -326,6 +326,16 @@ async function handleWorkspaceRoute(
         }),
       });
     }
+    if (parsedUrl.pathname === "/api/workspace/state" && req.method === "DELETE") {
+      return send(
+        res,
+        db.deleteState({
+          scopeId: resolveScopeOverride(qs("scope"), unifiedScope),
+          paId: qs("paId"),
+          workspaceKey: qs("workspaceKey"),
+        }),
+      );
+    }
     const body = JSON.parse(await readBody(req, maxWorkspaceBytes)) as Record<
       string,
       unknown

@@ -274,6 +274,38 @@ p {
   border-radius: 0 4px 4px 0;
   background: var(--accent);
 }
+.paRailBtn.paused .paRailAvatar {
+  opacity: 0.62;
+  filter: grayscale(0.35);
+}
+.paRailBtn.paused {
+  border-color: #c7d4cf;
+}
+.paRailPausedBadge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #475569;
+  color: #ffffff;
+  border: 2px solid #edf2f0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.paSidebarPausedPill {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #475569;
+  line-height: 1.5;
+  flex: none;
+}
 .paRailAvatar {
   width: 100%;
   height: 100%;
@@ -433,7 +465,7 @@ main {
   position: absolute;
   top: 12px;
   left: 12px;
-  z-index: 5;
+  z-index: 20;
   width: 34px;
   height: 34px;
   border-radius: 8px;
@@ -485,7 +517,7 @@ main {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  z-index: 30;
+  z-index: 1650;
   min-width: 212px;
   max-width: min(280px, calc(100vw - 24px));
   padding: 6px;
@@ -578,6 +610,82 @@ main {
   .narrowMenuOnly {
     display: inline-flex;
   }
+}
+.leaflet-container {
+  position: relative;
+  z-index: 0 !important;
+  isolation: isolate;
+}
+.ctxMenuPopover {
+  position: fixed;
+  z-index: 1650;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: #ffffff;
+  box-shadow:
+    0 14px 36px rgba(15, 23, 42, 0.14),
+    0 2px 6px rgba(15, 23, 42, 0.06);
+  display: grid;
+  gap: 2px;
+}
+.ctxMenuItem {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 450;
+  color: var(--ink);
+  text-align: left;
+  background: transparent;
+}
+.ctxMenuItem svg {
+  width: 15px;
+  height: 15px;
+  color: var(--sub);
+  flex: none;
+}
+.ctxMenuItem span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ctxMenuItem:hover:not(:disabled) {
+  background: #f2f6f4;
+}
+.ctxMenuItem.dangerItem {
+  color: #b42318;
+}
+.ctxMenuItem.dangerItem svg {
+  color: #b42318;
+}
+.ctxMenuItem.dangerItem:hover:not(:disabled) {
+  background: #fef2f2;
+  color: #912018;
+}
+.ctxMenuItem.dangerItem:hover:not(:disabled) svg {
+  color: #912018;
+}
+.ctxMenuItem:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.deleteConfirmBody {
+  margin: 0 0 18px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink);
+}
+.deleteConfirmActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 .homeAvatar {
   width: 56px;

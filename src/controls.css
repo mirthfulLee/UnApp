@@ -94,10 +94,20 @@ progress::-webkit-progress-value {
   gap: 8px;
   padding: 46px 0;
 }
-.tip,
-.drop,
+.tip {
+  z-index: 1700;
+}
+.drop {
+  z-index: 1650;
+}
 .modal {
-  z-index: 10;
+  z-index: 1300;
+}
+.modal.drawer {
+  z-index: 900;
+}
+.modal.deleteConfirmModal {
+  z-index: 1500;
 }
 .tip {
   font-size: 12px;
@@ -136,7 +146,13 @@ progress::-webkit-progress-value {
 .shade {
   inset: 0;
   background: #142b2740;
-  z-index: 9;
+  z-index: 1299;
+}
+.shade.drawerShade {
+  z-index: 899;
+}
+.shade.confirmShade {
+  z-index: 1499;
 }
 .modal {
   top: 50%;
