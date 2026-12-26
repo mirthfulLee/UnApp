@@ -1,9 +1,7 @@
 import { Modal } from "./ui";
 import { useEffect, useState } from "react";
 import {
-  ArrowLeft,
   CheckCircle2,
-  ChevronRight,
   Columns2,
   ExternalLink,
   LoaderCircle,
@@ -13,6 +11,7 @@ import {
   ThumbsUp,
   Trash2,
 } from "lucide-react";
+import { PAppRouteBar } from "./PAppRouteBar.tsx";
 import { local, tr } from "./i18n.ts";
 import { SubSurfaceStream } from "./SubSurfaceStream.tsx";
 import type { ReasoningEffort } from "./protocol.ts";
@@ -444,6 +443,7 @@ export function StudioSubView({
   onAction,
   onBreadcrumb,
   onTriageRow,
+  canGoForward,
 }: {
   surfaceId: string;
   archetypeId?: ArchetypeId;
@@ -461,6 +461,7 @@ export function StudioSubView({
   onAction: (action: UiAction) => void;
   onBreadcrumb: (index: number) => void;
   onTriageRow: (row: Row, statusValue: string) => void;
+  canGoForward?: boolean;
 }) {
   const top = navState.stack[navState.stack.length - 1];
   const viewDef = navConfig.views.find((v) => v.id === top.viewId);
@@ -474,39 +475,26 @@ export function StudioSubView({
       className="stSubView"
       data-sub-view={top.viewId}
       data-sub-view-kind={kind}
+      data-papp-screen={top.viewId}
       aria-label={top.title}
     >
-      <div className="stNavBar">
-        <button
-          type="button"
-          className="secondary stBackBtn"
-          onClick={() => onAction({ type: "back" })}
-        >
-          <ArrowLeft size={15} />
-          {local("Back", "返回")}
-        </button>
-        <nav
-          className="stBreadcrumbs"
-          aria-label={local("View breadcrumb", "视图面包屑")}
-        >
-          {navState.stack.map((entry, idx) => (
-            <span key={entry.viewId + ":" + idx} className="stCrumbItem">
-              {idx > 0 && <ChevronRight size={14} className="divider" />}
-              {idx === navState.stack.length - 1 ? (
-                <strong aria-current="page">{entry.title}</strong>
-              ) : (
-                <button
-                  type="button"
-                  className="stCrumbBtn"
-                  onClick={() => onBreadcrumb(idx)}
-                >
-                  {entry.title}
-                </button>
-              )}
-            </span>
-          ))}
-        </nav>
-      </div>
+      <PAppRouteBar
+        breadcrumbs={navState.stack.map((entry, idx) => ({
+          title: entry.title,
+          index: idx,
+          isCurrent: idx === navState.stack.length - 1,
+        }))}
+        canGoBack={navState.stack.length > 1}
+        canGoForward={Boolean(canGoForward)}
+        hasHistory
+        backClassName="stBackBtn"
+        crumbsClassName="stBreadcrumbs"
+        crumbBtnClassName="stCrumbBtn"
+        backAriaLabel={local("Back", "返回")}
+        onBack={() => onAction({ type: "back" })}
+        onForward={() => onAction({ type: "forward" })}
+        onBreadcrumb={onBreadcrumb}
+      />
       <div className="stSubViewHead">
         <h2>
           {isCompare && <Columns2 size={18} />}

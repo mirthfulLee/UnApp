@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft,
   BookOpen,
   CheckCircle2,
   ChevronRight,
@@ -17,6 +16,8 @@ import {
 } from "lucide-react";
 import { local } from "./i18n.ts";
 import { SubSurfaceStream } from "./SubSurfaceStream.tsx";
+import { PAppRouteBar } from "./PAppRouteBar.tsx";
+import type { PAppRouteHandle } from "./pappRouter.ts";
 import type {
   ArticleDetailResult,
   MailMessageDetail,
@@ -26,20 +27,21 @@ import type {
   SearchResultItem,
 } from "./servicePluginTypes.ts";
 import {
-  createDrilldownStack,
+  createDrilldownHistory,
   fetchProductDetailZeroToken,
+  goBackDrilldownHistory,
+  goForwardDrilldownHistory,
   isSafeExternalHref,
   isSafeInlineImageSrc,
+  jumpDrilldownHistory,
   listMailMessagesZeroToken,
   peekDrilldown,
-  popDrilldown,
-  popDrilldownTo,
-  pushDrilldown,
+  pushDrilldownHistory,
   readArticleZeroToken,
   readMailMessageZeroToken,
   searchArticlesZeroToken,
   searchProductsZeroToken,
-  type DrilldownStack,
+  type DrilldownHistory,
 } from "./pluginClient.ts";
 import type { Field, Row } from "./studio.ts";
 import "./drilldown.css";
@@ -79,12 +81,14 @@ export function ShoppingDrilldownView({
   surfaceId = "discover-shop",
   onQueryChange,
   onBudgetChange,
+  onRegisterRouteController,
 }: {
   initialQuery?: string;
   initialBudget?: string;
   surfaceId?: string;
   onQueryChange?: (q: string) => void;
   onBudgetChange?: (b: string) => void;
+  onRegisterRouteController?: (handle: PAppRouteHandle | null) => void;
 }) {
   const [pluginId, setPluginId] = useState<ShopPluginId>("shopping-compare");
   const [query, setQuery] = useState(initialQuery);
@@ -105,11 +109,16 @@ export function ShoppingDrilldownView({
   const [detailLoadingUrl, setDetailLoadingUrl] = useState<string>("");
   const [detailError, setDetailError] = useState("");
 
-  // Multi-level navigation stack
-  const [stack, setStack] = useState<DrilldownStack<ShopLevel, { productId?: string }>>(() =>
-    createDrilldownStack("list", local("Products", "商品列表")),
-  );
+  // Multi-level navigation history (Back + Forward)
+  const [history, setHistory] = useState<
+    DrilldownHistory<ShopLevel, { productId?: string }>
+  >(() => createDrilldownHistory("list", local("Products", "商品列表")));
+  const stack = history.stack;
   const activeEntry = peekDrilldown(stack);
+  const canGoBack = stack.length > 1;
+  const canGoForward = history.forward.length > 0;
+  const historyRef = useRef(history);
+  historyRef.current = history;
   const searchAbortRef = useRef<AbortController | null>(null);
   const detailAbortRef = useRef<AbortController | null>(null);
   const didAutoSearchRef = useRef(false);
@@ -204,8 +213,8 @@ export function ShoppingDrilldownView({
 
   const openDetail = (product: ProductSearchItem) => {
     const scrollTop = getScrollerElement()?.scrollTop ?? 0;
-    setStack((prev) =>
-      pushDrilldown(
+    setHistory((prev) =>
+      pushDrilldownHistory(
         prev,
         {
           level: "detail",
@@ -229,8 +238,8 @@ export function ShoppingDrilldownView({
     const targets = items.filter((it) => compareIds.includes(it.id));
     if (targets.length < 2) return;
     const scrollTop = getScrollerElement()?.scrollTop ?? 0;
-    setStack((prev) =>
-      pushDrilldown(
+    setHistory((prev) =>
+      pushDrilldownHistory(
         prev,
         {
           level: "compare",
@@ -258,29 +267,86 @@ export function ShoppingDrilldownView({
     }
   };
 
-  const handleBack = () => {
-    const { stack: nextStack, restoredSnapshot } = popDrilldown(stack);
-    setStack(nextStack);
-    if (restoredSnapshot) {
-      if (restoredSnapshot.filterText !== undefined) setFilterText(restoredSnapshot.filterText);
-      if (restoredSnapshot.sort !== undefined) setSort(restoredSnapshot.sort as ShopSort);
-      if (restoredSnapshot.budget !== undefined) setBudget(restoredSnapshot.budget);
-      if (restoredSnapshot.selectedIds) setCompareIds(restoredSnapshot.selectedIds);
+  const applyRestoredShopSnap = useCallback(
+    (restoredSnapshot?: {
+      filterText?: string;
+      sort?: string;
+      budget?: string;
+      selectedIds?: string[];
+      scrollTop: number;
+    }) => {
+      if (!restoredSnapshot) return;
+      if (restoredSnapshot.filterText !== undefined)
+        setFilterText(restoredSnapshot.filterText);
+      if (restoredSnapshot.sort !== undefined)
+        setSort(restoredSnapshot.sort as ShopSort);
+      if (restoredSnapshot.budget !== undefined)
+        setBudget(restoredSnapshot.budget);
+      if (restoredSnapshot.selectedIds)
+        setCompareIds(restoredSnapshot.selectedIds);
       requestAnimationFrame(() =>
         getScrollerElement()?.scrollTo(0, restoredSnapshot.scrollTop),
       );
-    }
-  };
+    },
+    [],
+  );
+
+  const handleBack = useCallback((): boolean => {
+    const { history: nextHistory, restoredSnapshot, changed } =
+      goBackDrilldownHistory(historyRef.current, {
+        scrollTop: getScrollerElement()?.scrollTop ?? 0,
+      });
+    if (!changed) return false;
+    setHistory(nextHistory);
+    applyRestoredShopSnap(restoredSnapshot);
+    return true;
+  }, [applyRestoredShopSnap]);
+
+  const handleForward = useCallback((): boolean => {
+    const { history: nextHistory, restoredSnapshot, changed } =
+      goForwardDrilldownHistory(historyRef.current, {
+        filterText,
+        sort,
+        budget,
+        selectedIds: compareIds,
+        scrollTop: getScrollerElement()?.scrollTop ?? 0,
+      });
+    if (!changed) return false;
+    setHistory(nextHistory);
+    applyRestoredShopSnap(restoredSnapshot);
+    return true;
+  }, [filterText, sort, budget, compareIds, applyRestoredShopSnap]);
 
   const handleBreadcrumb = (idx: number) => {
-    const { stack: nextStack, restoredSnapshot } = popDrilldownTo(stack, idx);
-    setStack(nextStack);
-    if (restoredSnapshot) {
-      requestAnimationFrame(() =>
-        getScrollerElement()?.scrollTo(0, restoredSnapshot.scrollTop),
-      );
-    }
+    const { history: nextHistory, restoredSnapshot, changed } =
+      jumpDrilldownHistory(historyRef.current, idx, {
+        scrollTop: getScrollerElement()?.scrollTop ?? 0,
+      });
+    if (!changed) return;
+    setHistory(nextHistory);
+    applyRestoredShopSnap(restoredSnapshot);
   };
+
+  useEffect(() => {
+    if (!onRegisterRouteController) return;
+    onRegisterRouteController({
+      canGoBack,
+      canGoForward,
+      goBack: handleBack,
+      goForward: handleForward,
+      activeScreen: activeEntry.level,
+      activeTitle: activeEntry.title,
+    });
+  }, [
+    onRegisterRouteController,
+    canGoBack,
+    canGoForward,
+    handleBack,
+    handleForward,
+    activeEntry.level,
+    activeEntry.title,
+  ]);
+  useEffect(() => () => onRegisterRouteController?.(null), [onRegisterRouteController]);
 
   const currentProduct =
     activeEntry.level === "detail"
@@ -373,43 +439,27 @@ export function ShoppingDrilldownView({
       data-drilldown-level={activeEntry.level}
       data-drilldown-depth={stack.length}
     >
-      {/* Multi-level breadcrumb & back bar when on Level 2 or Level 3 */}
-      {stack.length > 1 && (
-        <div className="ddNavBar" data-drilldown-navbar="">
-          <button
-            type="button"
-            className="secondary ddBackBtn"
-            data-drilldown-back=""
-            onClick={handleBack}
-          >
-            <ArrowLeft size={15} />
-            {stack.length === 2
-              ? local("Back to products", "返回商品列表")
-              : local("Back", "返回上一级")}
-          </button>
-          <nav
-            className="ddBreadcrumbs"
-            aria-label={local("Shopping navigation", "商品导航路径")}
-          >
-            {stack.map((entry, idx) => (
-              <span key={`${entry.level}-${idx}`}>
-                {idx > 0 && <ChevronRight size={13} style={{ verticalAlign: "middle" }} />}
-                {idx === stack.length - 1 ? (
-                  <strong aria-current="page">{entry.title}</strong>
-                ) : (
-                  <button
-                    type="button"
-                    className="ddCrumbBtn"
-                    onClick={() => handleBreadcrumb(idx)}
-                  >
-                    {entry.title}
-                  </button>
-                )}
-              </span>
-            ))}
-          </nav>
-        </div>
-      )}
+      {/* Multi-level breadcrumb & back/forward route bar */}
+      <PAppRouteBar
+        breadcrumbs={stack.map((entry, idx) => ({
+          title: entry.title,
+          index: idx,
+          isCurrent: idx === stack.length - 1,
+        }))}
+        canGoBack={canGoBack}
+        canGoForward={canGoForward}
+        hasHistory={canGoBack || canGoForward}
+        backClassName="ddBackBtn"
+        crumbsClassName="ddBreadcrumbs"
+        crumbBtnClassName="ddCrumbBtn"
+        onBack={() => {
+          handleBack();
+        }}
+        onForward={() => {
+          handleForward();
+        }}
+        onBreadcrumb={handleBreadcrumb}
+      />
 
       {/* ==================== LEVEL 1: PRODUCT CARDS WALL ==================== */}
       <div hidden={activeEntry.level !== "list"} data-shopping-list-view="">
@@ -1040,9 +1090,11 @@ type NormalizedArticleDetail = {
 export function ArticleReaderDrilldownView({
   initialQuery = "",
   onQueryChange,
+  onRegisterRouteController,
 }: {
   initialQuery?: string;
   onQueryChange?: (q: string) => void;
+  onRegisterRouteController?: (handle: PAppRouteHandle | null) => void;
 }) {
   const [sourceId, setSourceId] = useState<ArticlePluginId>("web-search");
   const [query, setQuery] = useState(initialQuery);
@@ -1055,10 +1107,15 @@ export function ArticleReaderDrilldownView({
   const [loadingKey, setLoadingKey] = useState("");
   const [readerError, setReaderError] = useState("");
 
-  const [stack, setStack] = useState<DrilldownStack<"list" | "reader", { item: SearchResultItem }>>(
-    () => createDrilldownStack("list", local("Search Results", "搜索结果")),
-  );
+  const [history, setHistory] = useState<
+    DrilldownHistory<"list" | "reader", { item: SearchResultItem }>
+  >(() => createDrilldownHistory("list", local("Search Results", "搜索结果")));
+  const stack = history.stack;
   const activeEntry = peekDrilldown(stack);
+  const canGoBack = stack.length > 1;
+  const canGoForward = history.forward.length > 0;
+  const historyRef = useRef(history);
+  historyRef.current = history;
   const didAutoRef = useRef(false);
 
   const runSearch = async (targetQuery: string, targetSource: ArticlePluginId = sourceId) => {
@@ -1086,8 +1143,8 @@ export function ArticleReaderDrilldownView({
   const openArticle = async (item: SearchResultItem) => {
     const cacheKey = `${sourceId}:${item.url || item.id || item.title}`;
     const scrollTop = getScrollerElement()?.scrollTop ?? 0;
-    setStack((prev) =>
-      pushDrilldown(
+    setHistory((prev) =>
+      pushDrilldownHistory(
         prev,
         { level: "reader", title: item.title, payload: { item } },
         { scrollTop },
@@ -1141,15 +1198,71 @@ export function ArticleReaderDrilldownView({
     }));
   };
 
-  const handleBack = () => {
-    const { stack: next, restoredSnapshot } = popDrilldown(stack);
-    setStack(next);
+  const handleBack = useCallback((): boolean => {
+    const { history: next, restoredSnapshot, changed } = goBackDrilldownHistory(
+      historyRef.current,
+      { scrollTop: getScrollerElement()?.scrollTop ?? 0 },
+    );
+    if (!changed) return false;
+    setHistory(next);
+    if (restoredSnapshot) {
+      requestAnimationFrame(() =>
+        getScrollerElement()?.scrollTo(0, restoredSnapshot.scrollTop),
+      );
+    }
+    return true;
+  }, []);
+
+  const handleForward = useCallback((): boolean => {
+    const { history: next, restoredSnapshot, changed } =
+      goForwardDrilldownHistory(historyRef.current, {
+        scrollTop: getScrollerElement()?.scrollTop ?? 0,
+      });
+    if (!changed) return false;
+    setHistory(next);
+    if (restoredSnapshot) {
+      requestAnimationFrame(() =>
+        getScrollerElement()?.scrollTo(0, restoredSnapshot.scrollTop),
+      );
+    }
+    return true;
+  }, []);
+
+  const handleBreadcrumb = (idx: number) => {
+    const { history: next, restoredSnapshot, changed } = jumpDrilldownHistory(
+      historyRef.current,
+      idx,
+      { scrollTop: getScrollerElement()?.scrollTop ?? 0 },
+    );
+    if (!changed) return;
+    setHistory(next);
     if (restoredSnapshot) {
       requestAnimationFrame(() =>
         getScrollerElement()?.scrollTo(0, restoredSnapshot.scrollTop),
       );
     }
   };
+
+  useEffect(() => {
+    if (!onRegisterRouteController) return;
+    onRegisterRouteController({
+      canGoBack,
+      canGoForward,
+      goBack: handleBack,
+      goForward: handleForward,
+      activeScreen: activeEntry.level,
+      activeTitle: activeEntry.title,
+    });
+  }, [
+    onRegisterRouteController,
+    canGoBack,
+    canGoForward,
+    handleBack,
+    handleForward,
+    activeEntry.level,
+    activeEntry.title,
+  ]);
+  useEffect(() => () => onRegisterRouteController?.(null), [onRegisterRouteController]);
 
   const activeItem = activeEntry.payload?.item;
   const activeKey = activeItem
@@ -1170,22 +1283,26 @@ export function ArticleReaderDrilldownView({
       data-article-drilldown=""
       data-drilldown-level={activeEntry.level}
     >
-      {stack.length > 1 && (
-        <div className="ddNavBar">
-          <button
-            type="button"
-            className="secondary ddBackBtn"
-            data-drilldown-back=""
-            onClick={handleBack}
-          >
-            <ArrowLeft size={15} />
-            {local("Back to search results", "返回搜索结果")}
-          </button>
-          <span className="ddBreadcrumbs">
-            <strong>{activeEntry.title}</strong>
-          </span>
-        </div>
-      )}
+      <PAppRouteBar
+        breadcrumbs={stack.map((entry, idx) => ({
+          title: entry.title,
+          index: idx,
+          isCurrent: idx === stack.length - 1,
+        }))}
+        canGoBack={canGoBack}
+        canGoForward={canGoForward}
+        hasHistory={canGoBack || canGoForward}
+        backClassName="ddBackBtn"
+        crumbsClassName="ddBreadcrumbs"
+        crumbBtnClassName="ddCrumbBtn"
+        onBack={() => {
+          handleBack();
+        }}
+        onForward={() => {
+          handleForward();
+        }}
+        onBreadcrumb={handleBreadcrumb}
+      />
 
       <div hidden={activeEntry.level !== "list"}>
         <div className="ddRoot">
@@ -1350,7 +1467,11 @@ export function ArticleReaderDrilldownView({
 // 3. Mail Inbox -> Single Email Detail Drilldown View (0-Token list_messages + read_message)
 // ============================================================================
 
-export function MailInboxDrilldownView() {
+export function MailInboxDrilldownView({
+  onRegisterRouteController,
+}: {
+  onRegisterRouteController?: (handle: PAppRouteHandle | null) => void;
+} = {}) {
   const [pluginId, setPluginId] = useState<"imap-mail" | "apple-mail-calendar">("imap-mail");
   const [messages, setMessages] = useState<MailMessageSummary[]>([]);
   const [loading, setLoading] = useState(false);
@@ -1361,10 +1482,15 @@ export function MailInboxDrilldownView() {
   const [readingId, setReadingId] = useState("");
   const [readError, setReadError] = useState("");
 
-  const [stack, setStack] = useState<DrilldownStack<"inbox" | "message", { msg: MailMessageSummary }>>(
-    () => createDrilldownStack("inbox", local("Inbox", "收件箱")),
-  );
+  const [history, setHistory] = useState<
+    DrilldownHistory<"inbox" | "message", { msg: MailMessageSummary }>
+  >(() => createDrilldownHistory("inbox", local("Inbox", "收件箱")));
+  const stack = history.stack;
   const activeEntry = peekDrilldown(stack);
+  const canGoBack = stack.length > 1;
+  const canGoForward = history.forward.length > 0;
+  const historyRef = useRef(history);
+  historyRef.current = history;
 
   const loadInbox = async (targetPlugin: "imap-mail" | "apple-mail-calendar" = pluginId) => {
     setLoading(true);
@@ -1385,8 +1511,8 @@ export function MailInboxDrilldownView() {
 
   const openMessage = async (msg: MailMessageSummary) => {
     const scrollTop = getScrollerElement()?.scrollTop ?? 0;
-    setStack((prev) =>
-      pushDrilldown(
+    setHistory((prev) =>
+      pushDrilldownHistory(
         prev,
         { level: "message", title: msg.subject, payload: { msg } },
         { filterText, scrollTop },
@@ -1407,16 +1533,76 @@ export function MailInboxDrilldownView() {
     setDetailCache((prev) => ({ ...prev, [cacheKey]: res.data }));
   };
 
-  const handleBack = () => {
-    const { stack: next, restoredSnapshot } = popDrilldown(stack);
-    setStack(next);
+  const handleBack = useCallback((): boolean => {
+    const { history: next, restoredSnapshot, changed } = goBackDrilldownHistory(
+      historyRef.current,
+      { scrollTop: getScrollerElement()?.scrollTop ?? 0 },
+    );
+    if (!changed) return false;
+    setHistory(next);
     if (restoredSnapshot) {
-      if (restoredSnapshot.filterText !== undefined) setFilterText(restoredSnapshot.filterText);
+      if (restoredSnapshot.filterText !== undefined)
+        setFilterText(restoredSnapshot.filterText);
+      requestAnimationFrame(() =>
+        getScrollerElement()?.scrollTo(0, restoredSnapshot.scrollTop),
+      );
+    }
+    return true;
+  }, []);
+
+  const handleForward = useCallback((): boolean => {
+    const { history: next, restoredSnapshot, changed } =
+      goForwardDrilldownHistory(historyRef.current, {
+        filterText,
+        scrollTop: getScrollerElement()?.scrollTop ?? 0,
+      });
+    if (!changed) return false;
+    setHistory(next);
+    if (restoredSnapshot) {
+      requestAnimationFrame(() =>
+        getScrollerElement()?.scrollTo(0, restoredSnapshot.scrollTop),
+      );
+    }
+    return true;
+  }, [filterText]);
+
+  const handleBreadcrumb = (idx: number) => {
+    const { history: next, restoredSnapshot, changed } = jumpDrilldownHistory(
+      historyRef.current,
+      idx,
+      { scrollTop: getScrollerElement()?.scrollTop ?? 0 },
+    );
+    if (!changed) return;
+    setHistory(next);
+    if (restoredSnapshot) {
+      if (restoredSnapshot.filterText !== undefined)
+        setFilterText(restoredSnapshot.filterText);
       requestAnimationFrame(() =>
         getScrollerElement()?.scrollTo(0, restoredSnapshot.scrollTop),
       );
     }
   };
+
+  useEffect(() => {
+    if (!onRegisterRouteController) return;
+    onRegisterRouteController({
+      canGoBack,
+      canGoForward,
+      goBack: handleBack,
+      goForward: handleForward,
+      activeScreen: activeEntry.level,
+      activeTitle: activeEntry.title,
+    });
+  }, [
+    onRegisterRouteController,
+    canGoBack,
+    canGoForward,
+    handleBack,
+    handleForward,
+    activeEntry.level,
+    activeEntry.title,
+  ]);
+  useEffect(() => () => onRegisterRouteController?.(null), [onRegisterRouteController]);
 
   const visibleMessages = useMemo(() => {
     const kw = filterText.trim().toLowerCase();
@@ -1436,22 +1622,26 @@ export function MailInboxDrilldownView() {
       data-mail-drilldown=""
       data-drilldown-level={activeEntry.level}
     >
-      {stack.length > 1 && (
-        <div className="ddNavBar">
-          <button
-            type="button"
-            className="secondary ddBackBtn"
-            data-drilldown-back=""
-            onClick={handleBack}
-          >
-            <ArrowLeft size={15} />
-            {local("Back to inbox", "返回收件箱")}
-          </button>
-          <span className="ddBreadcrumbs">
-            <strong>{activeEntry.title}</strong>
-          </span>
-        </div>
-      )}
+      <PAppRouteBar
+        breadcrumbs={stack.map((entry, idx) => ({
+          title: entry.title,
+          index: idx,
+          isCurrent: idx === stack.length - 1,
+        }))}
+        canGoBack={canGoBack}
+        canGoForward={canGoForward}
+        hasHistory={canGoBack || canGoForward}
+        backClassName="ddBackBtn"
+        crumbsClassName="ddBreadcrumbs"
+        crumbBtnClassName="ddCrumbBtn"
+        onBack={() => {
+          handleBack();
+        }}
+        onForward={() => {
+          handleForward();
+        }}
+        onBreadcrumb={handleBreadcrumb}
+      />
 
       <div hidden={activeEntry.level !== "inbox"}>
         <div className="ddRoot">

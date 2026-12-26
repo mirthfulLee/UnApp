@@ -109,6 +109,7 @@ export type Task = (
   forkedFrom?: TaskForkOrigin;
   lastPaAutoSnapshot?: TaskPaAutoSnapshotMeta;
   building?: PAppBuildingState;
+  routeHistory?: import("./pappRouter.ts").PAppRouteHistory;
 };
 export type Workspace = {
   personal: import("./scenes.ts").Personal;

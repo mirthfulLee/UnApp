@@ -25,6 +25,11 @@ import {
   type CrossAppPrefetchedData,
   type PAppInteractionState,
 } from "./crossAppResearchTypes.ts";
+import {
+  createPAppRouteHistory,
+  pushPAppRoute,
+  summarizeActiveRoute,
+} from "./pappRouter.ts";
 
 export const MAX_SURFACE_RECENT_TURNS = 4;
 export const MAX_SURFACE_TURN_CHARS = 120;
@@ -99,8 +104,13 @@ export const pappSurfaceStateSchema = z.strictObject({
     .nullable(),
   activeRoute: z
     .strictObject({
-      itemId: pappIdSchema,
-      mode: z.enum(["driving", "cycling", "walking"]),
+      screen: safeIdSchema(32, /^[a-z][a-zA-Z0-9_-]{0,31}$/),
+      title: pappTitleSchema,
+      itemId: pappIdSchema.optional(),
+      mode: z.enum(["driving", "cycling", "walking"]).optional(),
+      breadcrumbs: z.array(pappTitleSchema).max(12),
+      canGoBack: z.boolean(),
+      canGoForward: z.boolean(),
     })
     .nullable(),
   anchor: z
@@ -112,7 +122,7 @@ export const pappSurfaceStateSchema = z.strictObject({
     })
     .optional(),
   allItemsOutline: z.array(pappItemOutlineSchema).max(12),
-  supportedPAppActions: z.array(z.enum(SUPPORTED_PAPP_ACTIONS)).max(12),
+  supportedPAppActions: z.array(z.enum(SUPPORTED_PAPP_ACTIONS)).max(16),
 });
 
 export type PAppSurfaceState = z.infer<typeof pappSurfaceStateSchema>;
@@ -300,13 +310,66 @@ function buildPAppSurfaceState(
   const routeRec = interaction.activeRoute?.itemId
     ? idToRec.get(interaction.activeRoute.itemId)
     : undefined;
-  const activeRoute =
+  const fallbackMapRoute =
     routeRec && interaction.activeRoute
       ? {
           itemId: safeRecId(routeRec.id, 0),
           mode: interaction.activeRoute.mode,
         }
       : null;
+
+  const rawExistingRouteHistory =
+    live?.pappInteraction?.routeHistory ?? research.interactionState?.routeHistory;
+  const rootRouteTitle =
+    redactSensitiveText(
+      research.headline ||
+        research.anchor?.displayName ||
+        research.weather?.city ||
+        "Overview",
+      48,
+    ) || "Overview";
+  let effectiveRouteHistory = rawExistingRouteHistory
+    ? interaction.routeHistory ?? createPAppRouteHistory(rootRouteTitle)
+    : createPAppRouteHistory(rootRouteTitle);
+  if (!rawExistingRouteHistory) {
+    if (activeDetailItem) {
+      effectiveRouteHistory = pushPAppRoute(effectiveRouteHistory, {
+        kind: "detail",
+        itemId: activeDetailItem.id,
+        title: activeDetailItem.title,
+      });
+    }
+    if (fallbackMapRoute && routeRec) {
+      effectiveRouteHistory = pushPAppRoute(effectiveRouteHistory, {
+        kind: "route",
+        itemId: fallbackMapRoute.itemId,
+        travelMode: fallbackMapRoute.mode,
+        title:
+          redactSensitiveText(routeRec.title || routeRec.name || fallbackMapRoute.itemId, 48) ||
+          fallbackMapRoute.itemId,
+      });
+    }
+  }
+  const summarizedRoute = summarizeActiveRoute(effectiveRouteHistory, fallbackMapRoute);
+  const safeBreadcrumbs = summarizedRoute.breadcrumbs
+    .map((b) => redactSensitiveText(b, 48))
+    .filter(Boolean)
+    .slice(0, 8);
+  const safeRouteScreen = /^[a-z][a-zA-Z0-9_-]{0,31}$/.test(summarizedRoute.screen)
+    ? summarizedRoute.screen
+    : "home";
+  const safeRouteItemId = summarizedRoute.itemId
+    ? safeRecId(summarizedRoute.itemId, 0)
+    : undefined;
+  const activeRoute: PAppSurfaceState["activeRoute"] = {
+    screen: safeRouteScreen,
+    title: redactSensitiveText(summarizedRoute.title, 48) || rootRouteTitle,
+    ...(safeRouteItemId ? { itemId: safeRouteItemId } : {}),
+    ...(summarizedRoute.mode ? { mode: summarizedRoute.mode } : {}),
+    breadcrumbs: safeBreadcrumbs.length ? safeBreadcrumbs : [rootRouteTitle],
+    canGoBack: summarizedRoute.canGoBack,
+    canGoForward: summarizedRoute.canGoForward,
+  };
 
   const anchor =
     research.anchor &&

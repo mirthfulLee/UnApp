@@ -535,10 +535,11 @@ test("Dual-Actor surfaceContext serializes live pappState cleanly within byte ca
     id: "tianmuli",
     title: "天目里冬日市集",
   });
-  assert.deepEqual(ctx.pappState.activeRoute, {
-    itemId: "hubin-in77",
-    mode: "cycling",
-  });
+  assert.equal(ctx.pappState.activeRoute?.screen, "route");
+  assert.equal(ctx.pappState.activeRoute?.itemId, "hubin-in77");
+  assert.equal(ctx.pappState.activeRoute?.mode, "cycling");
+  assert.equal(ctx.pappState.activeRoute?.canGoBack, true);
+  assert.equal(ctx.pappState.activeRoute?.canGoForward, false);
   assert.equal(ctx.pappState.allItemsOutline.length, 3);
   assert.ok(ctx.pappState.supportedPAppActions.includes("update_shortlist"));
 

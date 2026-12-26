@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft,
   Bike,
   Car,
   ChevronRight,
@@ -21,6 +20,8 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { local } from "./i18n.ts";
 import type { Controls } from "./Explorer";
+import { PAppRouteBar } from "./PAppRouteBar.tsx";
+import type { PAppRouteHandle } from "./pappRouter.ts";
 import type {
   PlaceDetailResult,
   PlaceSearchItem,
@@ -28,19 +29,20 @@ import type {
   WeatherForecastResult,
 } from "./servicePluginTypes.ts";
 import {
-  createDrilldownStack,
+  createDrilldownHistory,
   fetchPlaceDetailZeroToken,
   fetchWeatherZeroToken,
   formatDistanceLabel,
   formatDurationLabel,
+  goBackDrilldownHistory,
+  goForwardDrilldownHistory,
   isSafeExternalHref,
+  jumpDrilldownHistory,
   peekDrilldown,
   planRouteZeroToken,
-  popDrilldown,
-  popDrilldownTo,
-  pushDrilldown,
+  pushDrilldownHistory,
   searchPlacesZeroToken,
-  type DrilldownStack,
+  type DrilldownHistory,
 } from "./pluginClient.ts";
 import "./drilldown.css";
 
@@ -316,7 +318,13 @@ function InteractivePlacesMap({
   );
 }
 
-export function Navigation({ p, edit }: Controls) {
+export function Navigation({
+  p,
+  edit,
+  onRegisterRouteController,
+}: Controls & {
+  onRegisterRouteController?: (handle: PAppRouteHandle | null) => void;
+}) {
   const initialPlaceQuery = (p.to.q || p.from.q || "").trim();
   const [query, setQuery] = useState(initialPlaceQuery);
   const [places, setPlaces] = useState<PlaceSearchItem[]>([]);
@@ -325,11 +333,16 @@ export function Navigation({ p, edit }: Controls) {
   const [hasSearched, setHasSearched] = useState(false);
   const [showTiles, setShowTiles] = useState(false);
 
-  // Multi-level navigation stack: list -> detail -> route
-  const [stack, setStack] = useState<DrilldownStack<MapLevel, { place?: PlaceSearchItem }>>(() =>
-    createDrilldownStack("list", local("Places", "地点列表")),
-  );
+  // Multi-level navigation history: list -> detail -> route (Back + Forward)
+  const [history, setHistory] = useState<
+    DrilldownHistory<MapLevel, { place?: PlaceSearchItem }>
+  >(() => createDrilldownHistory("list", local("Places", "地点列表")));
+  const stack = history.stack;
   const activeEntry = peekDrilldown(stack);
+  const canGoBack = stack.length > 1;
+  const canGoForward = history.forward.length > 0;
+  const historyRef = useRef(history);
+  historyRef.current = history;
 
   // Level 2: Place detail + destination weather cache (0-Token)
   const [detailCache, setDetailCache] = useState<Record<string, PlaceDetailResult>>({});
@@ -440,13 +453,14 @@ export function Navigation({ p, edit }: Controls) {
     const scrollTop = getScroller()?.scrollTop ?? 0;
     setRoute(null);
     setRouteError("");
-    setStack((prev) => {
+    setHistory((prev) => {
       // If clicking another marker while already in detail, replace top detail entry cleanly
-      const base = prev.length > 1 && peekDrilldown(prev).level === "detail"
-        ? prev.slice(0, -1)
-        : prev;
-      return pushDrilldown(
-        base,
+      const baseStack =
+        prev.stack.length > 1 && peekDrilldown(prev.stack).level === "detail"
+          ? prev.stack.slice(0, -1)
+          : prev.stack;
+      return pushDrilldownHistory(
+        { stack: baseStack, forward: [] },
         { level: "detail", title: place.name, payload: { place } },
         { scrollTop },
       );
@@ -497,8 +511,8 @@ export function Navigation({ p, edit }: Controls) {
       setOrigin(chosenOrigin);
       setOriginInput(chosenOrigin.label);
     }
-    setStack((prev) =>
-      pushDrilldown(prev, {
+    setHistory((prev) =>
+      pushDrilldownHistory(prev, {
         level: "route",
         title: local("Directions", "路线规划"),
         payload: { place },
@@ -537,29 +551,72 @@ export function Navigation({ p, edit }: Controls) {
     }
   };
 
-  const handleBack = () => {
-    const { stack: nextStack, restoredSnapshot } = popDrilldown(stack);
-    if (peekDrilldown(nextStack).level !== "route") {
+  const handleBack = useCallback((): boolean => {
+    const { history: nextHistory, restoredSnapshot, changed } =
+      goBackDrilldownHistory(historyRef.current, {
+        scrollTop: getScroller()?.scrollTop ?? 0,
+      });
+    if (!changed) return false;
+    if (peekDrilldown(nextHistory.stack).level !== "route") {
       setRoute(null);
       setRouteError("");
     }
-    setStack(nextStack);
+    setHistory(nextHistory);
+    if (restoredSnapshot) {
+      requestAnimationFrame(() => getScroller()?.scrollTo(0, restoredSnapshot.scrollTop));
+    }
+    return true;
+  }, []);
+
+  const handleForward = useCallback((): boolean => {
+    const { history: nextHistory, restoredSnapshot, changed } =
+      goForwardDrilldownHistory(historyRef.current, {
+        scrollTop: getScroller()?.scrollTop ?? 0,
+      });
+    if (!changed) return false;
+    setHistory(nextHistory);
+    if (restoredSnapshot) {
+      requestAnimationFrame(() => getScroller()?.scrollTo(0, restoredSnapshot.scrollTop));
+    }
+    return true;
+  }, []);
+
+  const handleBreadcrumb = (idx: number) => {
+    const { history: nextHistory, restoredSnapshot, changed } =
+      jumpDrilldownHistory(historyRef.current, idx, {
+        scrollTop: getScroller()?.scrollTop ?? 0,
+      });
+    if (!changed) return;
+    if (peekDrilldown(nextHistory.stack).level !== "route") {
+      setRoute(null);
+      setRouteError("");
+    }
+    setHistory(nextHistory);
     if (restoredSnapshot) {
       requestAnimationFrame(() => getScroller()?.scrollTo(0, restoredSnapshot.scrollTop));
     }
   };
 
-  const handleBreadcrumb = (idx: number) => {
-    const { stack: nextStack, restoredSnapshot } = popDrilldownTo(stack, idx);
-    if (peekDrilldown(nextStack).level !== "route") {
-      setRoute(null);
-      setRouteError("");
-    }
-    setStack(nextStack);
-    if (restoredSnapshot) {
-      requestAnimationFrame(() => getScroller()?.scrollTo(0, restoredSnapshot.scrollTop));
-    }
-  };
+  useEffect(() => {
+    if (!onRegisterRouteController) return;
+    onRegisterRouteController({
+      canGoBack,
+      canGoForward,
+      goBack: handleBack,
+      goForward: handleForward,
+      activeScreen: activeEntry.level,
+      activeTitle: activeEntry.title,
+    });
+  }, [
+    onRegisterRouteController,
+    canGoBack,
+    canGoForward,
+    handleBack,
+    handleForward,
+    activeEntry.level,
+    activeEntry.title,
+  ]);
+  useEffect(() => () => onRegisterRouteController?.(null), [onRegisterRouteController]);
 
   const currentDetail = selectedPlace ? detailCache[selectedPlace.id] : undefined;
   const currentWeather = selectedPlace ? weatherCache[selectedPlace.id] : undefined;
@@ -596,43 +653,27 @@ export function Navigation({ p, edit }: Controls) {
       data-drilldown-level={activeEntry.level}
       data-drilldown-depth={stack.length}
     >
-      {/* Multi-level breadcrumb & back bar */}
-      {stack.length > 1 && (
-        <div className="ddNavBar" data-drilldown-navbar="">
-          <button
-            type="button"
-            className="secondary ddBackBtn"
-            data-drilldown-back=""
-            onClick={handleBack}
-          >
-            <ArrowLeft size={15} />
-            {activeEntry.level === "route"
-              ? local("Back to place detail", "返回店铺详情")
-              : local("Back to places", "返回地点列表")}
-          </button>
-          <nav
-            className="ddBreadcrumbs"
-            aria-label={local("Map navigation", "地图导航路径")}
-          >
-            {stack.map((entry, idx) => (
-              <span key={`${entry.level}-${idx}`}>
-                {idx > 0 && <ChevronRight size={13} style={{ verticalAlign: "middle" }} />}
-                {idx === stack.length - 1 ? (
-                  <strong aria-current="page">{entry.title}</strong>
-                ) : (
-                  <button
-                    type="button"
-                    className="ddCrumbBtn"
-                    onClick={() => handleBreadcrumb(idx)}
-                  >
-                    {entry.title}
-                  </button>
-                )}
-              </span>
-            ))}
-          </nav>
-        </div>
-      )}
+      {/* Multi-level breadcrumb & back/forward route bar */}
+      <PAppRouteBar
+        breadcrumbs={stack.map((entry, idx) => ({
+          title: entry.title,
+          index: idx,
+          isCurrent: idx === stack.length - 1,
+        }))}
+        canGoBack={canGoBack}
+        canGoForward={canGoForward}
+        hasHistory={canGoBack || canGoForward}
+        backClassName="ddBackBtn"
+        crumbsClassName="ddBreadcrumbs"
+        crumbBtnClassName="ddCrumbBtn"
+        onBack={() => {
+          handleBack();
+        }}
+        onForward={() => {
+          handleForward();
+        }}
+        onBreadcrumb={handleBreadcrumb}
+      />
 
       {/* Persistent Interactive Map shared across Level 1, 2, and 3 */}
       <div>

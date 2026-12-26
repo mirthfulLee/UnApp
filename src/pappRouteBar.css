@@ -1,0 +1,106 @@
+.pappRouteBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 5px 10px;
+  margin-bottom: 12px;
+  border-radius: 11px;
+  background: var(--surface, #fff);
+  border: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.pappRouteNavGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+}
+
+.pappRouteNavBtn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.pappRouteNavBtn:hover:not(:disabled) {
+  background: var(--soft, #f3f5f6);
+  border-color: var(--line);
+}
+
+.pappRouteNavBtn:disabled {
+  opacity: 0.34;
+  cursor: default;
+}
+
+.pappRouteCrumbs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 180px;
+  font-size: 13px;
+}
+
+.pappRouteCrumbItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pappRouteCrumbSep {
+  color: var(--sub);
+  opacity: 0.65;
+  flex: 0 0 auto;
+}
+
+.pappRouteCrumbBtn {
+  border: none;
+  background: transparent;
+  color: var(--sub);
+  font-size: 13px;
+  padding: 2px 6px;
+  min-height: 24px;
+  border-radius: 6px;
+  cursor: pointer;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pappRouteCrumbBtn:hover {
+  background: var(--soft, #f3f5f6);
+  color: var(--ink);
+}
+
+.pappRouteCrumbCurrent {
+  color: var(--ink);
+  font-weight: 600;
+  padding: 2px 6px;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pappRouteRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}

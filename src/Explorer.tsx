@@ -16,6 +16,7 @@ import {
   type Tool,
 } from "./discover";
 import { active, type Task } from "./model";
+import type { PAppRouteHandle } from "./pappRouter";
 import type { Update } from "./ui";
 import { observe } from "./personal";
 import { sceneOf } from "./scenes";
@@ -109,7 +110,15 @@ export type Controls = {
   ) => Promise<void>;
 };
 
-export function Explorer({ task, update }: { task: Discover & Task; update: Update }) {
+export function Explorer({
+  task,
+  update,
+  onRegisterRouteController,
+}: {
+  task: Discover & Task;
+  update: Update;
+  onRegisterRouteController?: (handle: PAppRouteHandle | null) => void;
+}) {
   const { mode, view } = task;
   const p = task[mode];
   const mock = mode === "mock";
@@ -323,7 +332,11 @@ export function Explorer({ task, update }: { task: Discover & Task; update: Upda
         <Repositories {...controls} refresh={refresh} />
       ) : view === "nav" ? (
         <Suspense fallback={null}>
-          <Navigation key={task.id} {...controls} />
+          <Navigation
+            key={task.id}
+            {...controls}
+            onRegisterRouteController={onRegisterRouteController}
+          />
         </Suspense>
       ) : view === "shop" ? (
         <Suspense fallback={null}>
@@ -332,6 +345,7 @@ export function Explorer({ task, update }: { task: Discover & Task; update: Upda
             surfaceId={task.id}
             initialQuery={p.query}
             initialBudget={p.budget}
+            onRegisterRouteController={onRegisterRouteController}
             onQueryChange={(q) =>
               edit((x) => {
                 x.query = q;
@@ -349,6 +363,7 @@ export function Explorer({ task, update }: { task: Discover & Task; update: Upda
           <ArticleReaderDrilldownView
             key={task.id}
             initialQuery={p.query}
+            onRegisterRouteController={onRegisterRouteController}
             onQueryChange={(q) =>
               edit((x) => {
                 x.query = q;
@@ -358,7 +373,10 @@ export function Explorer({ task, update }: { task: Discover & Task; update: Upda
         </Suspense>
       ) : (
         <Suspense fallback={null}>
-          <MailInboxDrilldownView key={task.id} />
+          <MailInboxDrilldownView
+            key={task.id}
+            onRegisterRouteController={onRegisterRouteController}
+          />
         </Suspense>
       )}
     </div>

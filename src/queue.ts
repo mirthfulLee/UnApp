@@ -200,9 +200,13 @@ export function commitRun(
         ...(now.lastPaAutoSnapshot && !morphCheck.isMorph
           ? { lastPaAutoSnapshot: now.lastPaAutoSnapshot }
           : {}),
+        ...(now.routeHistory && !changed.routeHistory && !morphCheck.isMorph
+          ? { routeHistory: now.routeHistory }
+          : {}),
       };
       if (!merged.alias) delete merged.alias;
       if (morphCheck.isMorph) {
+        delete merged.routeHistory;
         autoSnapshotBeforeMorph(merged, now, {
           title: evolutionMeta?.proactiveSnapshotTitle,
           note: evolutionMeta?.proactiveSnapshotNote,

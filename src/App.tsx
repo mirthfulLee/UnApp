@@ -1,6 +1,7 @@
 import {
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -134,6 +135,7 @@ import type {
 } from "./RuntimeSettingsPanel";
 import type { ContextMenuAnchor } from "./SidebarContextMenus";
 import type { DeleteConfirmTarget } from "./DeleteConfirmModal";
+import type { PAppRouteCapabilities, PAppRouteHandle } from "./pappRouter";
 
 import type { AppOverlayId } from "./AppOverlays";
 
@@ -314,6 +316,41 @@ export function App() {
   const [shareNotice, setShareNotice] = useState("");
   const [crossAppStack, setCrossAppStack] = useState<CrossAppEntry[]>([]);
   const pendingCrossAppScroll = useRef<number | null>(null);
+  const paneRouteHandlesRef = useRef<{
+    left: PAppRouteHandle | null;
+    right: PAppRouteHandle | null;
+  }>({ left: null, right: null });
+  const [paneRouteCaps, setPaneRouteCaps] = useState<{
+    left: PAppRouteCapabilities;
+    right: PAppRouteCapabilities;
+  }>({
+    left: { canGoBack: false, canGoForward: false },
+    right: { canGoBack: false, canGoForward: false },
+  });
+  const registerPaneRouteController = useCallback(
+    (pane: "left" | "right", handle: PAppRouteHandle | null) => {
+      paneRouteHandlesRef.current[pane] = handle;
+      const next = {
+        canGoBack: Boolean(handle?.canGoBack),
+        canGoForward: Boolean(handle?.canGoForward),
+      };
+      setPaneRouteCaps((prev) =>
+        prev[pane].canGoBack === next.canGoBack &&
+        prev[pane].canGoForward === next.canGoForward
+          ? prev
+          : { ...prev, [pane]: next },
+      );
+    },
+    [],
+  );
+  const registerLeftRouteController = useCallback(
+    (handle: PAppRouteHandle | null) => registerPaneRouteController("left", handle),
+    [registerPaneRouteController],
+  );
+  const registerRightRouteController = useCallback(
+    (handle: PAppRouteHandle | null) => registerPaneRouteController("right", handle),
+    [registerPaneRouteController],
+  );
   const s = agent.state as Workspace;
 
   const persist = (next: Workspace, opts?: PersistOptions) => {
@@ -1236,17 +1273,13 @@ export function App() {
     requestAnimationFrame(() =>
       document.querySelector<HTMLTextAreaElement>("[data-pa]")?.focus(),
     );
-  const cycle = (dir: number) => {
-    const index = ordered.findIndex((t) => t.id === s.active);
-    go(
-      ordered[
-        index < 0
-          ? dir > 0
-            ? 0
-            : ordered.length - 1
-          : (index + dir + ordered.length) % ordered.length
-      ].id,
-    );
+  const focusedRouteCaps =
+    effectiveFocusedPane === "right" ? paneRouteCaps.right : paneRouteCaps.left;
+  const handleFocusedPaneBack = () => {
+    paneRouteHandlesRef.current[effectiveFocusedPane]?.goBack();
+  };
+  const handleFocusedPaneForward = () => {
+    paneRouteHandlesRef.current[effectiveFocusedPane]?.goForward();
   };
   const palette = local("Command palette", "命令面板");
   const help = local("Keyboard shortcuts", "快捷键");
@@ -1278,17 +1311,19 @@ export function App() {
     { id: "focus", label: local("Focus input", "聚焦输入框"), key: "/", run: focus },
     {
       id: "previous",
-      label: local("Previous view", "上一个界面"),
-      key: "ArrowUp",
-      run: () => cycle(-1),
-      disabled: opened.length < (task ? 2 : 1),
+      label: local("Previous screen", "上一个界面"),
+      key: "[",
+      showWhenDisabled: true,
+      run: handleFocusedPaneBack,
+      disabled: !focusedRouteCaps.canGoBack,
     },
     {
       id: "next",
-      label: local("Next view", "下一个界面"),
-      key: "ArrowDown",
-      run: () => cycle(1),
-      disabled: opened.length < (task ? 2 : 1),
+      label: local("Next screen", "下一个界面"),
+      key: "]",
+      showWhenDisabled: true,
+      run: handleFocusedPaneForward,
+      disabled: !focusedRouteCaps.canGoForward,
     },
     {
       id: "pin",
@@ -1310,13 +1345,6 @@ export function App() {
       key: "B",
       run: () =>
         matchMedia("(max-width:1030px)").matches ? show("sidebar") : collapse(!closed),
-    },
-    {
-      id: "archive",
-      label: closeTask,
-      key: "X",
-      disabled: !task,
-      run: () => update(archive),
     },
     {
       id: "restore",
@@ -1785,8 +1813,11 @@ export function App() {
     panePrefix: string,
     paneScrollerRef: React.RefObject<HTMLDivElement | null>,
     isPaneStreaming: boolean,
-  ) =>
-    surfaceTask.building && !isPaneStreaming ? (
+  ) => {
+    const registerPaneRoute = panePrefix.startsWith("right")
+      ? registerRightRouteController
+      : registerLeftRouteController;
+    return surfaceTask.building && !isPaneStreaming ? (
       <Lazy>
         <PAppBuildingStage
           task={surfaceTask}
@@ -1817,6 +1848,11 @@ export function App() {
                 ? (prompt) => queue.submit(prompt, surfaceTask.id)
                 : undefined
             }
+            onRegisterRouteController={registerPaneRoute}
+            getScrollTop={() => paneScrollerRef.current?.scrollTop ?? 0}
+            setScrollTop={(top) => {
+              if (paneScrollerRef.current) paneScrollerRef.current.scrollTop = top;
+            }}
           />
         </Lazy>
       ) : (
@@ -1839,6 +1875,7 @@ export function App() {
           key={panePrefix + surfaceTask.id + epoch}
           task={surfaceTask}
           update={surfaceUpdate}
+          onRegisterRouteController={registerPaneRoute}
         />
       </Lazy>
     ) : surfaceTask.kind === "mini" ? (
@@ -1879,6 +1916,7 @@ export function App() {
             if (paneScrollerRef.current) paneScrollerRef.current.scrollTop = top;
           }}
           windowAgentId={windowAgentState.effectiveAgentId}
+          onRegisterRouteController={registerPaneRoute}
         />
       </Lazy>
     ) : surfaceTask.kind === "flow" ? (
@@ -1898,6 +1936,7 @@ export function App() {
         />
       </Lazy>
     );
+  };
 
   const otherSplitCandidates = opened.filter((x) => x.id !== task?.id);
 
@@ -2257,8 +2296,8 @@ export function App() {
                             renameDisabled={command("rename").disabled}
                             onRename={command("rename").run}
                             closeLabel={closeTask}
-                            closeDisabled={command("archive").disabled}
-                            onClose={command("archive").run}
+                            closeDisabled={!task}
+                            onClose={() => update(archive)}
                             deleteDisabled={!task}
                             onDelete={() => {
                               if (task) requestDeletePApp(task);

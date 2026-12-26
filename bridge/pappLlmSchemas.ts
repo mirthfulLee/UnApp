@@ -178,6 +178,25 @@ export const llmPAppActuationSchema = z.strictObject({
           travelMode: z.enum(["driving", "cycling", "walking"]),
         }),
         z.strictObject({
+          type: z.literal("open_compare"),
+          itemIds: z.array(z.string().trim().min(1).max(48)).max(12).nullable(),
+        }),
+        z.strictObject({
+          type: z.literal("navigate_route"),
+          screen: z.enum(["home", "detail", "route", "reader", "compare"]),
+          itemId: z.string().trim().min(1).max(48).nullable(),
+          travelMode: z.enum(["driving", "cycling", "walking"]).nullable(),
+          itemIds: z.array(z.string().trim().min(1).max(48)).max(12).nullable(),
+          url: z.string().max(400).nullable(),
+          title: z.string().max(60).nullable(),
+        }),
+        z.strictObject({
+          type: z.literal("go_back"),
+        }),
+        z.strictObject({
+          type: z.literal("go_forward"),
+        }),
+        z.strictObject({
           type: z.literal("upsert_items"),
           items: z.array(llmPAppUpsertItemStrictSchema).min(1).max(4),
         }),

@@ -88,6 +88,10 @@ kbd {
 .cmdList small {
   color: var(--sub);
 }
+.cmdList button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 .cmdSearch {
   display: flex;
   gap: 10px;

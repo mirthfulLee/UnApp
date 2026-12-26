@@ -605,27 +605,30 @@ test.describe("Composer Viewport-Safe Popovers, Compact 12-Assistant Dropdown & 
     await page.locator("[data-pa]").fill("Plan tomorrow afternoon near West Lake");
     await page.locator(".composer .send").click();
 
-    // Unified CrossAppBriefing renders weather, 3 recommendation cards, Leaflet map & provenance
+    // Unified CrossAppBriefing renders weather, 3 recommendation cards & provenance (clean multi-page home!)
     const briefing = page.locator('[data-cross-app-briefing="true"]');
     await expect(briefing).toBeVisible();
     await expect(briefing.locator("[data-cross-app-weather]")).toContainText("10°–18°C");
     await expect(briefing.locator("[data-cross-app-weather]")).toContainText("Sunny & Mild");
     await expect(briefing.locator("[data-cross-app-recommendations] [data-rec-id]")).toHaveCount(3);
-    await expect(briefing.locator("[data-cross-app-map]")).toBeVisible();
     await expect(briefing.locator("[data-cross-app-provenance]")).toContainText("Weather");
 
-    // 0-token Guide Reader drill-down
+    // 0-token Guide Reader screen routing + Back
     await briefing
       .locator('[data-rec-id="rec-1"] button', { hasText: "Read guide" })
       .click();
     const reader = briefing.locator("[data-cross-app-reader]");
     await expect(reader).toBeVisible();
     await expect(reader).toContainText("Enter from the north bridge of Su Causeway");
+    await briefing.locator("[data-papp-nav-back]").click();
+    await expect(briefing.locator('[data-papp-screen="home"]')).toBeVisible();
 
-    // 0-token Route planning drill-down
+    // 0-token Route planning screen routing (full-stage Leaflet map + route summary)
     await briefing
-      .locator('[data-rec-id="rec-1"] button', { hasText: "Route on map" })
+      .locator('[data-rec-id="rec-1"] [data-papp-open-route="rec-1"]')
       .click();
+    await expect(briefing.locator('[data-papp-screen="route"]')).toBeVisible();
+    await expect(briefing.locator("[data-cross-app-map]")).toBeVisible();
     await expect(briefing.locator(".cabRouteBar")).toContainText("West Lake → Su Causeway");
     await expect(briefing.locator(".cabRouteBar")).toContainText(/2\.4\s*km/);
 

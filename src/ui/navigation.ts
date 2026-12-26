@@ -114,6 +114,7 @@ export const navigateActionSchema = z.strictObject({
   dynamicPrompt: safePromptSchema.optional(),
 });
 export const backActionSchema = z.strictObject({ type: z.literal("back") });
+export const forwardActionSchema = z.strictObject({ type: z.literal("forward") });
 export const openOverlayActionSchema = z
   .strictObject({ type: z.literal("openOverlay"), ...overlayBaseFields })
   .refine(confirmOk, confirmMsg);
@@ -135,6 +136,7 @@ export const openWorkspaceTaskActionSchema = z
 export const uiActionSchema = z.discriminatedUnion("type", [
   navigateActionSchema,
   backActionSchema,
+  forwardActionSchema,
   openOverlayActionSchema,
   closeOverlayActionSchema,
   openWorkspaceTaskActionSchema,
@@ -231,6 +233,7 @@ const strictUiActionSchema = z.union([
     dynamicPrompt: safePromptSchema.nullable(),
   }),
   backActionSchema,
+  forwardActionSchema,
   z
     .strictObject({
       type: z.literal("openOverlay"),
@@ -386,6 +389,7 @@ export type OverlayState = {
 };
 export type NavigationState = {
   stack: NavStackEntry[];
+  forwardStack?: NavStackEntry[];
   overlay: OverlayState | null;
 };
 export type ApplyActionResult = {
@@ -430,12 +434,38 @@ export const createNavigationState = (
         title: config?.views.find((v) => v.id === initialId)?.title ?? rootTitle,
       },
     ],
+    forwardStack: [],
     overlay: null,
   };
 };
 
 export const currentNavEntry = (state: NavigationState): NavStackEntry =>
   state.stack[state.stack.length - 1] ?? { viewId: "main", title: "Main" };
+
+export const canNavigateBack = (state: NavigationState): boolean =>
+  state.stack.length > 1;
+
+export const canNavigateForward = (state: NavigationState): boolean =>
+  (state.forwardStack?.length ?? 0) > 0;
+
+export function navigateForward(
+  state: NavigationState,
+  currentViewState?: ViewStateSnapshot,
+): { state: NavigationState; restoredState?: ViewStateSnapshot } {
+  const fwd = state.forwardStack ?? [];
+  if (fwd.length === 0) return { state };
+  const [nextEntry, ...restForward] = fwd;
+  const nextStack = state.stack.map((e, i) =>
+    i === state.stack.length - 1 && currentViewState
+      ? { ...e, savedState: cloneViewState(currentViewState) ?? e.savedState }
+      : e,
+  );
+  nextStack.push(nextEntry);
+  return {
+    state: { stack: nextStack, forwardStack: restForward, overlay: null },
+    restoredState: cloneViewState(nextEntry.savedState),
+  };
+}
 
 export function applyUiAction(
   state: NavigationState,
@@ -445,8 +475,23 @@ export function applyUiAction(
   const action = parseUiAction(rawAction);
   if (action.type === "openWorkspaceTask") return { state, crossAppAction: action };
   if (action.type === "closeOverlay")
-    return state.overlay ? { state: { stack: state.stack, overlay: null } } : { state };
-  if (action.type === "back") return navigateToBreadcrumb(state, state.stack.length - 2);
+    return state.overlay
+      ? {
+          state: {
+            stack: state.stack,
+            forwardStack: state.forwardStack ?? [],
+            overlay: null,
+          },
+        }
+      : { state };
+  if (action.type === "back")
+    return navigateToBreadcrumb(
+      state,
+      state.stack.length - 2,
+      opts?.currentViewState,
+    );
+  if (action.type === "forward")
+    return navigateForward(state, opts?.currentViewState);
   if (action.type === "navigate") {
     const target = opts?.config?.views.find((v) => v.id === action.viewId);
     if (opts?.config && !target) throw Error(`Unknown target view "${action.viewId}"`);
@@ -466,7 +511,7 @@ export function applyUiAction(
     };
     if (nextStack.length >= 12) nextStack[nextStack.length - 1] = entry;
     else nextStack.push(entry);
-    return { state: { stack: nextStack, overlay: null } };
+    return { state: { stack: nextStack, forwardStack: [], overlay: null } };
   }
   const target = action.viewId
     ? opts?.config?.views.find((v) => v.id === action.viewId)
@@ -476,6 +521,7 @@ export function applyUiAction(
   return {
     state: {
       stack: state.stack,
+      forwardStack: state.forwardStack ?? [],
       overlay: {
         id: `${action.kind}:${action.viewId ?? "panel"}:${Date.now()}`,
         kind: action.kind,
@@ -493,11 +539,19 @@ export function applyUiAction(
 export function navigateToBreadcrumb(
   state: NavigationState,
   index: number,
+  currentViewState?: ViewStateSnapshot,
 ): { state: NavigationState; restoredState?: ViewStateSnapshot } {
   if (index < 0 || index >= state.stack.length - 1) return { state };
-  const stack = state.stack.slice(0, index + 1);
+  const withSavedTop = state.stack.map((e, i) =>
+    i === state.stack.length - 1 && currentViewState
+      ? { ...e, savedState: cloneViewState(currentViewState) ?? e.savedState }
+      : e,
+  );
+  const stack = withSavedTop.slice(0, index + 1);
+  const popped = withSavedTop.slice(index + 1);
+  const forwardStack = [...popped, ...(state.forwardStack ?? [])].slice(0, 12);
   return {
-    state: { stack, overlay: null },
+    state: { stack, forwardStack, overlay: null },
     restoredState: cloneViewState(stack[stack.length - 1]?.savedState),
   };
 }

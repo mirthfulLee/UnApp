@@ -357,6 +357,143 @@ export function popDrilldownTo<TLevel extends string, TPayload = unknown>(
   };
 }
 
+export type DrilldownHistory<TLevel extends string, TPayload = unknown> = {
+  stack: DrilldownStack<TLevel, TPayload>;
+  forward: DrilldownStack<TLevel, TPayload>;
+};
+
+export function createDrilldownHistory<TLevel extends string, TPayload = unknown>(
+  rootLevel: TLevel,
+  rootTitle: string,
+): DrilldownHistory<TLevel, TPayload> {
+  return { stack: createDrilldownStack(rootLevel, rootTitle), forward: [] };
+}
+
+export function pushDrilldownHistory<TLevel extends string, TPayload = unknown>(
+  history: DrilldownHistory<TLevel, TPayload>,
+  next: { level: TLevel; title: string; payload?: TPayload },
+  currentSnapshot?: DrilldownListSnapshot,
+): DrilldownHistory<TLevel, TPayload> {
+  return {
+    stack: pushDrilldown(history.stack, next, currentSnapshot),
+    forward: [],
+  };
+}
+
+export function goBackDrilldownHistory<TLevel extends string, TPayload = unknown>(
+  history: DrilldownHistory<TLevel, TPayload>,
+  currentSnapshot?: DrilldownListSnapshot,
+): {
+  history: DrilldownHistory<TLevel, TPayload>;
+  restoredSnapshot?: DrilldownListSnapshot;
+  changed: boolean;
+} {
+  if (history.stack.length <= 1) return { history, changed: false };
+  const top = history.stack[history.stack.length - 1];
+  const savedTop: DrilldownEntry<TLevel, TPayload> = currentSnapshot
+    ? {
+        ...top,
+        savedSnapshot: {
+          ...currentSnapshot,
+          scrollTop: Number.isFinite(currentSnapshot.scrollTop)
+            ? Math.max(0, currentSnapshot.scrollTop)
+            : 0,
+          selectedIds: currentSnapshot.selectedIds?.slice(),
+        },
+      }
+    : top;
+  const { stack, restoredSnapshot } = popDrilldown(history.stack);
+  return {
+    history: {
+      stack,
+      forward: [savedTop, ...history.forward].slice(0, 12),
+    },
+    restoredSnapshot,
+    changed: true,
+  };
+}
+
+export function goForwardDrilldownHistory<TLevel extends string, TPayload = unknown>(
+  history: DrilldownHistory<TLevel, TPayload>,
+  currentSnapshot?: DrilldownListSnapshot,
+): {
+  history: DrilldownHistory<TLevel, TPayload>;
+  restoredSnapshot?: DrilldownListSnapshot;
+  changed: boolean;
+} {
+  if (history.forward.length === 0) return { history, changed: false };
+  const [nextEntry, ...restForward] = history.forward;
+  const updatedStack = history.stack.map((e, idx) =>
+    idx === history.stack.length - 1 && currentSnapshot
+      ? {
+          ...e,
+          savedSnapshot: {
+            ...currentSnapshot,
+            scrollTop: Number.isFinite(currentSnapshot.scrollTop)
+              ? Math.max(0, currentSnapshot.scrollTop)
+              : 0,
+            selectedIds: currentSnapshot.selectedIds?.slice(),
+          },
+        }
+      : e,
+  );
+  return {
+    history: {
+      stack: [...updatedStack, nextEntry],
+      forward: restForward,
+    },
+    restoredSnapshot: nextEntry.savedSnapshot
+      ? {
+          ...nextEntry.savedSnapshot,
+          selectedIds: nextEntry.savedSnapshot.selectedIds?.slice(),
+        }
+      : undefined,
+    changed: true,
+  };
+}
+
+export function jumpDrilldownHistory<TLevel extends string, TPayload = unknown>(
+  history: DrilldownHistory<TLevel, TPayload>,
+  index: number,
+  currentSnapshot?: DrilldownListSnapshot,
+): {
+  history: DrilldownHistory<TLevel, TPayload>;
+  restoredSnapshot?: DrilldownListSnapshot;
+  changed: boolean;
+} {
+  if (index < 0 || index >= history.stack.length - 1) return { history, changed: false };
+  const updatedStack = history.stack.map((e, idx) =>
+    idx === history.stack.length - 1 && currentSnapshot
+      ? {
+          ...e,
+          savedSnapshot: {
+            ...currentSnapshot,
+            scrollTop: Number.isFinite(currentSnapshot.scrollTop)
+              ? Math.max(0, currentSnapshot.scrollTop)
+              : 0,
+            selectedIds: currentSnapshot.selectedIds?.slice(),
+          },
+        }
+      : e,
+  );
+  const popped = updatedStack.slice(index + 1);
+  const nextStack = updatedStack.slice(0, index + 1);
+  const top = nextStack[nextStack.length - 1];
+  return {
+    history: {
+      stack: nextStack,
+      forward: [...popped, ...history.forward].slice(0, 12),
+    },
+    restoredSnapshot: top?.savedSnapshot
+      ? {
+          ...top.savedSnapshot,
+          selectedIds: top.savedSnapshot.selectedIds?.slice(),
+        }
+      : undefined,
+    changed: true,
+  };
+}
+
 export function isSafeInlineImageSrc(src?: string): boolean {
   if (!src) return false;
   return src.startsWith("data:image/") || src.startsWith("blob:") || src.startsWith("/");

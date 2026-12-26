@@ -22,7 +22,7 @@ export function Commands({
   const rows = actions.filter((a) =>
     help
       ? !!a.key
-      : !a.disabled &&
+      : (!a.disabled || a.showWhenDisabled) &&
         [a.label, a.group]
           .join(" ")
           .toLowerCase()
@@ -36,6 +36,7 @@ export function Commands({
         ?.scrollIntoView({ block: "nearest" });
   }, [index, query, help]);
   function run(a: Action) {
+    if (a.disabled) return;
     close();
     a.run();
   }
@@ -90,6 +91,7 @@ export function Commands({
           <button
             key={a.id}
             id={"cmd-" + i}
+            data-cmd-id={a.id}
             role={help ? undefined : "option"}
             tabIndex={help ? 0 : -1}
             aria-selected={help ? undefined : i === index}

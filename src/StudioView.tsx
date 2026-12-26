@@ -5,9 +5,12 @@ import { lang, tr, locale, local } from "./i18n.ts";
 import {
   lazy,
   Suspense,
+  useCallback,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -56,6 +59,8 @@ import { renderNode } from "./componentRegistry";
 import { readMiniBinding } from "./data/store";
 import {
   applyUiAction,
+  canNavigateBack,
+  canNavigateForward,
   createNavigationState,
   currentNavEntry,
   defaultNavigationForArchetype,
@@ -66,6 +71,8 @@ import {
   type UiAction,
   type ViewStateSnapshot,
 } from "./ui/navigation";
+import type { PAppRouteHandle } from "./pappRouter";
+import { PAppRouteBar } from "./PAppRouteBar";
 import type { ArchetypeId, HostConfirmAction, PatchOp } from "./ui/protocol";
 import type { ReasoningEffort } from "./protocol";
 import {
@@ -131,6 +138,7 @@ export function Studio({
   getScrollTop,
   setScrollTop,
   windowAgentId,
+  onRegisterRouteController,
 }: {
   task: Mini;
   update: Update;
@@ -153,6 +161,7 @@ export function Studio({
   getScrollTop?: () => number;
   setScrollTop?: (top: number) => void;
   windowAgentId?: string;
+  onRegisterRouteController?: (handle: PAppRouteHandle | null) => void;
 }) {
   const reports = useDeferredValue(true, !progressive);
   const [dialog, set] = useState<"limit" | "remove" | "row" | "undo">();
@@ -165,6 +174,31 @@ export function Studio({
   const [navState, setNavState] = useState<NavigationState>(() =>
     createNavigationState(t.navigation, t.title),
   );
+  const briefingHandleRef = useRef<PAppRouteHandle | null>(null);
+  const [briefingNavRev, setBriefingNavRev] = useState(0);
+  const handleBriefingRouteController = useCallback(
+    (handle: PAppRouteHandle | null) => {
+      const prev = briefingHandleRef.current;
+      briefingHandleRef.current = handle;
+      if (
+        Boolean(prev?.canGoBack) !== Boolean(handle?.canGoBack) ||
+        Boolean(prev?.canGoForward) !== Boolean(handle?.canGoForward) ||
+        prev?.activeScreen !== handle?.activeScreen ||
+        prev?.activeTitle !== handle?.activeTitle
+      ) {
+        setBriefingNavRev((n) => n + 1);
+      }
+    },
+    [],
+  );
+  const hasResearch = Boolean(t.research);
+  const prevHasResearchRef = useRef(hasResearch);
+  useEffect(() => {
+    if (prevHasResearchRef.current !== hasResearch) {
+      prevHasResearchRef.current = hasResearch;
+      setNavState(createNavigationState(t.navigation, t.title));
+    }
+  }, [hasResearch, t.navigation, t.title]);
   const detectedViewport = useViewport();
   const viewport = viewportProp ?? detectedViewport;
   const [boardLane, setBoardLane] = useState("");
@@ -391,10 +425,56 @@ export function Studio({
   }
 
   function handleBreadcrumb(index: number) {
-    const result = navigateToBreadcrumb(navState, index);
+    const result = navigateToBreadcrumb(navState, index, captureViewState());
     setNavState(result.state);
     if (result.restoredState) restoreViewState(result.restoredState);
   }
+
+  const executeUiActionRef = useRef(executeUiAction);
+  executeUiActionRef.current = executeUiAction;
+  const navStateRef = useRef(navState);
+  navStateRef.current = navState;
+  const studioCanBack = canNavigateBack(navState);
+  const studioCanForward = canNavigateForward(navState);
+
+  useLayoutEffect(() => {
+    if (!onRegisterRouteController) return;
+    if (hasResearch && isMainView && briefingHandleRef.current) {
+      onRegisterRouteController(briefingHandleRef.current);
+      return;
+    }
+    onRegisterRouteController({
+      canGoBack: studioCanBack,
+      canGoForward: studioCanForward,
+      goBack: () => {
+        if (!canNavigateBack(navStateRef.current)) return false;
+        executeUiActionRef.current({ type: "back" });
+        return true;
+      },
+      goForward: () => {
+        if (!canNavigateForward(navStateRef.current)) return false;
+        executeUiActionRef.current({ type: "forward" });
+        return true;
+      },
+      activeScreen: activeNav.viewId,
+      activeTitle: activeNav.title,
+    });
+  }, [
+    onRegisterRouteController,
+    hasResearch,
+    isMainView,
+    briefingNavRev,
+    studioCanBack,
+    studioCanForward,
+    activeNav.viewId,
+    activeNav.title,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      onRegisterRouteController?.(null);
+    };
+  }, [onRegisterRouteController]);
 
   const streamBusyMsg = local(
     "Finishing interface build… Your draft stays intact and can be saved once ready.",
@@ -1458,6 +1538,25 @@ export function Studio({
       data-overlay-open={navState.overlay ? navState.overlay.kind : "none"}
     >
       <div className="stMainSurface" hidden={!isMainView}>
+        {!t.research && studioCanForward && (
+          <PAppRouteBar
+            breadcrumbs={navState.stack.map((entry, idx) => ({
+              title: entry.title,
+              index: idx,
+              isCurrent: idx === navState.stack.length - 1,
+            }))}
+            canGoBack={studioCanBack}
+            canGoForward={studioCanForward}
+            hasHistory
+            backClassName="stBackBtn"
+            crumbsClassName="stBreadcrumbs"
+            crumbBtnClassName="stCrumbBtn"
+            backAriaLabel={local("Back", "返回")}
+            onBack={() => executeUiAction({ type: "back" })}
+            onForward={() => executeUiAction({ type: "forward" })}
+            onBreadcrumb={handleBreadcrumb}
+          />
+        )}
         {streaming && (
           <div className="stStreamBanner" role="status" data-stream-status="streaming">
             <span>
@@ -1478,6 +1577,9 @@ export function Studio({
               density={(t as ChoiceApp).density}
               onInteractionStateChange={handlePAppInteractionChange}
               onAskPa={onAskPa}
+              onRegisterRouteController={handleBriefingRouteController}
+              getScrollTop={getScrollTop}
+              setScrollTop={setScrollTop}
             />
           </Suspense>
         )}
@@ -1734,6 +1836,7 @@ export function Studio({
             onAction={executeUiAction}
             onBreadcrumb={handleBreadcrumb}
             onTriageRow={quickSetStatus}
+            canGoForward={studioCanForward}
           />
         </Suspense>
       )}

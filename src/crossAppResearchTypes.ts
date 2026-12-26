@@ -1,4 +1,9 @@
 import type { WeatherForecastResult } from "./servicePluginTypes.ts";
+import {
+  createPAppRouteHistory,
+  normalizePAppRouteHistory,
+  type PAppRouteHistory,
+} from "./pappRouter.ts";
 
 export type ResearchProgressUpdate = {
   stage: "decompose" | "weather" | "guides" | "maps" | "enrich" | "synthesize";
@@ -90,6 +95,7 @@ export type PAppInteractionState = {
   shortlistedIds: string[];
   activeDetailItemId: string | null;
   activeRoute: { itemId: string; mode: PAppTravelMode } | null;
+  routeHistory?: PAppRouteHistory;
   lastPaActionSummary?: string;
   lastPaActionAt?: string;
 };
@@ -128,6 +134,10 @@ export const SUPPORTED_PAPP_ACTIONS = [
   "open_detail",
   "close_detail",
   "plan_route",
+  "open_compare",
+  "navigate_route",
+  "go_back",
+  "go_forward",
   "upsert_items",
   "remove_items",
   "update_banner",
@@ -153,6 +163,15 @@ export function defaultPAppInteractionState(
     existing?.sortBy ?? prefs?.sortBy ?? research?.suggestedSortBy ?? "recommended";
   const sortBy = rawSort === "distance" && !hasDist ? "recommended" : rawSort;
 
+  const rootTitle =
+    research?.headline ||
+    research?.anchor?.displayName ||
+    research?.weather?.city ||
+    "Overview";
+  const routeHistory = existing?.routeHistory
+    ? normalizePAppRouteHistory(existing.routeHistory, rootTitle)
+    : createPAppRouteHistory(rootTitle);
+
   return {
     activeCategoryFilter: existing?.activeCategoryFilter ?? "",
     activeEnvFilter: existing?.activeEnvFilter ?? "all",
@@ -163,6 +182,7 @@ export function defaultPAppInteractionState(
       : [],
     activeDetailItemId: existing?.activeDetailItemId ?? null,
     activeRoute: existing?.activeRoute ? { ...existing.activeRoute } : null,
+    routeHistory,
     ...(existing?.lastPaActionSummary
       ? { lastPaActionSummary: existing.lastPaActionSummary }
       : {}),

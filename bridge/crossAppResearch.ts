@@ -1882,6 +1882,21 @@ export async function actuatePAppWithProvider(
           ? { assistantActionSummary: act.assistantActionSummary }
           : { assistantActionSummary: parsed.data.assistantActionSummary }),
       });
+    } else if (act.type === "open_compare") {
+      normalizedActions.push({
+        type: "open_compare",
+        ...(act.itemIds && act.itemIds.length > 0 ? { itemIds: act.itemIds } : {}),
+      });
+    } else if (act.type === "navigate_route") {
+      normalizedActions.push({
+        type: "navigate_route",
+        screen: act.screen,
+        ...(act.itemId ? { itemId: act.itemId } : {}),
+        ...(act.travelMode ? { travelMode: act.travelMode } : {}),
+        ...(act.itemIds && act.itemIds.length > 0 ? { itemIds: act.itemIds } : {}),
+        ...(act.url ? { url: act.url } : {}),
+        ...(act.title ? { title: act.title } : {}),
+      });
     } else if (act.type === "upsert_items") {
       // Sanitize & auto-geocode any newly upserted spatial items
       const sanitizedItems = act.items.map((it, idx) =>

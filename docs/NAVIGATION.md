@@ -2,16 +2,25 @@
 
 [Back to README](../README.md) · [Docs Index](README.md) · [简体中文](NAVIGATION.zh-CN.md)
 
-UnApp micro-apps are not limited to a single static canvas. The declarative navigation layer provides **multi-view navigation**, a **zero-remount back stack with `ViewState` preservation**, **controlled overlays (`modal` / `drawer` / `confirm`)**, **cross-app workspace jumps with one-click return**, and **on-demand local dynamic sub-surface streaming**.
+UnApp PApps are not limited to a single static canvas. The unified intra-PApp router and declarative navigation layer provide **browser-style Back / Forward screen history per PApp**, **dedicated full-stage multi-page flows** (`Home → Detail → Route / Reader / Compare`), **zero-remount `ViewState` & scroll preservation**, **controlled overlays (`modal` / `drawer` / `confirm`)**, **cross-app workspace jumps with one-click return**, and **on-demand local dynamic sub-surface streaming**.
 
-## 1. Pure Declarative Protocol (`src/ui/navigation.ts`)
+## 1. Unified Intra-PApp Back / Forward Router (`src/pappRouter.ts`, `src/PAppRouteBar.tsx`, `src/ui/navigation.ts`)
 
-Zero React, DOM, storage, or i18n side effects:
+Zero React, DOM, storage, or i18n side effects in the pure router and protocol layers:
 
+- **Per-PApp History Stack (`routeHistory` + `index`)**: Every PApp (and each pane independently inside Split View) maintains its own Back / Forward screen stack. Navigating deeper slices any stale forward tail and snapshots the outgoing screen's scroll position and filters; going **Back** (`←`, `Cmd+[`, `Alt+←`, or mouse back button) preserves forward history so **Forward** (`→`, `Cmd+]`, `Alt+→`, or mouse forward button) works immediately afterward. Clicking any breadcrumb jumps directly to that level cleanly.
+- **Auto-Hiding Intra-PApp Route Bar (`src/PAppRouteBar.tsx`)**: Hidden at the root screen when no forward history exists so single-screen views stay minimal; automatically appears with `←` Back, `→` Forward, and clickable multi-level breadcrumbs whenever you navigate inside a PApp.
+- **Dedicated Multi-Page Screens in Interactive PApps (`src/CrossAppBriefing.tsx`, `src/CrossAppBriefingScreens.tsx`)**:
+  - **Home (`home`)**: Compact context/weather strip, `Cards ⇄ Map ⇄ Shortlist` switcher, filters/sorting, and scannable cards with zero bottom-appended inline detail/route panels.
+  - **Item Detail (`detail`)**: Full-stage detail screen with structured highlights, practical info, shortlist toggle, sibling item stepper, and next-level triggers to **View Map & Route →** or **Read Source Guide →**.
+  - **Route & Navigation (`route`)**: Full-width interactive Leaflet map (`isolation: isolate; z-index: 0`), zero-token driving/cycling/walking route polylines, distance/duration stat cards, and external AMap / Google Maps launch links.
+  - **Guide Reader (`reader`)**: Ad-free in-app article typography view with instant excerpt fallback and external link icon.
+  - **Side-by-Side Compare (`compare`)**: Structured comparison matrix for shortlisted items with 1-click jump to any item's Detail or Route screen.
+- **Dual-Actor Route Co-Operation (`pappState.activeRoute` & `pappActions`)**: The PA sees the user's live `activeRoute` (`screen`, `title`, `itemId`, `breadcrumbs`, `canGoBack`, `canGoForward`) and can route directly inside the active PApp via declarative actions (`open_detail`, `plan_route`, `open_compare`, `navigate_route`, `go_back`, `go_forward`) while keeping Back/Forward history intact.
 - **Named Sub-Views (`ViewDefinition` / `views`)**: Apps declare named sub-views (`main`, `detail`, `compare`, `editor`, `custom`) with layouts, controlled slot components (`detailCard`, `compareGrid`, `triageBar`, `dynamicSlot`, `actionBar`, etc.), `DataBinding` declarations, and whitelisted `actions`.
 - **Whitelisted `UiAction` union**:
-  - `navigate`: `{ type: "navigate", viewId, label?, params?, dynamicPrompt? }` — pushes onto the in-app `navStack`, snapshots the current `ViewState` (search, filters, month, sort order, selection, and `scrollTop`), and renders breadcrumbs.
-  - `back`: `{ type: "back" }` — pops the `navStack` and restores the previous view's exact `ViewState` and scroll position without remounting the underlying main surface.
+  - `navigate`: `{ type: "navigate", viewId, label?, params?, dynamicPrompt? }` — pushes onto the in-app `navStack`, snapshots the current `ViewState` (search, filters, month, sort order, selection, and `scrollTop`), clears stale forward entries, and renders breadcrumbs.
+  - `back` / `forward`: `{ type: "back" }` / `{ type: "forward" }` — steps backward or forward across the in-app history stack while restoring each screen's exact `ViewState` and scroll position without remounting the underlying main surface.
   - `openOverlay`: `{ type: "openOverlay", kind: "modal" | "drawer" | "confirm", title, viewId?, body?, params?, confirmHostAction?, dynamicPrompt? }` — opens a controlled Radix Dialog layer without touching `navStack` or remounting the underlying main view.
   - `closeOverlay`: `{ type: "closeOverlay" }` — dismisses the active overlay cleanly (ESC, backdrop click, close button, or action).
   - `openWorkspaceTask`: `{ type: "openWorkspaceTask", targetTaskId?, targetPinName?, params? }` — jumps to another active/pinned workspace app with read-only context params (e.g., `search`, `filter_*`) and displays a top cross-app return banner to jump back to the origin app and state.

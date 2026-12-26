@@ -8,6 +8,7 @@ import { active } from "./model";
 import type { Decision, Report } from "./collaboration";
 import type { PAppInteractionState } from "./crossAppResearchTypes";
 import type { LiveSurfaceState } from "./surfaceContext";
+import type { PAppRouteHandle } from "./pappRouter";
 import type { Update } from "./ui";
 
 const CrossAppBriefing = lazy(() =>
@@ -33,11 +34,17 @@ export function DecisionBoard({
   update,
   onSurfaceStateChange,
   onAskPa,
+  onRegisterRouteController,
+  getScrollTop,
+  setScrollTop,
 }: {
   task: Decision;
   update: Update;
   onSurfaceStateChange?: (state: LiveSurfaceState) => void;
   onAskPa?: (prompt: string) => void;
+  onRegisterRouteController?: (handle: PAppRouteHandle | null) => void;
+  getScrollTop?: () => number;
+  setScrollTop?: (top: number) => void;
 }) {
   const { plan: p, summary, reports } = t;
   function edit(fn: (task: Decision) => void) {
@@ -80,6 +87,9 @@ export function DecisionBoard({
             research={t.research}
             onInteractionStateChange={handlePAppInteractionChange}
             onAskPa={onAskPa}
+            onRegisterRouteController={onRegisterRouteController}
+            getScrollTop={getScrollTop}
+            setScrollTop={setScrollTop}
           />
         </Suspense>
       )}

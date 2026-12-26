@@ -9,6 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Intra-PApp Multi-Page Router, Dedicated Sub-Screens & Native Back / Forward Shortcuts (`src/pappRouter.ts`, `src/PAppRouteBar.tsx`, `src/CrossAppBriefingScreens.tsx`, `src/ui/navigation.ts`)**:
+  - Added a unified per-`PApp` (and per-pane in Split View) Back / Forward route history stack (`pushPAppRoute`, `goBackPAppRoute`, `goForwardPAppRoute`, `jumpToPAppBreadcrumb`) preserving filter, sort, shortlist, and scroll state across every transition.
+  - Upgraded `CrossAppBriefing` from bottom-appended inline detail/route panels to true full-stage multi-page routing (`Home → Detail → Route / Reader / Compare`) with a sleek auto-hiding top route bar (`←`, `→`, and clickable multi-level breadcrumbs).
+  - Extended `StudioView`, `StudioOverlays`, `AppDrilldownViews` (`shop`, `web`, `mail`), and `Navigation` (`nav`) to share full Back and Forward history parity through the same unified route controller.
+  - Rebound **Previous screen / 上一个界面** and **Next screen / 下一个界面** in the Command Palette (`⌘K`) and keyboard shortcuts to intra-`PApp` Back / Forward (`⌘[` / `⌘]` on macOS, `Alt+←` / `Alt+→` cross-platform, plus mouse back/forward buttons inside the PApp stage), showing clear disabled states when at history boundaries, and removed the obsolete `Close & archive` (`⌥⇧X`) command from the Command Palette.
+  - Extended Dual-Actor `pappState.activeRoute` (`screen`, `title`, `itemId`, `breadcrumbs`, `canGoBack`, `canGoForward`) and declarative `pappActions` (`open_detail`, `plan_route`, `open_compare`, `navigate_route`, `go_back`, `go_forward`) so the PA can route screens directly inside the active `PApp` while preserving user Back / Forward history.
 - **Desktop Right-Edge Turn & Color-Coded Snapshot Scrubber Rail & Role-Free Clean History (`src/PAppTimelineRail.tsx`, `src/TranscriptModal.tsx`)**:
   - Added a lazy-loaded desktop (`> 720px`) right-edge vertical scrubber rail on active `PApp` panes (both primary and Split View) distinguishing ordinary turns (compact grey ticks) from named **Snapshots** (emerald ticks for user snapshots, amber ticks for PA auto-snapshots).
   - Hovering or scrubbing ticks opens a portaled, viewport-clamped floating preview card (`z-index: 1450`) showing adjacent turns and bold user intent paired with soft muted PA outcome copy—with zero `"You"` / `"PA"` speaker header labels—plus 1-click **Preview**, **Save snapshot**, **Fork**, and **Return to latest** actions.

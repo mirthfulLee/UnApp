@@ -9,6 +9,16 @@ import {
   type PAppViewMode,
   type ResearchVenueRecommendation,
 } from "./crossAppResearchTypes.ts";
+import {
+  createPAppRouteHistory,
+  currentPAppRoute,
+  goBackPAppRoute,
+  goForwardPAppRoute,
+  jumpToPAppBreadcrumb,
+  normalizePAppRouteHistory,
+  pushPAppRoute,
+  reconcilePAppRouteHistory,
+} from "./pappRouter.ts";
 
 export { SUPPORTED_PAPP_ACTIONS, defaultPAppInteractionState };
 export const MAX_CARD_SUMMARY_ZH_CHARS = 56;
@@ -258,6 +268,18 @@ export type PAppAction =
   | { type: "open_detail"; itemId: string }
   | { type: "close_detail" }
   | { type: "plan_route"; itemId: string; travelMode?: PAppTravelMode }
+  | { type: "open_compare"; itemIds?: string[] }
+  | {
+      type: "navigate_route";
+      screen: "home" | "detail" | "route" | "reader" | "compare";
+      itemId?: string;
+      travelMode?: PAppTravelMode;
+      itemIds?: string[];
+      url?: string;
+      title?: string;
+    }
+  | { type: "go_back" }
+  | { type: "go_forward" }
   | { type: "upsert_items"; items: PAppUpsertItem[] }
   | { type: "remove_items"; itemIds: string[] }
   | {
@@ -271,6 +293,7 @@ const VALID_ENVS = new Set(["all", "indoor", "outdoor", "mixed"]);
 const VALID_VIEW_MODES = new Set(["cards", "map", "shortlist"]);
 const VALID_SHORTLIST_MODES = new Set(["replace", "add", "remove"]);
 const VALID_TRAVEL_MODES = new Set(["driving", "cycling", "walking"]);
+const VALID_ROUTE_SCREENS = new Set(["home", "detail", "route", "reader", "compare"]);
 
 const isStr = (v: unknown, max = 160): v is string =>
   typeof v === "string" && v.length <= max;
@@ -345,6 +368,40 @@ export function parsePAppActions(raw: unknown): PAppAction[] {
             ...(tm ? { travelMode: tm } : {}),
           });
         }
+        break;
+      case "open_compare": {
+        const ids = r.itemIds !== undefined ? parseIdList(r.itemIds) : undefined;
+        out.push({
+          type: "open_compare",
+          ...(ids && ids.length > 0 ? { itemIds: ids } : {}),
+        });
+        break;
+      }
+      case "navigate_route": {
+        if (typeof r.screen === "string" && VALID_ROUTE_SCREENS.has(r.screen)) {
+          const tm =
+            typeof r.travelMode === "string" && VALID_TRAVEL_MODES.has(r.travelMode)
+              ? (r.travelMode as PAppTravelMode)
+              : undefined;
+          const ids = r.itemIds !== undefined ? parseIdList(r.itemIds) : undefined;
+          const safeUrl = isSafeHttpUrl(r.url) ? r.url.trim() : undefined;
+          out.push({
+            type: "navigate_route",
+            screen: r.screen as "home" | "detail" | "route" | "reader" | "compare",
+            ...(isNonEmptyStr(r.itemId, 48) ? { itemId: r.itemId.trim() } : {}),
+            ...(tm ? { travelMode: tm } : {}),
+            ...(ids && ids.length > 0 ? { itemIds: ids } : {}),
+            ...(safeUrl ? { url: safeUrl } : {}),
+            ...(isNonEmptyStr(r.title, 60) ? { title: r.title.trim() } : {}),
+          });
+        }
+        break;
+      }
+      case "go_back":
+        out.push({ type: "go_back" });
+        break;
+      case "go_forward":
+        out.push({ type: "go_forward" });
         break;
       case "upsert_items": {
         if (!Array.isArray(r.items) || r.items.length === 0 || r.items.length > 6) break;
@@ -448,6 +505,29 @@ export function applyPAppActions(
     ...nextResearch,
     interactionState: currentState ?? nextResearch.interactionState,
   });
+  const rootTitle =
+    nextResearch.headline ||
+    nextResearch.anchor?.displayName ||
+    nextResearch.weather?.city ||
+    (lang === "zh" ? "精选推荐" : "Overview");
+  let routeHistory = nextState.routeHistory
+    ? normalizePAppRouteHistory(nextState.routeHistory, rootTitle)
+    : createPAppRouteHistory(rootTitle);
+
+  const syncLegacyFieldsFromRoute = () => {
+    const cur = currentPAppRoute(routeHistory);
+    if (cur.kind === "detail" && cur.itemId) {
+      nextState.activeDetailItemId = cur.itemId;
+    } else if (cur.kind === "home") {
+      nextState.activeDetailItemId = null;
+    }
+    if (cur.kind === "route" && cur.itemId) {
+      nextState.activeRoute = {
+        itemId: cur.itemId,
+        mode: cur.travelMode ?? nextState.activeRoute?.mode ?? "driving",
+      };
+    }
+  };
 
   const parts: string[] = [];
   let explicitSummary: string | undefined;
@@ -539,33 +619,187 @@ export function applyPAppActions(
       case "open_detail": {
         const match = nextResearch.recommendations.find((r) => r.id === action.itemId);
         if (match) {
+          const title = match.title || match.name;
           nextState.activeDetailItemId = match.id;
+          routeHistory = pushPAppRoute(routeHistory, {
+            kind: "detail",
+            itemId: match.id,
+            title,
+          });
           parts.push(
             lang === "zh"
-              ? `展开「${match.title || match.name}」详情`
-              : `Opened "${match.title || match.name}" details`,
+              ? `打开「${title}」详情界面`
+              : `Opened "${title}" detail screen`,
           );
         }
         break;
       }
       case "close_detail": {
         nextState.activeDetailItemId = null;
-        parts.push(lang === "zh" ? "收起详情抽屉" : "Closed detail drawer");
+        if (currentPAppRoute(routeHistory).kind === "detail") {
+          const back = goBackPAppRoute(routeHistory);
+          routeHistory = back.changed
+            ? back.history
+            : jumpToPAppBreadcrumb(routeHistory, 0).history;
+        }
+        parts.push(lang === "zh" ? "返回上一界面" : "Closed detail screen");
         break;
       }
       case "plan_route": {
         const match = nextResearch.recommendations.find((r) => r.id === action.itemId);
         if (match) {
           const mode: PAppTravelMode = action.travelMode ?? "driving";
+          const title = match.title || match.name;
           nextState.activeRoute = { itemId: match.id, mode };
           if (typeof match.lat === "number" && typeof match.lng === "number") {
             nextState.viewMode = "map";
           }
+          routeHistory = pushPAppRoute(routeHistory, {
+            kind: "route",
+            itemId: match.id,
+            travelMode: mode,
+            title: lang === "zh" ? `路线规划 · ${title}` : `Route · ${title}`,
+          });
           const modeZh = mode === "walking" ? "步行" : mode === "cycling" ? "骑行" : "驾车";
           parts.push(
             lang === "zh"
-              ? `规划去「${match.title || match.name}」的${modeZh}路线`
-              : `Planned ${mode} route to "${match.title || match.name}"`,
+              ? `规划去「${title}」的${modeZh}路线`
+              : `Planned ${mode} route to "${title}"`,
+          );
+        }
+        break;
+      }
+      case "open_compare": {
+        const validIds = new Set(nextResearch.recommendations.map((r) => r.id));
+        const requested = (action.itemIds ?? []).filter((id) => validIds.has(id));
+        const shortlisted = nextState.shortlistedIds.filter((id) => validIds.has(id));
+        const ids =
+          requested.length >= 2
+            ? requested
+            : shortlisted.length >= 2
+              ? shortlisted
+              : nextResearch.recommendations.slice(0, 4).map((r) => r.id);
+        if (ids.length >= 2) {
+          routeHistory = pushPAppRoute(routeHistory, {
+            kind: "compare",
+            itemIds: ids,
+            title:
+              lang === "zh"
+                ? `方案对比 (${ids.length})`
+                : `Compare (${ids.length})`,
+          });
+          parts.push(
+            lang === "zh"
+              ? `打开 ${ids.length} 项方案对比页`
+              : `Opened comparison screen (${ids.length} items)`,
+          );
+        }
+        break;
+      }
+      case "navigate_route": {
+        if (action.screen === "home") {
+          routeHistory = jumpToPAppBreadcrumb(routeHistory, 0).history;
+          nextState.activeDetailItemId = null;
+          parts.push(lang === "zh" ? "返回列表首页" : "Returned to overview screen");
+        } else if (action.screen === "detail" && action.itemId) {
+          const match = nextResearch.recommendations.find((r) => r.id === action.itemId);
+          if (match) {
+            const title = action.title || match.title || match.name;
+            nextState.activeDetailItemId = match.id;
+            routeHistory = pushPAppRoute(routeHistory, {
+              kind: "detail",
+              itemId: match.id,
+              title,
+            });
+            parts.push(
+              lang === "zh"
+                ? `跳转到「${title}」详情页`
+                : `Navigated to "${title}" detail`,
+            );
+          }
+        } else if (action.screen === "route" && action.itemId) {
+          const match = nextResearch.recommendations.find((r) => r.id === action.itemId);
+          if (match) {
+            const mode: PAppTravelMode = action.travelMode ?? "driving";
+            const title = action.title || match.title || match.name;
+            nextState.activeRoute = { itemId: match.id, mode };
+            routeHistory = pushPAppRoute(routeHistory, {
+              kind: "route",
+              itemId: match.id,
+              travelMode: mode,
+              title: lang === "zh" ? `路线规划 · ${title}` : `Route · ${title}`,
+            });
+            parts.push(
+              lang === "zh"
+                ? `跳转到「${title}」路线页`
+                : `Navigated to "${title}" route`,
+            );
+          }
+        } else if (action.screen === "compare") {
+          const validIds = new Set(nextResearch.recommendations.map((r) => r.id));
+          const requested = (action.itemIds ?? []).filter((id) => validIds.has(id));
+          const shortlisted = nextState.shortlistedIds.filter((id) => validIds.has(id));
+          const ids =
+            requested.length >= 2
+              ? requested
+              : shortlisted.length >= 2
+                ? shortlisted
+                : nextResearch.recommendations.slice(0, 4).map((r) => r.id);
+          if (ids.length >= 2) {
+            routeHistory = pushPAppRoute(routeHistory, {
+              kind: "compare",
+              itemIds: ids,
+              title:
+                action.title ||
+                (lang === "zh"
+                  ? `方案对比 (${ids.length})`
+                  : `Compare (${ids.length})`),
+            });
+            parts.push(
+              lang === "zh"
+                ? `跳转到 ${ids.length} 项对比页`
+                : `Navigated to compare screen (${ids.length})`,
+            );
+          }
+        } else if (action.screen === "reader" && action.url && isSafeHttpUrl(action.url)) {
+          const title =
+            action.title || (lang === "zh" ? "攻略正文" : "Source Guide");
+          routeHistory = pushPAppRoute(routeHistory, {
+            kind: "reader",
+            url: action.url,
+            ...(action.itemId ? { itemId: action.itemId } : {}),
+            title,
+          });
+          parts.push(
+            lang === "zh"
+              ? `打开「${title}」阅读页`
+              : `Opened "${title}" reader`,
+          );
+        }
+        break;
+      }
+      case "go_back": {
+        const res = goBackPAppRoute(routeHistory);
+        routeHistory = res.history;
+        syncLegacyFieldsFromRoute();
+        if (res.changed) {
+          parts.push(
+            lang === "zh"
+              ? `返回上一界面「${res.entry.title}」`
+              : `Went back to "${res.entry.title}"`,
+          );
+        }
+        break;
+      }
+      case "go_forward": {
+        const res = goForwardPAppRoute(routeHistory);
+        routeHistory = res.history;
+        syncLegacyFieldsFromRoute();
+        if (res.changed) {
+          parts.push(
+            lang === "zh"
+              ? `前进到「${res.entry.title}」`
+              : `Went forward to "${res.entry.title}"`,
           );
         }
         break;
@@ -630,6 +864,10 @@ export function applyPAppActions(
         if (nextState.activeRoute && drop.has(nextState.activeRoute.itemId)) {
           nextState.activeRoute = null;
         }
+        routeHistory = reconcilePAppRouteHistory(
+          routeHistory,
+          new Set(nextResearch.recommendations.map((r) => r.id)),
+        );
         const removed = before - nextResearch.recommendations.length;
         if (removed > 0) {
           parts.push(lang === "zh" ? `移除 ${removed} 项` : `Removed ${removed} items`);
@@ -670,6 +908,7 @@ export function applyPAppActions(
         : "PA updated this PApp";
 
   const summary = explicitSummary || fallbackSummary;
+  nextState.routeHistory = routeHistory;
   nextState.lastPaActionSummary = summary;
   nextState.lastPaActionAt = opts.nowIso ?? new Date().toISOString();
   nextResearch.interactionState = nextState;
