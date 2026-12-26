@@ -2,12 +2,14 @@ import type { Command } from "../src/protocol.ts";
 import type { PublicServicePlugin } from "../src/servicePluginTypes.ts";
 import type { ActiveSurfaceContext } from "../src/surfaceContext.ts";
 import type { ArchetypeId } from "../src/ui/protocol.ts";
+import { getCommandResearch } from "./crossAppResearch.ts";
 import { listServicePlugins } from "./servicePlugins.ts";
 
 type AppDefinition = NonNullable<Command["app"]>;
 
 export const MAX_DATASET_DIGEST_CHARS = 1200;
 export const MAX_SURFACE_OUTLINE_CHARS = 1000;
+export const MAX_RESEARCH_DOSSIER_CHARS = 6000;
 export const DEFAULT_TOP_K_PLUGINS = 3;
 
 const SENSITIVE_KEY_RE = /token|secret|password|passwd|apikey|api_key|auth|cookie|credential|webhook/i;
@@ -421,6 +423,7 @@ function compactCommandPayload(
     selectedPlugins: SelectedPluginProjection[];
     archetypeHint: ClassicArchetypeHint;
     datasets?: readonly DatasetDigestInput[];
+    researchDossier?: string;
     mode: PrefixStablePromptMode;
   },
 ): Record<string, unknown> {
@@ -474,6 +477,13 @@ function compactCommandPayload(
       .slice(0, 3)
       .map((ds) => projectDatasetDigest(ds, MAX_DATASET_DIGEST_CHARS));
   }
+  if (opts.researchDossier?.trim()) {
+    const trimmed = opts.researchDossier.trim();
+    payload.researchDossier =
+      trimmed.length <= MAX_RESEARCH_DOSSIER_CHARS
+        ? trimmed
+        : trimmed.slice(0, MAX_RESEARCH_DOSSIER_CHARS - 1) + "…";
+  }
   return payload;
 }
 
@@ -481,7 +491,7 @@ function compactCommandPayload(
  * Prefix-Cache friendly prompt builder (R22):
  * - Static prefix is 100% deterministic and byte-identical across consecutive turns.
  * - Dynamic tail contains only Top-K (1-3) relevant enabled plugins, compact surface outline,
- *   bounded dataset sample digests, and pruned command state.
+ *   bounded dataset sample digests, optional cross-app research dossier, and pruned command state.
  */
 export function buildPrefixStablePrompt(opts: {
   mode: PrefixStablePromptMode;
@@ -489,6 +499,7 @@ export function buildPrefixStablePrompt(opts: {
   staticPrefixOverride?: string;
   enabledPlugins?: readonly PublicServicePlugin[];
   datasets?: readonly DatasetDigestInput[];
+  researchDossier?: string;
   topKPlugins?: number;
   env?: NodeJS.ProcessEnv;
 }): PrefixStablePromptResult {
@@ -510,11 +521,13 @@ export function buildPrefixStablePrompt(opts: {
   );
 
   const archetypeHint = detectClassicArchetypeHint(opts.data.text);
+  const attachedResearch = opts.researchDossier ?? getCommandResearch(opts.data)?.dossierText;
 
   const dynamicObj = compactCommandPayload(opts.data, {
     selectedPlugins,
     archetypeHint,
     datasets: opts.datasets,
+    researchDossier: attachedResearch,
     mode: effectiveMode,
   });
 

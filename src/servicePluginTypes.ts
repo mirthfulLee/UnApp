@@ -259,6 +259,7 @@ export type SearchResultItem = {
   source?: string;
   publishedAt?: string;
   score?: number;
+  contentExcerpt?: string;
   extra?: Record<string, string | number | boolean>;
 };
 
@@ -378,8 +379,29 @@ export type MailMessageDetail = {
   source: string;
 };
 
+export type WeatherDaySummary = {
+  date: string;
+  weekdayZh?: string;
+  weekdayEn?: string;
+  tempMin: number;
+  tempMax: number;
+  apparentMin?: number;
+  apparentMax?: number;
+  weatherCode: number;
+  condition: string;
+  conditionZh?: string;
+  conditionEn?: string;
+  precipitationProb?: number;
+  precipitationMm?: number;
+  windSpeedMax?: number;
+  comfortHintZh?: string;
+  comfortHintEn?: string;
+};
+
 export type WeatherForecastResult = {
   city: string;
+  resolvedQuery?: string;
+  geocoder?: string;
   lat: number;
   lng: number;
   unit: "C" | "F";
@@ -390,15 +412,12 @@ export type WeatherForecastResult = {
     windSpeed?: number;
     weatherCode: number;
     condition: string;
+    conditionZh?: string;
+    conditionEn?: string;
   };
-  daily: Array<{
-    date: string;
-    tempMin: number;
-    tempMax: number;
-    weatherCode: number;
-    condition: string;
-    precipitationProb?: number;
-  }>;
+  daily: WeatherDaySummary[];
+  today?: WeatherDaySummary;
+  tomorrow?: WeatherDaySummary;
   source: string;
 };
 

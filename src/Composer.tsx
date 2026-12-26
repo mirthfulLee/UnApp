@@ -299,9 +299,7 @@ export function Composer({
         " · " +
         source(running.source) +
         " · " +
-        tr("正在处理…") +
-        " " +
-        running.text
+        (q.streamProgress || tr("正在处理…") + " " + running.text)
       : q.held && !q.paused
         ? local("Waiting for your edit", "正在等待编辑完成")
         : task

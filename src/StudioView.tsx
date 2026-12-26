@@ -99,6 +99,9 @@ const DocSurface = lazy(() =>
 const ChartSurface = lazy(() =>
   import("./StudioDailyViews").then((m) => ({ default: m.ChartSurface })),
 );
+const CrossAppBriefing = lazy(() =>
+  import("./CrossAppBriefing").then((m) => ({ default: m.CrossAppBriefing })),
+);
 
 const tones = ["#11816a", "#4872bd", "#d38b2a", "#a06786", "#50888d"];
 const navTitle = (raw: string | undefined, fallback: string) =>
@@ -1442,6 +1445,11 @@ export function Studio({
               </button>
             )}
           </div>
+        )}
+        {t.research && (
+          <Suspense fallback={null}>
+            <CrossAppBriefing research={t.research} />
+          </Suspense>
         )}
         <div className="stTop">
           <div>

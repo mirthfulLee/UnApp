@@ -19,7 +19,7 @@ export type DatasetStatus = z.infer<typeof datasetStatusSchema>;
 export const datasetSourceSchema = z
   .string()
   .regex(
-    /^(?:local|mcp:(?:mail|calendar|map|files|road|local-files|github):[a-z][a-zA-Z0-9_-]{0,39}|discover:(?:repositories|webSearch|findPlace|planRoute|products))$/,
+    /^(?:local|research:bundle|mcp:(?:mail|calendar|map|files|road|local-files|github):[a-z][a-zA-Z0-9_-]{0,39}|discover:(?:repositories|webSearch|findPlace|planRoute|products))$/,
   );
 export type DatasetSource = z.infer<typeof datasetSourceSchema>;
 
@@ -36,6 +36,7 @@ export const datasetSchemaKind = z.enum([
   "products",
   "workspaceFiles",
   "githubItems",
+  "research",
 ]);
 
 export const datasetSchemaSummary = z.strictObject({

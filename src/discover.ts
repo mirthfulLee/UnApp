@@ -287,6 +287,16 @@ export function localDiscovery(raw: string): Goal | undefined {
     )
   )
     return;
+  // Never hijack multi-intent, weather+activity, or recommendation/guide requests into a bare single-plugin web search shell
+  const isCompoundOrRec =
+    /(?:天气|气温|下雨|预报).*(?:活动|推荐|攻略|小红书|知乎|好玩|去哪|打卡|逛)|(?:活动|推荐|攻略|小红书|知乎|好玩).*(?:天气|气温|下雨|预报)/.test(
+      text,
+    ) ||
+    (/(?:推荐|如何|怎么样|攻略|对比|规划|有什么.*(?:玩|活动))/.test(text) &&
+      /(?:小红书|知乎|攻略|附近|周边|活动|天气|好玩|打卡)/.test(text)) ||
+    (text.split(/[？?！!。]+/).filter((s) => s.trim().length >= 3).length >= 2 &&
+      /(?:天气|小红书|知乎|攻略|推荐|活动|对比|规划)/.test(text));
+  if (isCompoundOrRec) return;
   if (
     /^(?:查看邮件|打开邮箱|邮件收件箱|查收件箱|读邮件|我的邮件|check\s+(?:my\s+)?(?:mail|email|inbox)|open\s+(?:my\s+)?(?:mail|inbox)|read\s+emails?)$/i.test(
       text,

@@ -132,6 +132,10 @@ const eventObj = <K extends string, T extends z.ZodRawShape>(type: K, shape: T) 
     ...shape,
   });
 
+export const streamProgressEventSchema = eventObj("progress", {
+  stage: safeIdentifier(40),
+  label: z.string().max(160),
+});
 export const streamStartEventSchema = eventObj("start", {
   mode: z.enum(["create", "patch"]).optional(),
   provider: safeIdentifier(40).optional(),
@@ -142,6 +146,7 @@ export const streamOpEventSchema = eventObj("op", { op: streamOpSchema });
 export const streamCommitEventSchema = eventObj("commit", {
   usage: z.string().max(256).optional(),
   intent: z.unknown().optional(),
+  research: z.unknown().optional(),
 });
 export const streamAbortEventSchema = eventObj("abort", {
   reason: z.string().max(160).optional(),
@@ -152,6 +157,7 @@ export const streamErrorEventSchema = eventObj("error", {
 });
 
 export const streamEventSchema = z.discriminatedUnion("type", [
+  streamProgressEventSchema,
   streamStartEventSchema,
   streamOpEventSchema,
   streamCommitEventSchema,
@@ -331,7 +337,9 @@ export type StreamSession = {
   rejectedCount: number;
   provider?: string;
   usage?: string;
+  progressLabel?: string;
   committedIntent?: unknown;
+  committedResearch?: unknown;
   errorCode?: string;
   errorMessage?: string;
   abortReason?: string;
@@ -804,6 +812,10 @@ export function applyStreamEvent(
   if (event.seq <= session.lastSeq) return reject(session, "out_of_order_seq");
 
   switch (event.type) {
+    case "progress":
+      session.lastSeq = event.seq;
+      session.progressLabel = event.label;
+      return { accepted: true, event };
     case "start":
       if (session.status !== "idle")
         return reject(session, "invalid_event", "Stream already started");
@@ -848,6 +860,7 @@ export function applyStreamEvent(
       session.lastSeq = event.seq;
       session.usage = event.usage;
       session.committedIntent = event.intent;
+      if (event.research !== undefined) session.committedResearch = event.research;
       return { accepted: true, event };
     case "abort":
       session.status = "aborted";

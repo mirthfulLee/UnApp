@@ -78,6 +78,12 @@ import {
   type Tool,
   type Data,
 } from "./discover.ts";
+import {
+  hydrateDecisionWithResearch,
+  hydrateMiniWithResearch,
+  parseCrossAppResearchData,
+} from "./crossAppHydrate.ts";
+import type { CrossAppPrefetchedData } from "./crossAppResearchTypes.ts";
 import type { z } from "zod/v4";
 
 export async function lookup<T extends Tool>(
@@ -113,7 +119,12 @@ export type Outcome = {
   pending?: Review;
   cancelled?: boolean;
 };
-export type StreamPreviewState = { task: Mini; opCount: number; provider?: string };
+export type StreamPreviewState = {
+  task: Mini;
+  opCount: number;
+  provider?: string;
+  progressLabel?: string;
+};
 export type PendingTemplateCache = {
   plan: NonNullable<Awaited<ReturnType<typeof route>>>;
   intent: Intent;
@@ -150,6 +161,7 @@ export class LocalAgent extends AbstractAgent {
   modelPatch?: import("./studioPatch.ts").PatchIntent;
   onWaiting?: () => void;
   onStreamPreview?: (preview: StreamPreviewState | null) => void;
+  onStreamProgress?: (label: string | null) => void;
   dirtyTracker?: DirtyStateTracker;
   streamMode?: StreamMode;
   attachments?: DraftAttachment[];
@@ -413,11 +425,19 @@ export class LocalAgent extends AbstractAgent {
             this.flight?.id,
           );
           if (controller.signal.aborted) return { aborted: true as const };
-          const parsed = result.safeParse(value);
+          const rawResearch =
+            value && typeof value === "object" && "research" in value
+              ? parseCrossAppResearchData((value as { research?: unknown }).research)
+              : undefined;
+          const intentPayload =
+            value && typeof value === "object" && "intent" in value
+              ? { intent: (value as { intent: unknown }).intent }
+              : value;
+          const parsed = result.safeParse(intentPayload);
           if (!parsed.success) return { error: messages.invalid as string };
           const intent = parsed.data.intent;
           if (!fresh && intent.action === "patch") this.modelPatch = intent;
-          return { intent };
+          return { intent, research: rawResearch };
         };
 
         const runStream = async (
@@ -429,6 +449,7 @@ export class LocalAgent extends AbstractAgent {
               fallback: false;
               outcome?: Outcome;
               intent?: Intent;
+              research?: CrossAppPrefetchedData;
               surfaceId?: string;
               finalized?: StreamFinalized;
               lastProvisional?: Mini;
@@ -474,6 +495,10 @@ export class LocalAgent extends AbstractAgent {
               if (controller.signal.aborted) return;
               const applied = applyStreamEvent(session, rawEvent);
               if (!applied.accepted) return;
+              if (applied.event?.type === "progress") {
+                this.onStreamProgress?.(applied.event.label);
+                return;
+              }
               if (applied.firstOp && metricId) markFirstOpUi(metricId);
               if (applied.event?.type !== "op") return;
               if (metricId) countOpUi(metricId, 1);
@@ -502,12 +527,14 @@ export class LocalAgent extends AbstractAgent {
                 task: provisional,
                 opCount: session.opCount,
                 provider: session.provider,
+                ...(session.progressLabel ? { progressLabel: session.progressLabel } : {}),
               });
             },
             AbortSignal.any([controller.signal, AbortSignal.timeout(65000)]),
             metricId,
             streamQuery,
           );
+          this.onStreamProgress?.(null);
           if (streamRes.fallback) return { fallback: true };
           const failStream = (outcome: Outcome) => {
             this.onStreamPreview?.(null);
@@ -516,9 +543,23 @@ export class LocalAgent extends AbstractAgent {
           if (controller.signal.aborted || session.status === "aborted")
             return failStream({ cancelled: true });
           if (streamRes.json !== undefined) {
-            const parsed = result.safeParse(streamRes.json);
+            const rawRes = streamRes.json;
+            const jsonResearch =
+              rawRes && typeof rawRes === "object" && "research" in rawRes
+                ? parseCrossAppResearchData((rawRes as { research?: unknown }).research)
+                : undefined;
+            const intentPayload =
+              rawRes && typeof rawRes === "object" && "intent" in rawRes
+                ? { intent: (rawRes as { intent: unknown }).intent }
+                : rawRes;
+            const parsed = result.safeParse(intentPayload);
             return parsed.success
-              ? { fallback: false, intent: parsed.data.intent, surfaceId }
+              ? {
+                  fallback: false,
+                  intent: parsed.data.intent,
+                  research: jsonResearch,
+                  surfaceId,
+                }
               : failStream({ error: messages.invalid });
           }
           if (session.status === "error") {
@@ -532,10 +573,12 @@ export class LocalAgent extends AbstractAgent {
           if (session.status !== "committed")
             return failStream({ error: messages.invalid });
           if (metricId) markCommitUi(metricId);
+          const committedResearch = parseCrossAppResearchData(session.committedResearch);
           if (session.committedIntent !== undefined) {
             return {
               fallback: false,
               intent: parsePureIntent({ intent: session.committedIntent }),
+              research: committedResearch,
               surfaceId,
               lastProvisional,
             };
@@ -544,6 +587,7 @@ export class LocalAgent extends AbstractAgent {
           return {
             fallback: false,
             intent: { action: "design", spec: finalized.spec },
+            research: committedResearch,
             surfaceId,
             finalized,
             lastProvisional,
@@ -683,6 +727,7 @@ export class LocalAgent extends AbstractAgent {
             ),
           );
         let intent: Intent;
+        let researchData: CrossAppPrefetchedData | undefined;
         let streamedSurfaceId: string | undefined;
         let streamedFinalized: StreamFinalized | undefined;
         let streamedProvisional: Mini | undefined;
@@ -699,10 +744,12 @@ export class LocalAgent extends AbstractAgent {
             if ("aborted" in fetched) return finish();
             if ("error" in fetched) return finish({ error: fetched.error });
             intent = fetched.intent;
+            researchData = fetched.research;
           } else {
             if (res.outcome) return finish(res.outcome);
             if (!res.intent) return finish({ error: messages.invalid });
             intent = res.intent;
+            researchData = res.research;
             streamedSurfaceId = res.surfaceId;
             streamedFinalized = res.finalized;
             streamedProvisional = res.lastProvisional;
@@ -714,6 +761,7 @@ export class LocalAgent extends AbstractAgent {
           if ("aborted" in fetched) return finish();
           if ("error" in fetched) return finish({ error: fetched.error });
           intent = fetched.intent;
+          researchData = fetched.research;
         }
         if (
           !fresh &&
@@ -733,13 +781,17 @@ export class LocalAgent extends AbstractAgent {
           if (controller.signal.aborted) return finish();
           if (decision === "paused") return finish({ paused: true });
           const next = structuredClone(state);
-          next.tasks.push({
+          const createdDecision = {
             ...decision,
             ...(windowAgentId ? { agentId: windowAgentId } : {}),
             ...(windowModelId ? { modelId: windowModelId } : {}),
             ...(windowEffort ? { effort: windowEffort } : {}),
             ...(windowLocalDir ? { localDir: windowLocalDir } : {}),
-          });
+          };
+          if (researchData) {
+            hydrateDecisionWithResearch(createdDecision, researchData);
+          }
+          next.tasks.push(createdDecision);
           openTask(next, decision.id);
           next.goal = "";
           next.question = "";
@@ -765,6 +817,12 @@ export class LocalAgent extends AbstractAgent {
               streamedProvisional,
               this.dirtyTracker,
             );
+        }
+        if (researchData) {
+          const target = active(draft.next);
+          if (target.kind === "mini") {
+            hydrateMiniWithResearch(target, researchData, lang);
+          }
         }
         if (draft.review) return finish({ pending: draft });
         finish({}, draft.next);

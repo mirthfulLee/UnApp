@@ -222,4 +222,5 @@ export type Decision = {
   limits: string[];
   chosen?: number;
   calls: number;
+  research?: import("./crossAppResearchTypes.ts").CrossAppPrefetchedData;
 };

@@ -378,6 +378,111 @@ export function parseDuckDuckGoHtml(html: string): SearchResultItem[] {
   return items;
 }
 
+function decodeBingRedirectUrl(rawHref: string): string {
+  let href = decodeHtmlEntities(rawHref.trim());
+  if (href.startsWith("//")) href = "https:" + href;
+  if (!/^https?:\/\//i.test(href)) return "";
+  try {
+    const parsed = new URL(href);
+    if (
+      parsed.hostname.endsWith(".bing.com") &&
+      parsed.pathname.startsWith("/ck/")
+    ) {
+      const u = parsed.searchParams.get("u");
+      if (u && u.startsWith("a1")) {
+        const b64 = u.slice(2).replace(/-/g, "+").replace(/_/g, "/");
+        const decoded = Buffer.from(b64, "base64").toString("utf8").trim();
+        if (/^https?:\/\//i.test(decoded)) return decoded;
+      }
+    }
+  } catch {
+    /* keep raw */
+  }
+  return href;
+}
+
+export function parseBingHtml(
+  html: string,
+  sourceLabel = "bing",
+): SearchResultItem[] {
+  const items: SearchResultItem[] = [];
+  const blockRe = /<li\b[^>]*class\s*=\s*["'][^"']*\bb_algo\b[^"']*["'][^>]*>([\s\S]*?)<\/li>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = blockRe.exec(html)) !== null && items.length < 20) {
+    const block = m[1];
+    const h2Link = block.match(/<h2\b[^>]*>[\s\S]*?<a\b([^>]*)>([\s\S]*?)<\/a>/i);
+    if (!h2Link) continue;
+    const rawHref = h2Link[1].match(/\bhref\s*=\s*["']([^"']+)["']/i)?.[1] ?? "";
+    const url = decodeBingRedirectUrl(rawHref);
+    if (!/^https?:\/\//i.test(url)) continue;
+    const title = stripTags(h2Link[2]).slice(0, 260);
+    if (!title) continue;
+    const capMatch =
+      block.match(/<div\b[^>]*class\s*=\s*["'][^"']*\bb_caption\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/i) ??
+      block.match(/<p\b[^>]*>([\s\S]*?)<\/p>/i);
+    const snippet = capMatch ? stripTags(capMatch[1]).slice(0, 600) : "";
+    if (!items.some((x) => x.url === url)) {
+      items.push({
+        title,
+        url,
+        snippet,
+        source: sourceLabel,
+      });
+    }
+  }
+  return items;
+}
+
+export function parseSo360Html(
+  html: string,
+  sourceLabel = "so360",
+): SearchResultItem[] {
+  const items: SearchResultItem[] = [];
+  const blockRe = /<li\b[^>]*class\s*=\s*["'][^"']*\bres-list\b[^"']*["'][^>]*>([\s\S]*?)<\/li>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = blockRe.exec(html)) !== null && items.length < 20) {
+    const block = m[1];
+    const linkMatch =
+      block.match(/<h3\b[^>]*class\s*=\s*["'][^"']*\bres-title\b[^"']*["'][^>]*>[\s\S]*?<a\b([^>]*)>([\s\S]*?)<\/a>/i) ??
+      block.match(/<h3\b[^>]*>[\s\S]*?<a\b([^>]*)>([\s\S]*?)<\/a>/i);
+    if (!linkMatch) continue;
+    const attrs = linkMatch[1];
+    const mdUrl = attrs.match(/\bdata-mdurl\s*=\s*["']([^"']+)["']/i)?.[1];
+    const dataUrl = attrs.match(/\bdata-url\s*=\s*["']([^"']+)["']/i)?.[1];
+    const rawHref = attrs.match(/\bhref\s*=\s*["']([^"']+)["']/i)?.[1];
+    let url = decodeHtmlEntities((mdUrl || dataUrl || rawHref || "").trim());
+    if (url.startsWith("//")) url = "https:" + url;
+    if (!/^https?:\/\//i.test(url)) continue;
+    // Skip 360 internal jump redirects when no real destination URL is available
+    if (/^https?:\/\/www\.so\.com\/link\b/i.test(url) && !mdUrl && !dataUrl) {
+      const mParam = (() => {
+        try {
+          return new URL(url).searchParams.get("url");
+        } catch {
+          return null;
+        }
+      })();
+      if (mParam && /^https?:\/\//i.test(mParam)) url = mParam;
+    }
+    const title = stripTags(linkMatch[2]).slice(0, 260);
+    if (!title) continue;
+    const descMatch =
+      block.match(/<p\b[^>]*class\s*=\s*["'][^"']*\bres-desc\b[^"']*["'][^>]*>([\s\S]*?)<\/p>/i) ??
+      block.match(/<span\b[^>]*class\s*=\s*["'][^"']*\bres-list-summary\b[^"']*["'][^>]*>([\s\S]*?)<\/span>/i) ??
+      block.match(/<div\b[^>]*class\s*=\s*["'][^"']*\bres-rich\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
+    const snippet = descMatch ? stripTags(descMatch[1]).slice(0, 600) : "";
+    if (!items.some((x) => x.url === url)) {
+      items.push({
+        title,
+        url,
+        snippet,
+        source: sourceLabel,
+      });
+    }
+  }
+  return items;
+}
+
 export function parseRssOrAtomFeed(
   xml: string,
   sourceLabel = "rss",

@@ -10,6 +10,7 @@ import { BridgeError } from "./codex.ts";
 import {
   activeAgentId,
   allProviderStatuses,
+  intentToStreamEvents,
   isTestDemoEnabled,
   listPublicAcpPresets,
   normalizeAgentId,
@@ -24,6 +25,13 @@ import {
   type StreamFaultMode,
   type UnifiedAgentId,
 } from "./providers/index.ts";
+import {
+  attachCommandResearch,
+  buildCrossAppRecommendationSpec,
+  executeCrossAppResearch,
+  shouldUpgradeIntentWithResearch,
+  type CrossAppResearchResult,
+} from "./crossAppResearch.ts";
 import { getAgentModelCatalog } from "./modelCatalog.ts";
 import {
   allowed,
@@ -772,6 +780,36 @@ export const privateBridge: Plugin = {
             let lastSeq = 0;
             beginSse(res);
             try {
+              let research: CrossAppResearchResult | null = null;
+              if (provider.id !== "demo-stream" && !cmd.app) {
+                research = await executeCrossAppResearch(cmd, {
+                  signal: controller.signal,
+                  onProgress: (upd) => {
+                    if (res.destroyed || res.writableEnded || controller.signal.aborted) {
+                      return;
+                    }
+                    const seq = ++lastSeq;
+                    writeSse(
+                      res,
+                      "progress",
+                      {
+                        type: "progress",
+                        runId,
+                        surfaceId,
+                        baseRevision,
+                        seq,
+                        stage: upd.stage,
+                        label: cmd.lang === "zh" ? upd.labelZh : upd.label,
+                      },
+                      seq,
+                    );
+                  },
+                }).catch(() => null);
+                attachCommandResearch(cmd, research);
+              }
+              const seqOffset = lastSeq;
+              let providerEmittedStart = false;
+              let providerEmittedOps = 0;
               await provider.inferStream(
                 cmd,
                 {
@@ -786,8 +824,49 @@ export const privateBridge: Plugin = {
                 (ev) => {
                   if (res.destroyed || res.writableEnded || controller.signal.aborted)
                     return;
-                  if (ev.seq > lastSeq) lastSeq = ev.seq;
-                  writeSse(res, ev.type, ev, ev.seq);
+                  if (ev.type === "start") providerEmittedStart = true;
+                  if (ev.type === "op") providerEmittedOps += 1;
+
+                  if (
+                    ev.type === "commit" &&
+                    research &&
+                    providerEmittedOps === 0 &&
+                    shouldUpgradeIntentWithResearch(ev.intent, research)
+                  ) {
+                    const spec = buildCrossAppRecommendationSpec(
+                      research.prefetched,
+                      parsed.data.lang,
+                    );
+                    const synthEvents = intentToStreamEvents(
+                      { action: "design", spec },
+                      {
+                        runId,
+                        surfaceId,
+                        baseRevision,
+                        lang: parsed.data.lang,
+                      },
+                      provider.id,
+                      ev.usage,
+                    );
+                    for (const sev of synthEvents) {
+                      if (sev.type === "start" && providerEmittedStart) continue;
+                      const nextSeq = ++lastSeq;
+                      const outEv =
+                        sev.type === "commit"
+                          ? { ...sev, seq: nextSeq, research: research.prefetched }
+                          : { ...sev, seq: nextSeq };
+                      writeSse(res, outEv.type, outEv, nextSeq);
+                    }
+                    return;
+                  }
+
+                  const nextSeq = Math.max(lastSeq + 1, ev.seq + seqOffset);
+                  lastSeq = nextSeq;
+                  const outEv =
+                    ev.type === "commit" && research
+                      ? { ...ev, seq: nextSeq, research: research.prefetched }
+                      : { ...ev, seq: nextSeq };
+                  writeSse(res, outEv.type, outEv, nextSeq);
                 },
                 controller.signal,
                 (h) => {
@@ -862,11 +941,46 @@ export const privateBridge: Plugin = {
                     : resolveProvider();
                 })()
             : resolveProvider();
-          const answer = await intentProvider.infer(
+          let research: CrossAppResearchResult | null = null;
+          if (
+            req.url === "/api/intent" &&
+            data?.success &&
+            intentProvider.id !== "demo-stream" &&
+            !(data.data as Command).app
+          ) {
+            research = await executeCrossAppResearch(data.data as Command, {
+              signal: controller.signal,
+            }).catch(() => null);
+            attachCommandResearch(data.data as Command, research);
+          }
+          const rawAnswer = await intentProvider.infer(
             data!.data,
             controller.signal,
             (h) => res.setHeader("X-Unapp-Usage", h),
           );
+          let answer = rawAnswer;
+          if (
+            req.url === "/api/intent" &&
+            research &&
+            rawAnswer &&
+            typeof rawAnswer === "object" &&
+            "intent" in rawAnswer
+          ) {
+            const rec = rawAnswer as { intent: unknown };
+            const upgradedIntent = shouldUpgradeIntentWithResearch(rec.intent, research)
+              ? {
+                  action: "design" as const,
+                  spec: buildCrossAppRecommendationSpec(
+                    research.prefetched,
+                    (data!.data as Command).lang,
+                  ),
+                }
+              : rec.intent;
+            answer = {
+              intent: upgradedIntent,
+              research: research.prefetched,
+            };
+          }
           send(res, controller.signal.aborted ? { error: "timeout" } : answer);
         } catch (error) {
           if (!res.headersSent) {

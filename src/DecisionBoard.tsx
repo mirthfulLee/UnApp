@@ -1,4 +1,5 @@
 import "./decision.css";
+import { lazy, Suspense } from "react";
 import { rationale } from "./routing";
 import { Check, Users, SlidersHorizontal, GitBranch } from "lucide-react";
 import { local as l } from "./i18n";
@@ -6,6 +7,10 @@ import { skills } from "./identity";
 import { active } from "./model";
 import type { Decision, Report } from "./collaboration";
 import type { Update } from "./ui";
+
+const CrossAppBriefing = lazy(() =>
+  import("./CrossAppBriefing").then((m) => ({ default: m.CrossAppBriefing })),
+);
 
 export { Progress } from "./CoordinationProgress";
 function cell(report: Report, ref: number) {
@@ -54,6 +59,11 @@ export function DecisionBoard({
         </b>
         <p>{summary?.answer ?? p.answer}</p>
       </section>
+      {t.research && (
+        <Suspense fallback={null}>
+          <CrossAppBriefing research={t.research} />
+        </Suspense>
+      )}
       {summary && (
         <>
           <div className="limits">

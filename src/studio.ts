@@ -105,6 +105,7 @@ export type Mini = {
   navigation?: import("./ui/navigation.ts").NavigationConfig;
   mcpConnector?: MiniMcpConnector;
   ephemeralSource?: EphemeralAttachmentMeta;
+  research?: import("./crossAppResearchTypes.ts").CrossAppPrefetchedData;
 };
 export function tree(t: Mini) {
   const parsed = surface.parse(t.surface);

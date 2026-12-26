@@ -56,6 +56,7 @@ export function useRequests(
   const early = usePreparations();
   const [progressiveId, stage] = useState("");
   const [streaming, setStreaming] = useState<StreamingSurface | null>(null);
+  const [streamProgress, setStreamProgress] = useState<string>("");
   const [formDraft, setFormDraft] = useState<Record<string, string>>({});
   const dirtyRef = useRef<DirtyStateTracker>(new DirtyStateTracker());
   // Memory-only per-job attachments (NEVER written to sessionStorage/localStorage/SQLite)
@@ -223,6 +224,7 @@ export function useRequests(
   function cancel() {
     early.end();
     setStreaming(null);
+    setStreamProgress("");
     clearDirty();
     const a = current.current;
     current.current = null;
@@ -308,6 +310,7 @@ export function useRequests(
     }
     early.end();
     setStreaming(null);
+    setStreamProgress("");
     let restored = true;
     if (message) {
       clearDirty();
@@ -357,6 +360,7 @@ export function useRequests(
     }
     markUi(id, "render");
     setStreaming(null);
+    setStreamProgress("");
     const persisted = publish(next);
     if (persisted && applied) early.drop(id);
     if (persisted && pendingCache) {
@@ -400,6 +404,7 @@ export function useRequests(
     dirtyRef.current = new DirtyStateTracker();
     setFormDraft({});
     setStreaming(null);
+    setStreamProgress("");
     let base: Workspace;
     if (job.mode !== mode) {
       settle(
@@ -427,6 +432,9 @@ export function useRequests(
     client.onStreamPreview = (preview) => {
       if (current.current === client)
         setStreaming(preview ? { jobId: job.id, ...preview } : null);
+    };
+    client.onStreamProgress = (label) => {
+      if (current.current === client) setStreamProgress(label ?? "");
     };
     let startedDirectory: string | undefined;
     client.onWaiting = () => {
@@ -512,6 +520,7 @@ export function useRequests(
     early,
     progressiveId,
     streaming,
+    streamProgress,
     editStreaming,
     formDraft,
     markDraftField,

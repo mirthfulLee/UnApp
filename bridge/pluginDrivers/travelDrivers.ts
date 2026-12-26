@@ -3,15 +3,18 @@ import type {
   PlaceDetailResult,
   PlaceSearchItem,
   RoutePlanResult,
+  WeatherDaySummary,
   WeatherForecastResult,
 } from "../../src/servicePluginTypes.ts";
 import type { DriverContext } from "./searchDrivers.ts";
 import {
   PluginDriverError,
+  getTestBaseUrl,
   isOfflinePluginsMode,
   resolvePluginEndpoint,
   safeFetchJson,
 } from "./httpSafe.ts";
+import { getPluginSecrets } from "../sessionVault.ts";
 
 const reqStr = (args: Record<string, unknown>, key: string, max = 200): string => {
   const v = args[key];
@@ -46,6 +49,342 @@ function buildNavLinks(name: string, lat: number, lng: number) {
     googleMaps: `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`,
     osm: `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=16/${lat}/${lng}`,
   };
+}
+
+const CJK_CHAR_RE = /[\u4e00-\u9fff]/;
+
+const CN_CITY_PREFIXES = [
+  "北京", "上海", "广州", "深圳", "杭州", "南京", "成都", "苏州", "武汉", "西安",
+  "重庆", "天津", "长沙", "青岛", "厦门", "宁波", "无锡", "合肥", "福州", "郑州",
+  "济南", "大连", "沈阳", "哈尔滨", "长春", "昆明", "贵阳", "南宁", "海口", "三亚",
+  "珠海", "佛山", "东莞", "温州", "嘉兴", "绍兴", "金华", "台州", "香港", "澳门", "台北",
+];
+
+const CN_LANDMARK_ABBREVS: ReadonlyArray<[RegExp, string]> = [
+  [/浙大/g, "浙江大学"],
+  [/北大/g, "北京大学"],
+  [/清华(?!大学)/g, "清华大学"],
+  [/复旦(?!大学)/g, "复旦大学"],
+  [/上交大?/g, "上海交通大学"],
+  [/交大/g, "交通大学"],
+  [/南大/g, "南京大学"],
+  [/中大/g, "中山大学"],
+  [/武大/g, "武汉大学"],
+  [/川大/g, "四川大学"],
+  [/同济(?!大学)/g, "同济大学"],
+  [/华科/g, "华中科技大学"],
+  [/北航/g, "北京航空航天大学"],
+  [/中科大/g, "中国科学技术大学"],
+  [/西交大?/g, "西安交通大学"],
+  [/哈工大/g, "哈尔滨工业大学"],
+];
+
+const FINE_GRAINED_PLACE_RE =
+  /校区|大学|学院|中学|小学|公园|广场|中心|银泰|万象城|嘉里|来福士|天目里|大厦|寺|塔|山|湖|景区|古镇|博物|美术馆|体育|火车站|高铁站|机场|地铁|街|路|巷|商圈|CBD|区$|县$|镇$|campus|university|college|park|square|station|mall|temple|district|street|road|center|centre|airport|museum/i;
+
+export function cleanPlaceQuery(raw: string): string {
+  return raw
+    .trim()
+    .replace(/(?:今天|明天|后天|大后天|周末|这周|下周|今日|明日|近期|最近|圣诞节?|跨年|元旦)/g, " ")
+    .replace(/(?:的?天气预报|的?天气|气温|温度|下雨|附近|周边|一带|这边|那里|如何|怎么样|好不好|吗|呢)/g, " ")
+    .replace(/[？?！!。，,；;：:（）()【】「」]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+}
+
+export function isFineGrainedPlaceQuery(rawPlace: string): boolean {
+  const cleaned = cleanPlaceQuery(rawPlace);
+  if (!cleaned) return false;
+  if (FINE_GRAINED_PLACE_RE.test(cleaned)) return true;
+  // Detect "<city><landmark>" compound Chinese place like "杭州西湖" or "上海静安"
+  for (const city of CN_CITY_PREFIXES) {
+    if (cleaned.startsWith(city) && cleaned.length > city.length + 1) {
+      const rest = cleaned.slice(city.length).replace(/^市/, "").trim();
+      if (rest.length >= 2) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Generates progressive Chinese/global geocoding candidates from most specific
+ * (expanded campus/landmark with city) down to broader administrative city.
+ */
+export function expandPlaceCandidates(rawPlace: string): {
+  specific: string[];
+  broadCity?: string;
+} {
+  const cleaned = cleanPlaceQuery(rawPlace);
+  if (!cleaned) return { specific: [] };
+
+  const specific: string[] = [];
+  const push = (val: string) => {
+    const v = val.replace(/\s+/g, " ").trim();
+    if (v.length >= 2 && !specific.includes(v)) specific.push(v);
+  };
+
+  let expanded = cleaned;
+  for (const [re, rep] of CN_LANDMARK_ABBREVS) {
+    expanded = expanded.replace(re, rep);
+  }
+
+  let matchedCity: string | undefined;
+  let remainder = expanded;
+  for (const city of CN_CITY_PREFIXES) {
+    if (expanded.startsWith(city)) {
+      matchedCity = city;
+      remainder = expanded.slice(city.length).replace(/^市/, "").trim();
+      break;
+    }
+  }
+
+  if (matchedCity && remainder) {
+    push(`${matchedCity} ${remainder}`);
+    push(remainder);
+  }
+  if (expanded !== cleaned) push(expanded);
+  push(cleaned);
+
+  if (matchedCity && remainder) {
+    const districtMatch = remainder.match(/^([\u4e00-\u9fff]{2,4}[区县])/);
+    if (districtMatch) push(`${matchedCity} ${districtMatch[1]}`);
+  }
+
+  return { specific, broadCity: matchedCity };
+}
+
+async function searchArcgisPlaces(
+  query: string,
+  limit: number,
+  ctx: DriverContext,
+  opts: { near?: { lat: number; lng: number }; timeoutMs?: number } = {},
+): Promise<PlaceSearchItem[]> {
+  const locationParam = opts.near
+    ? `&location=${opts.near.lng.toFixed(5)},${opts.near.lat.toFixed(5)}`
+    : "";
+  const url = resolvePluginEndpoint(
+    `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&outFields=PlaceName,Place_addr,Type&maxLocations=${limit}&SingleLine=${encodeURIComponent(query)}${locationParam}`,
+    `/maps/arcgis?q=${encodeURIComponent(query)}&limit=${limit}`,
+    ctx.env,
+  );
+  const { data } = await safeFetchJson<{
+    candidates?: Array<{
+      address?: string;
+      score?: number;
+      location?: { x?: number; y?: number };
+      attributes?: { PlaceName?: string; Place_addr?: string; Type?: string };
+    }>;
+  }>(url, {
+    signal: ctx.signal,
+    env: ctx.env,
+    timeoutMs: opts.timeoutMs ?? 3800,
+  });
+
+  return (data.candidates ?? [])
+    .filter(
+      (c) =>
+        typeof c.location?.x === "number" &&
+        typeof c.location?.y === "number" &&
+        (c.score ?? 100) >= 65,
+    )
+    .slice(0, limit)
+    .map((c, idx) => {
+      const lat = c.location!.y!;
+      const lng = c.location!.x!;
+      const name = (c.attributes?.PlaceName || c.address || query).slice(0, 120);
+      const address = (c.attributes?.Place_addr || c.address || "").slice(0, 240);
+      return {
+        id: `arcgis:${idx}:${lat.toFixed(4)},${lng.toFixed(4)}`,
+        name,
+        category: (c.attributes?.Type || "place").slice(0, 60),
+        address,
+        lat,
+        lng,
+        source: "arcgis",
+      };
+    });
+}
+
+async function searchPhotonPlaces(
+  query: string,
+  limit: number,
+  ctx: DriverContext,
+  opts: { near?: { lat: number; lng: number }; timeoutMs?: number } = {},
+): Promise<PlaceSearchItem[]> {
+  const bias = opts.near
+    ? `&lat=${opts.near.lat.toFixed(5)}&lon=${opts.near.lng.toFixed(5)}`
+    : "";
+  const photonUrl = resolvePluginEndpoint(
+    `https://photon.komoot.io/api/?limit=${limit}&q=${encodeURIComponent(query)}${bias}`,
+    `/maps/photon?q=${encodeURIComponent(query)}&limit=${limit}`,
+    ctx.env,
+  );
+  const { data } = await safeFetchJson<{
+    features?: Array<{
+      geometry?: { coordinates?: [number, number] };
+      properties?: Record<string, unknown>;
+    }>;
+  }>(photonUrl, {
+    signal: ctx.signal,
+    env: ctx.env,
+    timeoutMs: opts.timeoutMs ?? 3500,
+  });
+  return (data.features ?? [])
+    .filter(
+      (f) =>
+        Array.isArray(f.geometry?.coordinates) &&
+        f.geometry!.coordinates!.length === 2,
+    )
+    .map((f, i) => {
+      const [lng, lat] = f.geometry!.coordinates!;
+      const p = f.properties ?? {};
+      const osmType = typeof p.osm_type === "string" ? p.osm_type.toUpperCase() : undefined;
+      const osmId = p.osm_id !== undefined ? String(p.osm_id) : undefined;
+      const address = [
+        p.country,
+        p.state,
+        p.city,
+        p.district,
+        p.street,
+        p.housenumber,
+      ]
+        .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+        .join(" · ");
+      return {
+        id: osmType && osmId ? `osm:${osmType}${osmId}` : `place:${i}:${lat.toFixed(4)},${lng.toFixed(4)}`,
+        name: String(p.name || p.street || query).slice(0, 120),
+        category: String(p.osm_value || p.osm_key || "place").slice(0, 60),
+        address: address.slice(0, 240),
+        lat,
+        lng,
+        ...(osmId ? { osmId } : {}),
+        ...(osmType ? { osmType } : {}),
+        source: "photon",
+      };
+    });
+}
+
+async function searchNominatimPlaces(
+  query: string,
+  limit: number,
+  ctx: DriverContext,
+  opts: { timeoutMs?: number } = {},
+): Promise<PlaceSearchItem[]> {
+  const nomUrl = resolvePluginEndpoint(
+    `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=${limit}&q=${encodeURIComponent(query)}`,
+    `/maps/nominatim?q=${encodeURIComponent(query)}&limit=${limit}`,
+    ctx.env,
+  );
+  const { data } = await safeFetchJson<
+    Array<{
+      osm_id?: number;
+      osm_type?: string;
+      display_name?: string;
+      name?: string;
+      type?: string;
+      category?: string;
+      lat?: string;
+      lon?: string;
+    }>
+  >(nomUrl, {
+    signal: ctx.signal,
+    env: ctx.env,
+    timeoutMs: opts.timeoutMs ?? 3500,
+  });
+  return (Array.isArray(data) ? data : []).map((row, idx) => {
+    const lat = Number(row.lat ?? 0);
+    const lng = Number(row.lon ?? 0);
+    const osmType = row.osm_type ? row.osm_type[0].toUpperCase() : undefined;
+    const osmId = row.osm_id ? String(row.osm_id) : undefined;
+    return {
+      id: osmType && osmId ? `osm:${osmType}${osmId}` : `nom:${idx}`,
+      name: (row.name || row.display_name?.split(",")[0] || query).slice(0, 120),
+      category: (row.type || row.category || "place").slice(0, 60),
+      address: (row.display_name || "").slice(0, 240),
+      lat,
+      lng,
+      ...(osmId ? { osmId } : {}),
+      ...(osmType ? { osmType } : {}),
+      source: "nominatim",
+    };
+  });
+}
+
+export async function searchPlacesWithFallback(
+  query: string,
+  limit: number,
+  ctx: DriverContext,
+  opts: { near?: { lat: number; lng: number } } = {},
+): Promise<{ items: PlaceSearchItem[]; source: string }> {
+  // Deterministic mock server test mode: keep Photon -> Nominatim -> ArcGIS order
+  if (getTestBaseUrl(ctx.env)) {
+    try {
+      const photon = await searchPhotonPlaces(query, limit, ctx, opts);
+      if (photon.length > 0) return { items: photon, source: "photon" };
+    } catch (err) {
+      if (err instanceof PluginDriverError && err.code === "ssrf_blocked") throw err;
+    }
+    try {
+      const nom = await searchNominatimPlaces(query, limit, ctx);
+      if (nom.length > 0) return { items: nom, source: "nominatim" };
+    } catch (err) {
+      if (err instanceof PluginDriverError && err.code === "ssrf_blocked") throw err;
+    }
+    try {
+      const arcgis = await searchArcgisPlaces(query, limit, ctx, opts);
+      if (arcgis.length > 0) return { items: arcgis, source: "arcgis" };
+    } catch (err) {
+      if (err instanceof PluginDriverError && err.code === "ssrf_blocked") throw err;
+    }
+    return { items: [], source: "nominatim" };
+  }
+
+  // Live mode: for CJK landmarks/POIs, race ArcGIS + Photon + Nominatim concurrently so
+  // China networks resolve accurately in ~1s without waiting for OSM timeouts.
+  const isCjk = CJK_CHAR_RE.test(query);
+  if (isCjk) {
+    const [arcRes, photonRes, nomRes] = await Promise.allSettled([
+      searchArcgisPlaces(query, limit, ctx, { ...opts, timeoutMs: 3800 }),
+      searchPhotonPlaces(query, limit, ctx, { ...opts, timeoutMs: 2800 }),
+      searchNominatimPlaces(query, limit, ctx, { timeoutMs: 2800 }),
+    ]);
+    for (const r of [arcRes, photonRes, nomRes]) {
+      if (r.status === "rejected" && r.reason instanceof PluginDriverError && r.reason.code === "ssrf_blocked") {
+        throw r.reason;
+      }
+    }
+    if (arcRes.status === "fulfilled" && arcRes.value.length > 0) {
+      return { items: arcRes.value, source: "arcgis" };
+    }
+    if (photonRes.status === "fulfilled" && photonRes.value.length > 0) {
+      return { items: photonRes.value, source: "photon" };
+    }
+    if (nomRes.status === "fulfilled" && nomRes.value.length > 0) {
+      return { items: nomRes.value, source: "nominatim" };
+    }
+    return { items: [], source: "arcgis" };
+  }
+
+  try {
+    const photon = await searchPhotonPlaces(query, limit, ctx, { ...opts, timeoutMs: 3500 });
+    if (photon.length > 0) return { items: photon, source: "photon" };
+  } catch (err) {
+    if (err instanceof PluginDriverError && err.code === "ssrf_blocked") throw err;
+  }
+  try {
+    const nom = await searchNominatimPlaces(query, limit, ctx, { timeoutMs: 3500 });
+    if (nom.length > 0) return { items: nom, source: "nominatim" };
+  } catch (err) {
+    if (err instanceof PluginDriverError && err.code === "ssrf_blocked") throw err;
+  }
+  try {
+    const arcgis = await searchArcgisPlaces(query, limit, ctx, { ...opts, timeoutMs: 3800 });
+    if (arcgis.length > 0) return { items: arcgis, source: "arcgis" };
+  } catch (err) {
+    if (err instanceof PluginDriverError && err.code === "ssrf_blocked") throw err;
+  }
+  return { items: [], source: "nominatim" };
 }
 
 export async function invokeMapsRouting(
@@ -100,92 +439,18 @@ export async function invokeMapsRouting(
       ];
       return { query, items: items.slice(0, limit), source: "maps-routing-offline" };
     }
-    const photonUrl = resolvePluginEndpoint(
-      `https://photon.komoot.io/api/?limit=${limit}&q=${encodeURIComponent(query)}`,
-      `/maps/photon?q=${encodeURIComponent(query)}&limit=${limit}`,
-      ctx.env,
-    );
-    try {
-      const { data } = await safeFetchJson<{
-        features?: Array<{
-          geometry?: { coordinates?: [number, number] };
-          properties?: Record<string, unknown>;
-        }>;
-      }>(photonUrl, { signal: ctx.signal, env: ctx.env });
-      const items: PlaceSearchItem[] = (data.features ?? [])
-        .filter(
-          (f) =>
-            Array.isArray(f.geometry?.coordinates) &&
-            f.geometry!.coordinates!.length === 2,
-        )
-        .map((f, i) => {
-          const [lng, lat] = f.geometry!.coordinates!;
-          const p = f.properties ?? {};
-          const osmType = typeof p.osm_type === "string" ? p.osm_type.toUpperCase() : undefined;
-          const osmId = p.osm_id !== undefined ? String(p.osm_id) : undefined;
-          const address = [
-            p.country,
-            p.state,
-            p.city,
-            p.district,
-            p.street,
-            p.housenumber,
-          ]
-            .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
-            .join(" · ");
-          return {
-            id: osmType && osmId ? `osm:${osmType}${osmId}` : `place:${i}:${lat.toFixed(4)},${lng.toFixed(4)}`,
-            name: String(p.name || p.street || query).slice(0, 120),
-            category: String(p.osm_value || p.osm_key || "place").slice(0, 60),
-            address: address.slice(0, 240),
-            lat,
-            lng,
-            ...(osmId ? { osmId } : {}),
-            ...(osmType ? { osmType } : {}),
-            source: "photon",
-          };
-        });
-      if (items.length > 0) return { query, items, source: "photon" };
-    } catch (err) {
-      if (err instanceof PluginDriverError && err.code === "ssrf_blocked") throw err;
-      /* fallback to Nominatim */
-    }
-
-    const nomUrl = resolvePluginEndpoint(
-      `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=${limit}&q=${encodeURIComponent(query)}`,
-      `/maps/nominatim?q=${encodeURIComponent(query)}&limit=${limit}`,
-      ctx.env,
-    );
-    const { data } = await safeFetchJson<
-      Array<{
-        osm_id?: number;
-        osm_type?: string;
-        display_name?: string;
-        name?: string;
-        type?: string;
-        category?: string;
-        lat?: string;
-        lon?: string;
-      }>
-    >(nomUrl, { signal: ctx.signal, env: ctx.env });
-    const items: PlaceSearchItem[] = (Array.isArray(data) ? data : []).map((row, idx) => {
-      const lat = Number(row.lat ?? 0);
-      const lng = Number(row.lon ?? 0);
-      const osmType = row.osm_type ? row.osm_type[0].toUpperCase() : undefined;
-      const osmId = row.osm_id ? String(row.osm_id) : undefined;
-      return {
-        id: osmType && osmId ? `osm:${osmType}${osmId}` : `nom:${idx}`,
-        name: (row.name || row.display_name?.split(",")[0] || query).slice(0, 120),
-        category: (row.type || row.category || "place").slice(0, 60),
-        address: (row.display_name || "").slice(0, 240),
-        lat,
-        lng,
-        ...(osmId ? { osmId } : {}),
-        ...(osmType ? { osmType } : {}),
-        source: "nominatim",
-      };
-    });
-    return { query, items, source: "nominatim" };
+    const near =
+      args.near &&
+      typeof args.near === "object" &&
+      typeof (args.near as Record<string, unknown>).lat === "number" &&
+      typeof (args.near as Record<string, unknown>).lng === "number"
+        ? {
+            lat: Number((args.near as Record<string, unknown>).lat),
+            lng: Number((args.near as Record<string, unknown>).lng),
+          }
+        : undefined;
+    const { items, source } = await searchPlacesWithFallback(query, limit, ctx, { near });
+    return { query, items, source };
   }
 
   if (method === "place_detail" || method === "detail") {
@@ -663,20 +928,227 @@ export async function invokeGoogleMaps(
   throw new PluginDriverError("invalid_input", `Unsupported method "${method}" on google-maps.`, 400);
 }
 
-const WMO_LABELS: Record<number, string> = {
-  0: "晴朗 Clear",
-  1: "大部晴朗 Mainly clear",
-  2: "多云 Partly cloudy",
-  3: "阴天 Overcast",
-  45: "有雾 Fog",
-  51: "毛毛雨 Drizzle",
-  61: "小雨 Rain",
-  63: "中雨 Moderate rain",
-  65: "大雨 Heavy rain",
-  71: "小雪 Snow",
-  80: "阵雨 Rain showers",
-  95: "雷暴 Thunderstorm",
+const WMO_CONDITION_META: Record<number, { zh: string; en: string; rainy?: boolean }> = {
+  0: { zh: "晴朗", en: "Clear" },
+  1: { zh: "大部晴朗", en: "Mainly clear" },
+  2: { zh: "多云", en: "Partly cloudy" },
+  3: { zh: "阴天", en: "Overcast" },
+  45: { zh: "有雾", en: "Fog" },
+  48: { zh: "冻雾", en: "Rime fog" },
+  51: { zh: "毛毛雨", en: "Light drizzle", rainy: true },
+  53: { zh: "细雨", en: "Drizzle", rainy: true },
+  55: { zh: "较强毛毛雨", en: "Dense drizzle", rainy: true },
+  61: { zh: "小雨", en: "Light rain", rainy: true },
+  63: { zh: "中雨", en: "Moderate rain", rainy: true },
+  65: { zh: "大雨", en: "Heavy rain", rainy: true },
+  66: { zh: "冻雨", en: "Freezing rain", rainy: true },
+  67: { zh: "强冻雨", en: "Heavy freezing rain", rainy: true },
+  71: { zh: "小雪", en: "Light snow", rainy: true },
+  73: { zh: "中雪", en: "Moderate snow", rainy: true },
+  75: { zh: "大雪", en: "Heavy snow", rainy: true },
+  77: { zh: "雪粒", en: "Snow grains", rainy: true },
+  80: { zh: "阵雨", en: "Rain showers", rainy: true },
+  81: { zh: "较强阵雨", en: "Moderate showers", rainy: true },
+  82: { zh: "强阵雨", en: "Violent showers", rainy: true },
+  85: { zh: "阵雪", en: "Snow showers", rainy: true },
+  86: { zh: "强阵雪", en: "Heavy snow showers", rainy: true },
+  95: { zh: "雷暴", en: "Thunderstorm", rainy: true },
+  96: { zh: "雷暴伴冰雹", en: "Thunderstorm with hail", rainy: true },
+  99: { zh: "强雷暴伴冰雹", en: "Severe thunderstorm", rainy: true },
 };
+
+const WEEKDAY_ZH = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+const WEEKDAY_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+function conditionLabels(code: number) {
+  const hit = WMO_CONDITION_META[code];
+  if (hit) {
+    return {
+      zh: hit.zh,
+      en: hit.en,
+      combined: `${hit.zh} ${hit.en}`,
+      rainy: Boolean(hit.rainy),
+    };
+  }
+  return { zh: `天气码 ${code}`, en: `Code ${code}`, combined: `Code ${code}`, rainy: false };
+}
+
+function buildComfortHints(opts: {
+  tempMin: number;
+  tempMax: number;
+  unit: "C" | "F";
+  rainy: boolean;
+  precipitationProb?: number;
+  windSpeedMax?: number;
+}): { zh: string; en: string } {
+  const maxC = opts.unit === "F" ? ((opts.tempMax - 32) * 5) / 9 : opts.tempMax;
+  const minC = opts.unit === "F" ? ((opts.tempMin - 32) * 5) / 9 : opts.tempMin;
+  const wet = opts.rainy || (opts.precipitationProb ?? 0) >= 45;
+  const windy = (opts.windSpeedMax ?? 0) >= 28;
+
+  const zhParts: string[] = [];
+  const enParts: string[] = [];
+
+  if (wet) {
+    zhParts.push("有降水可能，建议备伞并优先室内场馆/商圈活动");
+    enParts.push("Rain likely — carry an umbrella and favor indoor venues");
+  } else if (maxC >= 12 && maxC <= 26) {
+    zhParts.push("体感舒适，室内外漫步与打卡皆宜");
+    enParts.push("Comfortable weather for both outdoor walks and indoor venues");
+  } else if (maxC < 12) {
+    zhParts.push("气温偏凉，户外打卡注意添衣保暖，晚上适合室内市集/餐厅");
+    enParts.push("Chilly temperatures — dress warmly for outdoors and pick cozy indoor spots at night");
+  } else {
+    zhParts.push("气温偏高，注意防晒补水");
+    enParts.push("Warm conditions — stay hydrated and use sun protection");
+  }
+
+  if (minC <= 5 && maxC - minC >= 7) {
+    zhParts.push("昼夜温差较大，建议洋葱式叠穿");
+    enParts.push("Wide day-night temperature swing — wear layers");
+  }
+  if (windy) {
+    zhParts.push("阵风偏大，注意防风");
+    enParts.push("Breezy winds — bring a windbreaker");
+  }
+  return { zh: zhParts.join("；"), en: enParts.join("; ") };
+}
+
+async function queryOpenMeteoGeocode(
+  name: string,
+  ctx: DriverContext,
+): Promise<{ lat: number; lng: number; displayName: string; geocoder: string } | null> {
+  const geoUrl = resolvePluginEndpoint(
+    `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=1&language=zh&format=json`,
+    `/weather/geocode?name=${encodeURIComponent(name)}`,
+    ctx.env,
+  );
+  try {
+    const { data: geo } = await safeFetchJson<{
+      results?: Array<{ name: string; latitude: number; longitude: number; country?: string }>;
+    }>(geoUrl, { signal: ctx.signal, env: ctx.env, timeoutMs: 3500 });
+    const hit = geo.results?.[0];
+    if (!hit) return null;
+    return {
+      lat: hit.latitude,
+      lng: hit.longitude,
+      displayName: hit.country ? `${hit.name}, ${hit.country}` : hit.name,
+      geocoder: "open-meteo",
+    };
+  } catch (err) {
+    if (err instanceof PluginDriverError && err.code === "ssrf_blocked") throw err;
+    return null;
+  }
+}
+
+export async function geocodePlaceCascade(
+  rawPlace: string,
+  ctx: DriverContext,
+): Promise<{
+  lat: number;
+  lng: number;
+  displayName: string;
+  resolvedQuery: string;
+  geocoder: string;
+} | null> {
+  const cleaned = cleanPlaceQuery(rawPlace) || rawPlace.trim();
+  if (!cleaned) return null;
+
+  const fineGrained = isFineGrainedPlaceQuery(cleaned);
+  const { specific, broadCity } = expandPlaceCandidates(cleaned);
+
+  // 1. If not fine-grained, Open-Meteo city geocoding is fastest & canonical
+  if (!fineGrained) {
+    const omHit = await queryOpenMeteoGeocode(cleaned, ctx);
+    if (omHit) {
+      return { ...omHit, resolvedQuery: cleaned };
+    }
+  } else {
+    // Even for fine-grained places, try Open-Meteo first ONLY when not a known landmark/campus
+    // or in mock server tests where /weather/geocode might be mocked directly
+    const omDirect = await queryOpenMeteoGeocode(cleaned, ctx);
+    if (omDirect) {
+      const normalizedOm = omDirect.displayName.toLowerCase();
+      const isCoarseCityOnly =
+        broadCity &&
+        normalizedOm.includes(broadCity.toLowerCase()) &&
+        cleaned.length > broadCity.length + 2;
+      if (!isCoarseCityOnly) {
+        return { ...omDirect, resolvedQuery: cleaned };
+      }
+    }
+  }
+
+  // 2. Try configured AMap Web Service Key if available for high-precision Chinese POIs
+  const amapKey = getPluginSecrets("amap", ctx.env).apiKey?.trim();
+  if (amapKey) {
+    for (const cand of specific.slice(0, 2)) {
+      try {
+        const res = (await invokeAmap(
+          "search_places",
+          { query: cand, ...(broadCity ? { city: broadCity } : {}) },
+          { ...ctx, secrets: { apiKey: amapKey } },
+        )) as { items?: PlaceSearchItem[] };
+        const hit = res.items?.[0];
+        if (hit && (hit.lat !== 0 || hit.lng !== 0)) {
+          return {
+            lat: hit.lat,
+            lng: hit.lng,
+            displayName: broadCity && !hit.name.includes(broadCity)
+              ? `${broadCity} · ${hit.name}`
+              : hit.name,
+            resolvedQuery: cand,
+            geocoder: "amap",
+          };
+        }
+      } catch (err) {
+        if (err instanceof PluginDriverError && err.code === "ssrf_blocked") throw err;
+      }
+    }
+  }
+
+  // 3. Cascade through Maps POI geocoders (Photon / Nominatim / ArcGIS) on expanded candidates
+  for (const cand of specific.slice(0, 3)) {
+    try {
+      const { items, source } = await searchPlacesWithFallback(cand, 3, ctx);
+      const hit = items.find(
+        (it) =>
+          Number.isFinite(it.lat) &&
+          Number.isFinite(it.lng) &&
+          (it.lat !== 0 || it.lng !== 0),
+      );
+      if (hit) {
+        const displayName =
+          broadCity && !hit.name.includes(broadCity)
+            ? `${broadCity} · ${hit.name}`
+            : hit.name;
+        return {
+          lat: hit.lat,
+          lng: hit.lng,
+          displayName,
+          resolvedQuery: cand,
+          geocoder: source,
+        };
+      }
+    } catch (err) {
+      if (err instanceof PluginDriverError && err.code === "ssrf_blocked") throw err;
+    }
+  }
+
+  // 4. Final fallback: Open-Meteo on broader city (e.g., "杭州")
+  if (broadCity) {
+    const cityHit = await queryOpenMeteoGeocode(broadCity, ctx);
+    if (cityHit) {
+      return {
+        ...cityHit,
+        displayName: `${cleaned}（${cityHit.displayName}）`,
+        resolvedQuery: broadCity,
+      };
+    }
+  }
+
+  return null;
+}
 
 export async function invokeWeather(
   method: string,
@@ -697,8 +1169,42 @@ export async function invokeWeather(
   let lat = typeof args.lat === "number" ? args.lat : undefined;
   let lng = typeof args.lng === "number" ? args.lng : undefined;
   let resolvedCity = cityArg || "Location";
+  let resolvedQuery: string | undefined;
+  let geocoder: string | undefined;
 
   if (isOfflinePluginsMode(ctx.env)) {
+    const c0 = conditionLabels(0);
+    const c1 = conditionLabels(1);
+    const d0: WeatherDaySummary = {
+      date: "2026-12-26",
+      weekdayZh: "周六",
+      weekdayEn: "Sat",
+      tempMin: unit === "F" ? 54 : 12,
+      tempMax: unit === "F" ? 68 : 20,
+      weatherCode: 0,
+      condition: c0.combined,
+      conditionZh: c0.zh,
+      conditionEn: c0.en,
+      precipitationProb: 5,
+      precipitationMm: 0,
+      comfortHintZh: "体感舒适，室内外漫步与打卡皆宜",
+      comfortHintEn: "Comfortable weather for both outdoor walks and indoor venues",
+    };
+    const d1: WeatherDaySummary = {
+      date: "2026-12-27",
+      weekdayZh: "周日",
+      weekdayEn: "Sun",
+      tempMin: unit === "F" ? 45 : 7,
+      tempMax: unit === "F" ? 57 : 14,
+      weatherCode: 1,
+      condition: c1.combined,
+      conditionZh: c1.zh,
+      conditionEn: c1.en,
+      precipitationProb: 15,
+      precipitationMm: 0,
+      comfortHintZh: "气温偏凉，户外打卡注意添衣保暖，晚上适合室内市集/餐厅",
+      comfortHintEn: "Chilly temperatures — dress warmly for outdoors and pick cozy indoor spots at night",
+    };
     const out: WeatherForecastResult = {
       city: resolvedCity,
       lat: lat ?? 39.9042,
@@ -710,11 +1216,13 @@ export async function invokeWeather(
         humidity: 55,
         windSpeed: 12,
         weatherCode: 1,
-        condition: WMO_LABELS[1],
+        condition: c1.combined,
+        conditionZh: c1.zh,
+        conditionEn: c1.en,
       },
-      daily: [
-        { date: "2026-12-26", tempMin: 16, tempMax: 24, weatherCode: 0, condition: WMO_LABELS[0], precipitationProb: 5 },
-      ],
+      daily: [d0, d1],
+      today: d0,
+      tomorrow: d1,
       source: "open-meteo-offline",
     };
     return out;
@@ -724,26 +1232,20 @@ export async function invokeWeather(
     if (!cityArg) {
       throw new PluginDriverError("invalid_input", "weather requires city or { lat, lng }.", 400);
     }
-    const geoUrl = resolvePluginEndpoint(
-      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityArg)}&count=1&language=zh&format=json`,
-      `/weather/geocode?name=${encodeURIComponent(cityArg)}`,
-      ctx.env,
-    );
-    const { data: geo } = await safeFetchJson<{
-      results?: Array<{ name: string; latitude: number; longitude: number; country?: string }>;
-    }>(geoUrl, { signal: ctx.signal, env: ctx.env });
-    const hit = geo.results?.[0];
-    if (!hit) {
+    const geo = await geocodePlaceCascade(cityArg, ctx);
+    if (!geo) {
       throw new PluginDriverError("upstream_failed", `City "${cityArg}" not found.`, 404);
     }
-    lat = hit.latitude;
-    lng = hit.longitude;
-    resolvedCity = hit.country ? `${hit.name}, ${hit.country}` : hit.name;
+    lat = geo.lat;
+    lng = geo.lng;
+    resolvedCity = geo.displayName;
+    resolvedQuery = geo.resolvedQuery;
+    geocoder = geo.geocoder;
   }
 
   const tempUnitParam = unit === "F" ? "fahrenheit" : "celsius";
   const forecastUrl = resolvePluginEndpoint(
-    `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&temperature_unit=${tempUnitParam}&timezone=auto`,
+    `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max&temperature_unit=${tempUnitParam}&timezone=auto`,
     `/weather/forecast?lat=${lat}&lng=${lng}&unit=${unit}`,
     ctx.env,
   );
@@ -759,29 +1261,61 @@ export async function invokeWeather(
       time?: string[];
       temperature_2m_min?: number[];
       temperature_2m_max?: number[];
+      apparent_temperature_min?: number[];
+      apparent_temperature_max?: number[];
       weather_code?: number[];
       precipitation_probability_max?: number[];
+      precipitation_sum?: number[];
+      wind_speed_10m_max?: number[];
     };
   }>(forecastUrl, { signal: ctx.signal, env: ctx.env });
 
   const curCode = data.current?.weather_code ?? 0;
+  const curLabels = conditionLabels(curCode);
   const times = data.daily?.time ?? [];
-  const daily = times.slice(0, 7).map((date, i) => {
+  const daily: WeatherDaySummary[] = times.slice(0, 7).map((date, i) => {
     const code = data.daily?.weather_code?.[i] ?? 0;
+    const labels = conditionLabels(code);
+    const tempMin = data.daily?.temperature_2m_min?.[i] ?? 0;
+    const tempMax = data.daily?.temperature_2m_max?.[i] ?? 0;
+    const precipProb = data.daily?.precipitation_probability_max?.[i];
+    const precipMm = data.daily?.precipitation_sum?.[i];
+    const windMax = data.daily?.wind_speed_10m_max?.[i];
+    const appMin = data.daily?.apparent_temperature_min?.[i];
+    const appMax = data.daily?.apparent_temperature_max?.[i];
+    const dt = new Date(`${date}T12:00:00Z`);
+    const dow = Number.isNaN(dt.getTime()) ? -1 : dt.getUTCDay();
+    const hints = buildComfortHints({
+      tempMin,
+      tempMax,
+      unit,
+      rainy: labels.rainy,
+      precipitationProb: typeof precipProb === "number" ? precipProb : undefined,
+      windSpeedMax: typeof windMax === "number" ? windMax : undefined,
+    });
     return {
       date,
-      tempMin: data.daily?.temperature_2m_min?.[i] ?? 0,
-      tempMax: data.daily?.temperature_2m_max?.[i] ?? 0,
+      ...(dow >= 0 ? { weekdayZh: WEEKDAY_ZH[dow], weekdayEn: WEEKDAY_EN[dow] } : {}),
+      tempMin,
+      tempMax,
+      ...(typeof appMin === "number" ? { apparentMin: appMin } : {}),
+      ...(typeof appMax === "number" ? { apparentMax: appMax } : {}),
       weatherCode: code,
-      condition: WMO_LABELS[code] ?? `Code ${code}`,
-      ...(typeof data.daily?.precipitation_probability_max?.[i] === "number"
-        ? { precipitationProb: data.daily.precipitation_probability_max[i] }
-        : {}),
+      condition: labels.combined,
+      conditionZh: labels.zh,
+      conditionEn: labels.en,
+      ...(typeof precipProb === "number" ? { precipitationProb: precipProb } : {}),
+      ...(typeof precipMm === "number" ? { precipitationMm: precipMm } : {}),
+      ...(typeof windMax === "number" ? { windSpeedMax: windMax } : {}),
+      comfortHintZh: hints.zh,
+      comfortHintEn: hints.en,
     };
   });
 
   const result: WeatherForecastResult = {
     city: resolvedCity,
+    ...(resolvedQuery ? { resolvedQuery } : {}),
+    ...(geocoder ? { geocoder } : {}),
     lat,
     lng,
     unit,
@@ -797,9 +1331,13 @@ export async function invokeWeather(
         ? { windSpeed: data.current.wind_speed_10m }
         : {}),
       weatherCode: curCode,
-      condition: WMO_LABELS[curCode] ?? `Code ${curCode}`,
+      condition: curLabels.combined,
+      conditionZh: curLabels.zh,
+      conditionEn: curLabels.en,
     },
     daily,
+    ...(daily[0] ? { today: daily[0] } : {}),
+    ...(daily[1] ? { tomorrow: daily[1] } : {}),
     source: "open-meteo",
   };
   return result;

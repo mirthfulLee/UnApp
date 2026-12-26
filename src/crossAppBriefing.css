@@ -1,0 +1,247 @@
+.cabRoot {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.cabHeroCard {
+  background: linear-gradient(135deg, rgba(17, 129, 106, 0.08), rgba(72, 114, 189, 0.07));
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px 18px;
+  display: grid;
+  gap: 10px;
+}
+
+.cabHeroTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cabWeatherPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--surface, #fff);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 14px;
+}
+
+.cabTempRange {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: -0.02em;
+}
+
+.cabWeatherMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 13px;
+  color: var(--sub);
+}
+
+.cabTakeaway {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ink);
+}
+
+.cabComfortTip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: #0d5f41;
+  background: rgba(17, 129, 106, 0.1);
+  border-radius: 8px;
+  padding: 5px 10px;
+  width: fit-content;
+}
+
+.cabSectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cabSectionHead h2 {
+  margin: 0;
+  font-size: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cabRecGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.cabRecCard {
+  background: var(--surface, #fff);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+  display: grid;
+  gap: 8px;
+  align-content: space-between;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cabRecCard.active {
+  border-color: #11816a;
+  box-shadow: 0 0 0 2px rgba(17, 129, 106, 0.14);
+}
+
+.cabRecTitleRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cabRecTitleRow h3 {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.cabBadgeRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cabBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(17, 129, 106, 0.08);
+  color: #0d5f41;
+}
+
+.cabBadge.dist {
+  background: rgba(72, 114, 189, 0.1);
+  color: #24529a;
+}
+
+.cabBadge.cat {
+  background: var(--soft, #f3f5f6);
+  color: var(--sub);
+}
+
+.cabRecBody {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--sub);
+}
+
+.cabRecActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.cabRecActions button,
+.cabRecActions a {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.cabMapPanel {
+  background: var(--surface, #fff);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+}
+
+.cabMapCanvas {
+  width: 100%;
+  height: 280px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: #edf3f4;
+}
+
+.cabRouteBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.cabModeGroup {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.cabReaderPanel {
+  background: var(--surface, #fff);
+  border: 1px solid #11816a;
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.cabReaderBody p {
+  margin: 0 0 8px;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--ink);
+}
+
+.cabProvenance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  font-size: 12px;
+  color: var(--sub);
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--soft, #f6f8f9);
+}
+
+.cabSourceLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.cabSourceLinks a {
+  color: var(--accent, #11816a);
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.cabSourceLinks a:hover {
+  text-decoration: underline;
+}
