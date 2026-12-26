@@ -639,6 +639,7 @@ test.describe("Phase 3B Product Purity, Three-Tier Headerless Shell (R5-R12), 3-
     // 1. Window 1: open unified popover -> choose Antigravity -> Gemini 4 Carbon -> High effort
     await pickerTrigger.click();
     await expect(pickerPopover).toBeVisible();
+    await pickerPopover.locator("[data-agent-dropdown-trigger]").click();
     await pickerPopover.locator('[data-window-agent-option="antigravity"]').click();
     await expect(pickerTrigger).toHaveAttribute("data-selected-agent", "antigravity");
 
@@ -720,6 +721,7 @@ test.describe("Phase 3B Product Purity, Three-Tier Headerless Shell (R5-R12), 3-
     // 5. Switch Window 1 to Claude (supportsEffort: false) -> effort section auto-hides & resets!
     await pickerTrigger.click();
     await expect(pickerPopover).toBeVisible();
+    await pickerPopover.locator("[data-agent-dropdown-trigger]").click();
     await pickerPopover.locator('[data-window-agent-option="claude"]').click();
     await expect(pickerTrigger).toHaveAttribute("data-selected-agent", "claude");
     await expect(pickerTrigger).toHaveAttribute("data-selected-model", "");
@@ -1135,6 +1137,7 @@ test.describe("Phase 3B Product Purity, Three-Tier Headerless Shell (R5-R12), 3-
     await agentTrigger.click();
     const ampPopover = page.locator("[data-agent-model-popover]");
     await expect(ampPopover).toBeVisible();
+    await ampPopover.locator("[data-agent-dropdown-trigger]").click();
     await ampPopover.locator('[data-window-agent-option="antigravity"]').click();
     await ampPopover.locator('[data-window-model-option="gemini-4-carbon"]').click();
     await ampPopover.locator('[data-window-effort-option="high"]').click();

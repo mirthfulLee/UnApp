@@ -654,6 +654,9 @@ export function Composer({
                     align="start"
                     side="top"
                     sideOffset={8}
+                    avoidCollisions={true}
+                    collisionPadding={12}
+                    sticky="always"
                     className="drop windowAgentMenu composerFolderMenu"
                     data-composer-folder-menu=""
                   >

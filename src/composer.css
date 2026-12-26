@@ -107,13 +107,13 @@
   flex: none;
 }
 .agentModelPopover {
-  position: absolute;
-  left: 0;
-  bottom: calc(100% + 8px);
-  z-index: 25;
+  position: fixed;
+  z-index: 60;
   width: min(304px, calc(100vw - 24px));
-  max-height: min(420px, 65dvh);
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 10px;
   border-radius: 14px;
   border: 1px solid rgba(15, 23, 42, 0.08);
@@ -124,10 +124,6 @@
   display: grid;
   gap: 10px;
   text-align: left;
-}
-.agentModelPopover.below {
-  top: calc(100% + 8px);
-  bottom: auto;
 }
 .ampSection {
   display: grid;
@@ -144,38 +140,97 @@
   color: var(--sub);
   padding: 4px 2px;
 }
-.ampAgentGrid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-.ampAgentChip {
-  display: inline-flex;
-  align-items: center;
+.ampAgentDropdown {
+  display: grid;
   gap: 6px;
-  height: 28px;
+}
+.ampAgentTrigger {
+  width: 100%;
+  height: 34px;
   padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
+  border-radius: 9px;
+  border: 1px solid var(--edge);
   background: #fafcfb;
   color: var(--ink);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 12.5px;
+  font-weight: 550;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
 }
-.ampAgentChip:hover {
+.ampAgentTrigger:hover,
+.ampAgentTrigger.open {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--edge));
+  background: #f2f8f5;
+  color: var(--dark);
+}
+.ampAgentTriggerLabel {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ampAgentChevron {
+  width: 14px;
+  height: 14px;
+  color: var(--sub);
+  flex: none;
+  transition: transform 0.14s ease;
+}
+.ampAgentChevron.open {
+  transform: rotate(180deg);
+}
+.ampAgentList {
+  display: grid;
+  gap: 2px;
+  max-height: 190px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #fbfdfc;
+}
+.ampAgentOption {
+  width: 100%;
+  min-height: 31px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  text-align: left;
+}
+.ampAgentOption:hover,
+.ampAgentOption.highlighted {
   background: #eef4f1;
 }
-.ampAgentChip.active {
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+.ampAgentOption.active {
   background: var(--tint);
   color: var(--dark);
   font-weight: 600;
 }
+.ampAgentOptionLabel {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ampModelList {
   display: grid;
   gap: 2px;
-  max-height: 170px;
+  max-height: 168px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .ampModelOption {
   width: 100%;
@@ -202,23 +257,31 @@
   min-width: 0;
 }
 .ampEffortSeg {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
   gap: 4px;
   padding: 3px;
   border-radius: 10px;
   background: #f3f6f5;
 }
+.ampEffortSeg.rowFit {
+  grid-template-columns: repeat(var(--effort-cols, 4), minmax(0, 1fr));
+}
+.ampEffortSeg.grid3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
 .ampEffortBtn {
-  flex: 1 1 auto;
-  min-width: 42px;
+  width: 100%;
+  min-width: 0;
   height: 26px;
-  padding: 0 8px;
+  padding: 0 6px;
   border-radius: 7px;
   font-size: 11.5px;
   font-weight: 500;
   color: var(--sub);
   background: transparent;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ampEffortBtn:hover {
   color: var(--ink);
@@ -418,7 +481,11 @@
   color: var(--sub);
 }
 .composerFolderMenu {
+  z-index: 60;
   max-width: min(320px, calc(100vw - 24px));
+  max-height: min(360px, var(--radix-dropdown-menu-content-available-height, 60dvh));
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .composerFolderItemText {
   display: grid;

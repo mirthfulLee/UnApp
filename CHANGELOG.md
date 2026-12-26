@@ -8,7 +8,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- **Cross-App Multi-Hop Research & Unified Briefing Surface (`bridge/crossAppResearch.ts`, `src/CrossAppBriefing.tsx`)**:
+  - Added multi-hop intent decomposition and associative cross-app enrichment (combining landmark weather geocoding, high-signal bilingual/social guide search, and map proximity matching) to deliver unified, answer-first briefings.
+  - Added the lazy-loaded `CrossAppBriefing` synthesis surface featuring live weather context, fused recommendation cards, interactive map pins with zero-token driving/cycling/walking route planning, an inline ad-free guide reader, and lightweight source attribution.
+
 ### Changed
+- **Viewport-Adaptive Composer Popovers & Compact Assistant Dropdown (`src/WindowAgentPicker.tsx`, `src/popoverPosition.ts`, `src/Composer.tsx`, `src/composer.css`)**:
+  - Portaled the unified assistant/model/thinking-effort popover with dynamic viewport collision clamping (automatic upward/downward flip, `max-height` bounds, horizontal clamping, and live recalculation on resize, scroll, and content changes) and added matching viewport collision clamping to the Composer folder picker.
+  - Replaced multi-row wrapping assistant pills with a compact single-row dropdown control and scrollable listbox with keyboard navigation (`ArrowUp`/`ArrowDown`/`Enter`/`Escape`), cleanly scaling to setups with 10+ enabled assistants alongside a balanced thinking-effort grid.
 - **Minimalist Surface & Composer UI (`src/SurfaceActionMenu.tsx`, `src/WindowAgentPicker.tsx`, `src/Composer.tsx`)**:
   - Collapsed the top-right surface action strip into a single borderless icon button (`⋯`) with a grouped popover menu (Pin, Bookmarks & history, Fork, Split view submenu, Share, Rename, Close).
   - Merged the per-window AI assistant, model, and thinking-effort selectors into one compact pill button and unified upward/downward popover (auto-hiding effort controls when unsupported).
