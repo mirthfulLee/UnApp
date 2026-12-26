@@ -34,7 +34,6 @@ import {
 } from "./protocol.ts";
 import { interpret } from "./command.ts";
 import { active, blankWorkspace, seed, openTask, uid, type Workspace } from "./model.ts";
-import { demoArchetype, demoDesign } from "./demoDesign.ts";
 import { context, preview } from "./intents.ts";
 import { localGoal } from "./services.ts";
 import { migrate } from "./scenes.ts";
@@ -758,6 +757,7 @@ export class LocalAgent extends AbstractAgent {
                 "请尝试调整布局、筛选或字段。",
               ),
             );
+          const { demoArchetype, demoDesign } = await import("./demoDesign.ts");
           const archetype = demoArchetype(text);
           if (archetype)
             return finish(

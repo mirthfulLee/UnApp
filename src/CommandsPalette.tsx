@@ -51,11 +51,11 @@ export function Commands({
             autoFocus
             role="combobox"
             placeholder={local(
-              "Search commands, views, and bookmarks",
-              "搜索命令、界面和书签",
+              "Search commands, PApps, and bookmarks",
+              "搜索命令、PApp 和书签",
             )}
             aria-expanded="true"
-            aria-label={local("Search commands and tasks", "搜索命令和任务")}
+            aria-label={local("Search commands and PApps", "搜索命令和 PApp")}
             aria-controls="actions"
             aria-activedescendant={current ? "cmd-" + index : undefined}
             value={query}

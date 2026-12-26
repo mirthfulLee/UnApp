@@ -544,35 +544,163 @@ nav .findCmd {
 .sidebarRow > button:first-child {
   flex: 1;
   min-width: 0;
-  padding-right: 30px;
+  padding-right: 12px;
+  transition: padding-right 0.12s;
 }
-.sidebarRow .sidebarRowMore {
+.sidebarRow:hover > button:first-child,
+.sidebarRow:focus-within > button:first-child,
+.sidebarRow.armedDelete > button:first-child {
+  padding-right: 54px;
+}
+.sidebarRowActions {
   position: absolute;
   right: 4px;
   top: 50%;
   transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
+}
+.sidebarRow:hover .sidebarRowActions,
+.sidebarRow:focus-within .sidebarRowActions,
+.sidebarRow.armedDelete .sidebarRowActions,
+.sidebarRow:has(> button[data-current="true"]) .sidebarRowActions,
+.sidebarRow:has(.sidebarRowMore[aria-expanded="true"]) .sidebarRowActions {
+  opacity: 1;
+  pointer-events: auto;
+}
+.sidebarRow:has(> button[data-current="true"]) > button:first-child {
+  padding-right: 54px;
+}
+.sidebarRow .sidebarRowDelete,
+.sidebarRow .sidebarRowMore {
   width: 24px;
   height: 24px;
   padding: 0;
   justify-content: center;
   border-radius: 6px;
   color: var(--sub);
-  opacity: 0;
-  transition: opacity 0.12s, background 0.12s;
-}
-.sidebarRow:hover .sidebarRowMore,
-.sidebarRow:focus-within .sidebarRowMore,
-.sidebarRow .sidebarRowMore[aria-expanded="true"] {
-  opacity: 1;
+  transition: background 0.12s, color 0.12s;
 }
 .sidebarRow .sidebarRowMore:hover {
   background: #dce7e2;
   color: var(--ink);
 }
+.sidebarRow .sidebarRowDelete:hover {
+  background: #fdecec;
+  color: #b42318;
+}
+.sidebarRow .sidebarRowDelete.armed {
+  width: auto;
+  padding: 0 7px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #b42318;
+  color: #ffffff;
+  white-space: nowrap;
+}
+.sidebarRow .sidebarRowDelete.armed:hover {
+  background: #912018;
+  color: #ffffff;
+}
 @media (hover: none) {
-  .sidebarRow .sidebarRowMore {
-    opacity: 0.72;
+  .sidebarRow > button:first-child {
+    padding-right: 54px;
   }
+  .sidebarRowActions {
+    opacity: 0.84;
+    pointer-events: auto;
+  }
+}
+
+nav .recents .spaceTitle .clearRecentBtn {
+  width: auto;
+  height: 24px;
+  padding: 0 7px;
+  margin-right: 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--sub);
+  border-radius: 6px;
+  white-space: nowrap;
+}
+nav .recents .spaceTitle .clearRecentBtn:hover {
+  background: #fdecec;
+  color: #b42318;
+}
+nav .recents .spaceTitle .clearRecentBtn.armed {
+  background: #b42318;
+  color: #ffffff;
+  font-weight: 600;
+}
+nav .recents .spaceTitle .clearRecentBtn.armed:hover {
+  background: #912018;
+  color: #ffffff;
+}
+
+.undoDeletePill {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  z-index: 65;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 24px);
+  padding: 8px 10px 8px 14px;
+  border-radius: 999px;
+  background: #182725;
+  color: #f6faf8;
+  font-size: 13px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.24);
+}
+.undoDeleteText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 260px;
+}
+.undoDeleteBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: #23967c;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+  flex: none;
+}
+.undoDeleteBtn:hover:not(:disabled) {
+  background: #1d816a;
+  color: #ffffff;
+}
+.undoDeleteClose {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 999px;
+  color: #b7c8c3;
+  flex: none;
+}
+.undoDeleteClose:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+.drop .dangerItem {
+  color: #b42318;
+}
+.drop .dangerItem:hover,
+.drop .dangerItem[data-highlighted] {
+  background: #fdecec;
+  color: #912018;
 }
 
 .forkOriginBar {

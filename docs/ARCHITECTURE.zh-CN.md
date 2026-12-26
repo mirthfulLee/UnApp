@@ -2,7 +2,19 @@
 
 [返回 README](../README.zh-CN.md) · [文档索引](README.zh-CN.md) · [English](ARCHITECTURE.md)
 
-UnApp 采用**骨相干净、零遥测的 MIT 开源 Core 运行时**架构，配合可插拔 **Extensions 扩展层**、轻量 MIT **AG-UI React 运行时**、多模型流式桥接层、宿主强制门禁的 **MCP Host**、AES-256-GCM **加密授权库**，以及支持浏览器回退与 Node 24 内置 **SQLite** 持久化的异步 `StorageAdapter`。
+UnApp 围绕 **`UnApp → PA → PApp`** 三层核心概念模型设计——**UnApp**（统一宿主运行时）承载多位隔离的 **PA**（个人助手），每位 PA 与用户共同生成并操作 **PApp**（*Personal Agent App*）。底层采用**骨相干净、零遥测的 MIT 开源 Core 运行时**架构，配合可插拔 **Extensions 扩展层**、轻量 MIT **AG-UI React 运行时**、多模型流式桥接层、宿主强制门禁的 **MCP Host**、AES-256-GCM **加密授权库**，以及支持浏览器回退与 Node 24 内置 **SQLite** 持久化的异步 `StorageAdapter`。
+
+---
+
+## 0. `UnApp → PA → PApp` 双主体交互范式
+
+| 层级 | 职责定位 | 生命周期与隔离边界 |
+| --- | --- | --- |
+| **`UnApp`** | 统一宿主运行时与本地优先个人工作台 | 托管不可变安全内核、服务插件宿主、受管 MCP Host 与分区 SQLite 存储 |
+| **`PA`** | 最外侧导航轨中的个人助手（Personal Agent） | 按 `paId` 严格隔离各自的 PApps、记忆、头像与偏好 |
+| **`PApp`** | 由用户与 PA 共同操作的个人助手微应用（Personal Agent App） | 支持渐进披露交互（`卡片 ⇄ 地图 ⇄ 备选清单`、经典骨架、详情抽屉）、双向 `pappState` + 声明式 `pappActions`、可命名书签、分叉、左右分屏、独立 `.html` 分享及一键删除 + 5 秒撤销 |
+
+在**双主体交互式 PApp**闭环中，用户以零 Token 延迟直接完成筛选、排序、收藏、地图路线与详情抽屉浏览；`surfaceContext` 则将有界脱敏的 `pappState` 同步给 PA，使后续自然语言指令可通过声明式 `pappActions` 直接联动操纵活的 PApp 界面而不冲掉用户已有选择。
 
 ---
 

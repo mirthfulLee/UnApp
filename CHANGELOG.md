@@ -9,6 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Dual-Actor Interactive `PApp` Paradigm (`src/pappContract.ts`, `bridge/pappLlmSchemas.ts`, `src/CrossAppBriefing.tsx`)**:
+  - Established the **`UnApp → PA → PApp`** conceptual triad across UI touchpoints (`+ New PApp` / `+ 新建 PApp`, surface menus, `⌘K` palette, standalone `.html` share footer badge) and bilingual documentation.
+  - Added tour-guide/lead-gen and SEO spam filtering, active-agent LLM semantic curation with concise micro-copy guardrails and post-curation city-bounded geolocation, progressive-disclosure interactive `PApp` views (`Cards ⇄ Map ⇄ Shortlist` + Detail Drawer + `uiChoices` preference sync), and bi-directional `pappState` + 10 declarative `pappActions` so User and PA co-operate on live PApps together.
+- **Complete `PApp` Deletion, 5-Second Undo & SQLite Empty-State Persistence (`src/workspace.ts`, `src/useRequests.ts`, `src/storage/index.ts`, `src/App.tsx`, `src/SurfaceActionMenu.tsx`)**:
+  - Added 1-click instant delete for unpinned `Recent` PApps (with a non-blocking 5-second bottom **Undo** pill restoring full snapshot, datasets, bookmarks, and position), 2-step inline confirmation for `Pinned` PApps, **Delete PApp** in the top-right `⋯` menu (with Split View safety), and 2-step **Clear** batch cleanup for unpinned `Recent` PApps preserving all `Pinned` PApps untouched.
+  - Added immediate in-flight request abort and queue purging on deletion, cascade cleanup of datasets/ephemeral caches, and hydrated empty-state SQLite persistence (`shouldPersistWorkspaceToServer`) so deleting the very last PApp never resurrects on browser reload.
 - **Cross-App Multi-Hop Research & Unified Briefing Surface (`bridge/crossAppResearch.ts`, `src/CrossAppBriefing.tsx`)**:
   - Added multi-hop intent decomposition and associative cross-app enrichment (combining landmark weather geocoding, high-signal bilingual/social guide search, and map proximity matching) to deliver unified, answer-first briefings.
   - Added the lazy-loaded `CrossAppBriefing` synthesis surface featuring live weather context, fused recommendation cards, interactive map pins with zero-token driving/cycling/walking route planning, an inline ad-free guide reader, and lightweight source attribution.

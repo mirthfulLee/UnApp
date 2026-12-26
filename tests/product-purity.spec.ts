@@ -155,11 +155,11 @@ test.describe("Phase 3B Product Purity, Three-Tier Headerless Shell (R5-R12), 3-
     await expect(page.locator("[data-settings-trigger]")).toHaveCount(1);
     await expect(paRail.locator("[data-settings-trigger]")).toBeVisible();
 
-    // 3. Layer 2: Inner PA Sidebar shows current PA avatar+name, + New, Pinned, Recent (zero Workspace)
+    // 3. Layer 2: Inner PA Sidebar shows current PA avatar+name, + New PApp, Pinned, Recent (zero Workspace)
     const sidebar = page.locator("[data-pa-sidebar]");
     await expect(sidebar).toBeVisible();
     await expect(sidebar.locator("[data-pa-edit-trigger]")).toContainText("Personal");
-    await expect(sidebar.locator("[data-new-view]")).toHaveText("New");
+    await expect(sidebar.locator("[data-new-view]")).toHaveText("New PApp");
     await expect(sidebar).toContainText("Pinned");
     await expect(sidebar).toContainText("Recent");
     await expect(sidebar).not.toContainText(/Workspace|Personal Agent/);
@@ -265,11 +265,11 @@ test.describe("Phase 3B Product Purity, Three-Tier Headerless Shell (R5-R12), 3-
     await expect(page.locator("[data-settings-trigger-mobile]")).toBeVisible();
     await page.keyboard.press("Escape");
 
-    // Back to desktop -> verify ZH sidebar Everyday labels (常用 / 最近 / 新建)
+    // Back to desktop -> verify ZH sidebar Everyday labels (常用 / 最近 / 新建 PApp)
     await page.setViewportSize({ width: 1440, height: 920 });
     await expect(sidebar).toContainText("常用");
     await expect(sidebar).toContainText("最近");
-    await expect(sidebar.locator("[data-new-view]")).toHaveText("新建");
+    await expect(sidebar.locator("[data-new-view]")).toHaveText("新建 PApp");
     await assertClean("ZH main screen");
 
     // Open Explore examples (ShowcasePanel) in ZH -> verify clean
@@ -1186,6 +1186,7 @@ test.describe("Phase 3B Product Purity, Three-Tier Headerless Shell (R5-R12), 3-
       "[data-surface-share]",
       "[data-surface-rename]",
       "[data-surface-close]",
+      '[data-surface-menu-action="delete"]',
     ]) {
       await expect(surfaceMenu.locator(sel)).toBeVisible();
     }

@@ -14,9 +14,7 @@ import {
   Bookmark,
   CalendarClock,
   ChevronDown,
-  ChevronRight,
   ChevronUp,
-  CirclePlus,
   ClipboardList,
   Columns2,
   Ellipsis,
@@ -39,25 +37,29 @@ import {
   ShoppingBag,
   Sparkles,
   Store,
+  Trash2,
   TriangleAlert,
+  Undo2,
   X,
 } from "lucide-react";
 import { beginUi, markUi, finishUi } from "./uiMetrics";
-import { PreparePanel } from "./Preparation";
 import { useTeam } from "./useTeam";
 import type { Proposal } from "./team";
 import { extensions } from "./extensions/index";
-import { ConversationButton, Transcript } from "./Transcript.tsx";
+import { ConversationButton } from "./Transcript.tsx";
 import { Composer } from "./Composer";
-import { useRequests } from "./useRequests";
+import { useRequests, type PersistOptions } from "./useRequests";
 import { Hotkeys, hint, type Action } from "./Commands";
 import {
   archive,
-  defaultPin,
+  clearUnpinnedRecentTasks,
+  deleteTasks,
   displayName,
   historyOf,
+  listUnpinnedRecentTasks,
   openHome,
-  readKey,
+  restoreDeletedTasks,
+  type DeletedPAppBatch,
 } from "./workspace";
 import {
   bookmarkTaskState,
@@ -68,7 +70,13 @@ import {
   removeTaskBookmark,
   renameTaskBookmark,
 } from "./checkpoints";
-import { clearTemplates } from "./templates";
+import {
+  clearEphemeralMiniRows,
+  getEphemeralMiniMeta,
+  getEphemeralMiniRows,
+  setEphemeralMiniRows,
+  type EphemeralAttachmentMeta,
+} from "./attachments";
 import {
   getLanguage,
   local,
@@ -84,7 +92,6 @@ import { useAgent } from "./runtime/agentContext";
 import {
   active,
   openTask,
-  seed,
   setWindowAgent,
   setWindowLocalDir,
   setWindowModelSelection,
@@ -98,6 +105,7 @@ import { migrate } from "./scenes";
 import { hydrateChoices, onChoicesSaved } from "./uiChoices";
 import {
   hasMeaningfulWorkspaceData,
+  shouldPersistWorkspaceToServer,
   storageController,
   type StorageControllerState,
 } from "./storage/index";
@@ -112,7 +120,6 @@ import type {
   PinUnreadEntry,
   PinnedRefreshCoordinator,
 } from "./pinnedRefresh";
-import { views, startDiscovery, type View } from "./discover";
 import {
   isTestDemoUiEnabled,
   modeKey,
@@ -139,10 +146,7 @@ import {
   type UiAction,
   type ViewStateSnapshot,
 } from "./ui/navigation";
-import { pickHiddenBlocks, recordMiniHarnessTrace } from "./harness/trace";
-import { getPrompts } from "./demoDesign";
-import { compose, meeting, stepNames, type Step } from "./services";
-import type { Mini } from "./studio";
+import type { Row } from "./studio";
 import type {
   RuntimeSettingsSnapshot,
   SettingsTab,
@@ -150,6 +154,12 @@ import type {
 
 const Commands = lazy(() =>
   import("./CommandsPalette").then((m) => ({ default: m.Commands })),
+);
+const PreparePanel = lazy(() =>
+  import("./PreparePanelView").then((m) => ({ default: m.PreparePanel })),
+);
+const Transcript = lazy(() =>
+  import("./TranscriptModal").then((m) => ({ default: m.Transcript })),
 );
 const PersonalCenter = lazy(() =>
   import("./PersonalCenter").then((m) => ({ default: m.PersonalCenter })),
@@ -205,6 +215,29 @@ const BookmarkHistoryModal = lazy(() =>
 const SurfaceActionMenu = lazy(() =>
   import("./SurfaceActionMenu").then((m) => ({
     default: m.SurfaceActionMenu,
+  })),
+);
+const PinPAppDialog = lazy(() =>
+  import("./AppSecondaryDialogs").then((m) => ({ default: m.PinPAppDialog })),
+);
+const GoalExamplesDialog = lazy(() =>
+  import("./AppSecondaryDialogs").then((m) => ({
+    default: m.GoalExamplesDialog,
+  })),
+);
+const ResetWorkspaceDialog = lazy(() =>
+  import("./AppSecondaryDialogs").then((m) => ({
+    default: m.ResetWorkspaceDialog,
+  })),
+);
+const RenamePAppDialog = lazy(() =>
+  import("./AppSecondaryDialogs").then((m) => ({
+    default: m.RenamePAppDialog,
+  })),
+);
+const HistoryPAppsDialog = lazy(() =>
+  import("./AppSecondaryDialogs").then((m) => ({
+    default: m.HistoryPAppsDialog,
   })),
 );
 const loadShareSnapshot = () => import("./shareSnapshot");
@@ -273,49 +306,12 @@ const shortcuts = {
   mail: Mail,
 };
 
-function recordPinTrace(cur: Mini, kind: "app" | "task" | "view") {
-  const h = extensions.getHarness();
-  if (!h) return;
-  const spec = cur.surface?.[1]?.updateComponents?.components?.[0]?.spec;
-  const finalLayout = cur.layout ?? spec?.layout ?? "cards";
-  const hidden = pickHiddenBlocks((cur as { hidden?: string[] }).hidden);
-  recordMiniHarnessTrace(h, {
-    taskId: cur.id,
-    fallbackCue: cur.title,
-    archetypeId: cur.archetype?.id,
-    spec,
-    initialLayout: finalLayout,
-    initialHidden: hidden,
-    correction: {
-      kind: "pin",
-      pinKind: kind,
-      finalLayout,
-      finalFieldIds: spec?.fields.map((f) => f.id) ?? [],
-      finalHiddenBlocks: hidden,
-    },
-    outcome: {
-      finalLayout,
-      ...(hidden.length ? { hiddenBlocks: hidden } : {}),
-      pinned: true,
-    },
-  });
-}
-
 export function App() {
   useSyncExternalStore(
     subscribeLanguage,
     getLanguage,
     getLanguage,
   );
-  const promptList = getPrompts();
-  const examples = [
-    ...promptList,
-    tr("把项目评审会改到下午三点"),
-    tr("新建旅行清单：订机票、收拾行李"),
-    tr("明天上午十点半安排牙医复诊"),
-    tr("从邮件邀请规划参会，查冲突、比较路线并加入日历"),
-    tr("查看预算表格"),
-  ];
   const { agent, isReady } = useAgent({ agentId: "personal", throttleMs: 0 });
   const [overlay, show] = useState<Overlay>(
     ["#google", "#google-mock"].includes(location.hash) ? "services" : null,
@@ -343,7 +339,11 @@ export function App() {
     () => storageController.snapshot,
   );
   const [storageNotice, setStorageNotice] = useState("");
-  const hydratingRef = useRef(false);
+  const serverHydratedRef = useRef(false);
+  const userMutatedRef = useRef(false);
+  const hydratedWorkspaceRef = useRef<Workspace | null>(null);
+  const lastServerPersistedRef = useRef<Workspace | null>(null);
+  const pendingServerSyncRef = useRef<Workspace | null>(null);
   const [authLocked, setAuthLocked] = useState(false);
   const [pinUnread, setPinUnread] = useState<Record<string, PinUnreadEntry>>({});
   const [refreshingPins, setRefreshingPins] = useState(false);
@@ -363,8 +363,16 @@ export function App() {
   const allowedLocalDirsRef = useRef<string[]>([]);
   allowedLocalDirsRef.current = allowedLocalDirs;
   const [epoch, reopen] = useState(0);
-  const [rename, setRename] = useState("");
-  const [steps, chooseSteps] = useState<Step[]>([]);
+  const [renameInitial, setRenameInitial] = useState("");
+  const [undoDelete, setUndoDelete] = useState<{
+    batch: DeletedPAppBatch;
+    ephemeral: Map<string, { rows: Row[]; meta: EphemeralAttachmentMeta }>;
+  } | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
+  const [armedPinDeleteId, setArmedPinDeleteId] = useState<string | null>(null);
+  const pinDeleteTimerRef = useRef<number | null>(null);
+  const [clearRecentArmed, setClearRecentArmed] = useState(false);
+  const clearRecentTimerRef = useRef<number | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const rightScroller = useRef<HTMLDivElement>(null);
   const splitContainerRef = useRef<HTMLDivElement>(null);
@@ -381,7 +389,7 @@ export function App() {
   const pendingCrossAppScroll = useRef<number | null>(null);
   const s = agent.state as Workspace;
 
-  const persist = (next: Workspace) => {
+  const persist = (next: Workspace, opts?: PersistOptions) => {
     if (readOnly) {
       setSaved(false);
       return false;
@@ -389,20 +397,37 @@ export function App() {
     try {
       saveWorkspace(next);
       setSaved(true);
-      if (hydratingRef.current) {
-        hydratingRef.current = false;
-      } else if (storageController.snapshot.mode === "server") {
-        void storageController.persistWorkspace(next).then((res) => {
-          if (res && !res.ok && res.conflict) {
-            setSaved(false);
-            setStorageNotice(
-              local(
-                "Version conflict (409): saved data changed elsewhere. Reload to sync.",
-                "版本冲突 (409)：数据已在别处更新，请刷新同步。",
-              ),
-            );
-          }
+      if (next === hydratedWorkspaceRef.current) {
+        return true;
+      }
+      if (opts?.userMutated) {
+        userMutatedRef.current = true;
+      }
+      const canPersistServer =
+        storageController.snapshot.mode === "server" &&
+        shouldPersistWorkspaceToServer(next, {
+          hydrated: serverHydratedRef.current,
+          userMutated: userMutatedRef.current,
+          forceEmpty: opts?.forceEmpty,
         });
+      if (canPersistServer) {
+        if (lastServerPersistedRef.current !== next) {
+          lastServerPersistedRef.current = next;
+          pendingServerSyncRef.current = null;
+          void storageController.persistWorkspace(next).then((res) => {
+            if (res && !res.ok && res.conflict) {
+              setSaved(false);
+              setStorageNotice(
+                local(
+                  "Version conflict (409): saved data changed elsewhere. Reload to sync.",
+                  "版本冲突 (409)：数据已在别处更新，请刷新同步。",
+                ),
+              );
+            }
+          });
+        }
+      } else if (opts?.userMutated || opts?.forceEmpty) {
+        pendingServerSyncRef.current = next;
       }
       return true;
     } catch {
@@ -462,6 +487,18 @@ export function App() {
       env: Awaited<ReturnType<typeof storageController.init>>,
       harnessHook: ReturnType<typeof extensions.getHarness>,
     ) => {
+      serverHydratedRef.current = true;
+      if (
+        userMutatedRef.current &&
+        pendingServerSyncRef.current &&
+        storageController.snapshot.mode === "server"
+      ) {
+        const toFlush = pendingServerSyncRef.current;
+        pendingServerSyncRef.current = null;
+        lastServerPersistedRef.current = toFlush;
+        void storageController.persistWorkspace(toFlush);
+        return;
+      }
       if (!env || env.source !== "server") return;
       if (env.uiChoices) hydrateChoices(env.uiChoices);
       if (env.harness && harnessHook) harnessHook.hydrate(env.harness);
@@ -474,7 +511,8 @@ export function App() {
         try {
           const hydrated = migrate(env.workspace);
           adoptWorkspaceBaseline(hydrated);
-          hydratingRef.current = true;
+          hydratedWorkspaceRef.current = hydrated;
+          lastServerPersistedRef.current = hydrated;
           agent.setState(hydrated);
           setSaved(true);
         } catch {}
@@ -701,8 +739,18 @@ export function App() {
     return () => controller.abort();
   }, [authLocked, statusTick]);
   useEffect(() => {
-    if (isReady && s.tasks) persist(s);
+    if (isReady && s.tasks) persist(s, { userMutated: false });
   }, [isReady, s]);
+  useEffect(
+    () => () => {
+      if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current);
+      if (pinDeleteTimerRef.current !== null)
+        window.clearTimeout(pinDeleteTimerRef.current);
+      if (clearRecentTimerRef.current !== null)
+        window.clearTimeout(clearRecentTimerRef.current);
+    },
+    [],
+  );
   useEffect(() => {
     const restoreTop = pendingCrossAppScroll.current;
     if (restoreTop !== null) {
@@ -879,6 +927,183 @@ export function App() {
     setSplitRight(null);
     setFocusedPane("left");
     setMobileSplitTab("left");
+  }
+
+  function armPinDelete(taskId: string) {
+    if (pinDeleteTimerRef.current !== null) {
+      window.clearTimeout(pinDeleteTimerRef.current);
+    }
+    setArmedPinDeleteId(taskId);
+    pinDeleteTimerRef.current = window.setTimeout(() => {
+      pinDeleteTimerRef.current = null;
+      setArmedPinDeleteId(null);
+    }, 3000);
+  }
+
+  function armClearRecent() {
+    if (clearRecentTimerRef.current !== null) {
+      window.clearTimeout(clearRecentTimerRef.current);
+    }
+    setClearRecentArmed(true);
+    clearRecentTimerRef.current = window.setTimeout(() => {
+      clearRecentTimerRef.current = null;
+      setClearRecentArmed(false);
+    }, 3000);
+  }
+
+  function executeDeletePApps(
+    ids: readonly string[],
+    deleteMode: "single" | "clearRecent" = "single",
+  ) {
+    const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
+    if (!uniqueIds.length) return;
+    const deletedSet = new Set(uniqueIds);
+
+    if (pinDeleteTimerRef.current !== null) {
+      window.clearTimeout(pinDeleteTimerRef.current);
+      pinDeleteTimerRef.current = null;
+    }
+    setArmedPinDeleteId(null);
+    if (clearRecentTimerRef.current !== null) {
+      window.clearTimeout(clearRecentTimerRef.current);
+      clearRecentTimerRef.current = null;
+    }
+    setClearRecentArmed(false);
+
+    // 1. Immediately abort any in-flight requests & purge queued prompts for deleted PApps
+    queue.purgeTasks(uniqueIds);
+
+    // 2. Snapshot & release memory-only ephemeral attachment rows so Undo is lossless
+    const ephemeralSnap = new Map<
+      string,
+      { rows: Row[]; meta: EphemeralAttachmentMeta }
+    >();
+    for (const id of uniqueIds) {
+      const rows = getEphemeralMiniRows(id);
+      const meta = getEphemeralMiniMeta(id);
+      if (rows && meta) {
+        ephemeralSnap.set(id, { rows: structuredClone(rows), meta: { ...meta } });
+      }
+      clearEphemeralMiniRows(id);
+    }
+
+    // 3. Clean up secondary UI state & safely resolve Split View
+    setPinUnread((prev) => {
+      let changed = false;
+      const copy = { ...prev };
+      for (const id of uniqueIds) {
+        if (id in copy) {
+          delete copy[id];
+          changed = true;
+        }
+      }
+      return changed ? copy : prev;
+    });
+    if (leftPreview && deletedSet.has(leftPreview.taskId)) {
+      setLeftPreview(null);
+    }
+    setCrossAppStack((prev) =>
+      prev.filter(
+        (entry) =>
+          !deletedSet.has(entry.fromTaskId) && !deletedSet.has(entry.toTaskId),
+      ),
+    );
+    if (viewed && deletedSet.has(viewed.id)) {
+      view(undefined);
+      if (overlay === "transcript") close();
+    }
+    if (
+      task &&
+      deletedSet.has(task.id) &&
+      (overlay === "bookmarks" ||
+        overlay === "pin" ||
+        overlay === "rename" ||
+        overlay === "timeline")
+    ) {
+      close();
+    }
+
+    let promoteSplitTaskId = "";
+    if (splitRight) {
+      const rightDeleted = deletedSet.has(splitRight.taskId);
+      const leftDeleted = Boolean(task && deletedSet.has(task.id));
+      if (rightDeleted) {
+        handleCloseSplit();
+      } else if (leftDeleted) {
+        if (splitRight.kind === "task") {
+          promoteSplitTaskId = splitRight.taskId;
+        }
+        handleCloseSplit();
+      }
+    }
+
+    // 4. Delete from workspace & force-persist even when deleting the very last PApp
+    let batch: DeletedPAppBatch | null = null;
+    queue.editAndForcePersist((next) => {
+      batch =
+        deleteMode === "clearRecent"
+          ? clearUnpinnedRecentTasks(next)
+          : deleteTasks(next, uniqueIds);
+      if (
+        promoteSplitTaskId &&
+        next.tasks.some((t) => t.id === promoteSplitTaskId && !t.archived)
+      ) {
+        openTask(next, promoteSplitTaskId);
+      }
+    });
+
+    // 5. Present 5-second non-blocking Undo pill
+    if (batch) {
+      if (undoTimerRef.current !== null) {
+        window.clearTimeout(undoTimerRef.current);
+      }
+      setUndoDelete({ batch, ephemeral: ephemeralSnap });
+      undoTimerRef.current = window.setTimeout(() => {
+        undoTimerRef.current = null;
+        setUndoDelete(null);
+      }, 5000);
+    }
+  }
+
+  function handleUndoDelete() {
+    if (!undoDelete) return;
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    const { batch, ephemeral } = undoDelete;
+    for (const [id, entry] of ephemeral.entries()) {
+      setEphemeralMiniRows(id, entry.rows, entry.meta);
+    }
+    queue.editAndForcePersist((next) => {
+      restoreDeletedTasks(next, batch);
+    });
+    setUndoDelete(null);
+  }
+
+  function handleSidebarDeleteClick(t: Task) {
+    if (t.pin) {
+      if (armedPinDeleteId === t.id) {
+        executeDeletePApps([t.id], "single");
+      } else {
+        armPinDelete(t.id);
+      }
+      return;
+    }
+    executeDeletePApps([t.id], "single");
+  }
+
+  function handleClearRecentClick() {
+    const targets = listUnpinnedRecentTasks(s);
+    if (targets.length < 2) return;
+    if (clearRecentArmed) {
+      executeDeletePApps(
+        targets.map((t) => t.id),
+        "clearRecent",
+      );
+      return;
+    }
+    armClearRecent();
   }
 
   function handleStartSplitResize(e: React.PointerEvent<HTMLDivElement>) {
@@ -1099,38 +1324,13 @@ export function App() {
     />
   );
 
-  const quick = (fresh = false) =>
-    (Object.keys(views) as View[]).map((view) => {
-      const Icon = shortcuts[view];
-      return (
-        <button
-          key={view}
-          disabled={busy}
-          className={fresh ? "secondary" : ""}
-          aria-current={
-            !fresh && task?.kind === "discover" && task.view === view ? "page" : undefined
-          }
-          onClick={() => {
-            update((n) => {
-              const last = n.tasks.find((t) => t.kind === "discover" && t.view === view);
-              if (last) openTask(n, last.id);
-              else startDiscovery(n, view);
-            });
-            close();
-          }}
-        >
-          <Icon />
-          {tr(views[view])}
-        </button>
-      );
-    });
-
   const recentLabel = local("Recent", "最近");
   const pinned = local("Pinned", "常用");
-  const newLabel = local("New", "新建");
+  const newLabel = local("New PApp", "新建 PApp");
   const history = local("History", "历史记录");
   const opened = s.tasks.filter((t) => !t.archived);
   const ordered = [...opened].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+  const unpinnedRecentCount = listUnpinnedRecentTasks(s).length;
   const archived = historyOf(s);
   const pins = s.tasks.filter((t) => t.pin);
   const hasRefreshablePins = pins.some(isRefreshablePin);
@@ -1163,8 +1363,8 @@ export function App() {
   const pinnedScene = scenes.find((x) => x.original === task?.id);
   const pinLabel =
     task?.pin || pinnedScene
-      ? local("Unpin", "取消固定")
-      : local("Pin", "固定到常用");
+      ? local("Unpin PApp", "取消固定")
+      : local("Pin PApp", "固定此 PApp");
   const settings = local("Settings", "设置");
   const closeTask = local("Close to history", "关闭并归档");
 
@@ -1240,8 +1440,16 @@ export function App() {
       label: local("Rename", "重命名"),
       disabled: !task,
       run: () => {
-        setRename(displayName(task));
+        setRenameInitial(displayName(task));
         show("rename");
+      },
+    },
+    {
+      id: "deletePApp",
+      label: local("Delete PApp", "删除此 PApp"),
+      disabled: !task,
+      run: () => {
+        if (task) executeDeletePApps([task.id], "single");
       },
     },
     {
@@ -1252,7 +1460,7 @@ export function App() {
     },
     {
       id: "fork",
-      label: local("Fork current view", "分叉当前界面"),
+      label: local("Fork PApp", "分叉此 PApp"),
       disabled: !task,
       run: () =>
         task &&
@@ -1262,7 +1470,7 @@ export function App() {
     },
     {
       id: "forkSplit",
-      label: local("Fork in split view", "分叉并在分屏中打开"),
+      label: local("Fork PApp in split view", "分叉此 PApp 并在分屏中打开"),
       disabled: !task,
       run: () =>
         task &&
@@ -1273,7 +1481,7 @@ export function App() {
     },
     {
       id: "share",
-      label: local("Share standalone HTML", "分享独立交互网页 (.html)"),
+      label: local("Share PApp (.html)", "分享此 PApp (.html)"),
       disabled: !leftRenderedTask,
       run: () => {
         if (leftRenderedTask) {
@@ -1423,47 +1631,84 @@ export function App() {
       </button>
     );
     if (t.archived && !isPin) return mainButton;
+    const isArmedDelete = Boolean(t.pin && armedPinDeleteId === t.id);
+    const deleteAria = isArmedDelete
+      ? local("Click again to delete", "再次点击删除")
+      : local("Delete PApp", "删除此 PApp") + " · " + displayName(t);
     return (
-      <div key={t.id} className="sidebarRow" data-sidebar-row={t.id}>
+      <div
+        key={(isPin ? "pin:" : "rec:") + t.id}
+        className={"sidebarRow" + (isArmedDelete ? " armedDelete" : "")}
+        data-sidebar-row={t.id}
+        data-sidebar-section={isPin ? "pinned" : "recent"}
+      >
         {mainButton}
-        <Dropdown.Root>
-          <Dropdown.Trigger asChild>
-            <button
-              type="button"
-              className="sidebarRowMore"
-              data-sidebar-item-menu={t.id}
-              aria-label={local("More actions", "更多操作") + " · " + displayName(t)}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <Ellipsis size={14} />
-            </button>
-          </Dropdown.Trigger>
-          <Dropdown.Portal>
-            <Dropdown.Content align="end" sideOffset={4} className="drop">
-              <Dropdown.Item
-                data-sidebar-split={t.id}
-                onSelect={() => handleOpenInSplit({ kind: "task", taskId: t.id })}
+        <div className="sidebarRowActions">
+          <button
+            type="button"
+            className={"sidebarRowDelete" + (isArmedDelete ? " armed" : "")}
+            data-delete-papp={t.id}
+            data-delete-armed={isArmedDelete ? "true" : undefined}
+            aria-label={deleteAria}
+            title={deleteAria}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleSidebarDeleteClick(t);
+            }}
+          >
+            {isArmedDelete ? (
+              <span>{local("Delete?", "确认删除")}</span>
+            ) : (
+              <Trash2 size={13} />
+            )}
+          </button>
+          <Dropdown.Root>
+            <Dropdown.Trigger asChild>
+              <button
+                type="button"
+                className="sidebarRowMore"
+                data-sidebar-item-menu={t.id}
+                aria-label={local("More actions", "更多操作") + " · " + displayName(t)}
+                onClick={(e) => e.stopPropagation()}
               >
-                <Columns2 size={15} />
-                {local("Open in split view", "在分屏中打开")}
-              </Dropdown.Item>
-              <Dropdown.Item
-                data-sidebar-fork={t.id}
-                onSelect={() => handleForkTask(t.id)}
-              >
-                <GitBranch size={15} />
-                {local("Fork view", "分叉为新分支")}
-              </Dropdown.Item>
-              <Dropdown.Item
-                data-sidebar-fork-split={t.id}
-                onSelect={() => handleForkTask(t.id, { openInSplit: true })}
-              >
-                <Columns2 size={15} />
-                {local("Fork in split view", "分叉并在右侧对比")}
-              </Dropdown.Item>
-            </Dropdown.Content>
-          </Dropdown.Portal>
-        </Dropdown.Root>
+                <Ellipsis size={14} />
+              </button>
+            </Dropdown.Trigger>
+            <Dropdown.Portal>
+              <Dropdown.Content align="end" sideOffset={4} className="drop">
+                <Dropdown.Item
+                  data-sidebar-split={t.id}
+                  onSelect={() => handleOpenInSplit({ kind: "task", taskId: t.id })}
+                >
+                  <Columns2 size={15} />
+                  {local("Open in split view", "在分屏中打开")}
+                </Dropdown.Item>
+                <Dropdown.Item
+                  data-sidebar-fork={t.id}
+                  onSelect={() => handleForkTask(t.id)}
+                >
+                  <GitBranch size={15} />
+                  {local("Fork PApp", "分叉此 PApp")}
+                </Dropdown.Item>
+                <Dropdown.Item
+                  data-sidebar-fork-split={t.id}
+                  onSelect={() => handleForkTask(t.id, { openInSplit: true })}
+                >
+                  <Columns2 size={15} />
+                  {local("Fork in split view", "分叉并在右侧对比")}
+                </Dropdown.Item>
+                <Dropdown.Item
+                  className="dangerItem"
+                  data-sidebar-delete={t.id}
+                  onSelect={() => executeDeletePApps([t.id], "single")}
+                >
+                  <Trash2 size={15} />
+                  {local("Delete PApp", "删除此 PApp")}
+                </Dropdown.Item>
+              </Dropdown.Content>
+            </Dropdown.Portal>
+          </Dropdown.Root>
+        </div>
       </div>
     );
   }
@@ -1603,10 +1848,31 @@ export function App() {
           </button>
         ))}
         {!pins.length && !scenes.length && (
-          <small>{local("Nothing pinned yet", "还没有固定常用界面")}</small>
+          <small>{local("No pinned PApps yet", "还没有固定的 PApp")}</small>
         )}
         <div className="spaceTitle">
           <h2>{recentLabel}</h2>
+          {unpinnedRecentCount >= 2 && (
+            <button
+              type="button"
+              className={"clearRecentBtn" + (clearRecentArmed ? " armed" : "")}
+              data-clear-recent-papps=""
+              data-clear-armed={clearRecentArmed ? "true" : undefined}
+              title={
+                clearRecentArmed
+                  ? local(
+                      `Click again to clear ${unpinnedRecentCount} unpinned PApps`,
+                      `再次点击清空 ${unpinnedRecentCount} 个未固定 PApp`,
+                    )
+                  : local("Clear unpinned recent PApps", "清空未固定的最近 PApp")
+              }
+              onClick={handleClearRecentClick}
+            >
+              {clearRecentArmed
+                ? local(`Clear ${unpinnedRecentCount}?`, "确认清空？")
+                : local("Clear", "清空")}
+            </button>
+          )}
           <button {...bind("previous")} aria-label={command("previous").label}>
             <ChevronUp />
           </button>
@@ -1616,7 +1882,7 @@ export function App() {
         </div>
         {ordered.map((t) => row(t))}
         {!opened.length && (
-          <small>{local("No recent views", "暂无最近打开")}</small>
+          <small>{local("No recent PApps", "还没有打开的 PApp")}</small>
         )}
       </div>
       <button {...bind("history")}>
@@ -1859,6 +2125,49 @@ export function App() {
             <span>{shareNotice}</span>
           </div>
         )}
+        {undoDelete && (
+          <div
+            className="undoDeletePill"
+            role="status"
+            aria-live="polite"
+            data-undo-delete-toast=""
+          >
+            <span className="undoDeleteText">
+              {undoDelete.batch.entries.length === 1
+                ? local(
+                    `Deleted "${undoDelete.batch.label}"`,
+                    `已删除「${undoDelete.batch.label}」`,
+                  )
+                : local(
+                    `Cleared ${undoDelete.batch.entries.length} recent PApps`,
+                    `已清空 ${undoDelete.batch.entries.length} 个最近 PApp`,
+                  )}
+            </span>
+            <button
+              type="button"
+              className="undoDeleteBtn"
+              data-undo-delete-papp=""
+              onClick={handleUndoDelete}
+            >
+              <Undo2 size={14} />
+              {local("Undo", "撤销")}
+            </button>
+            <button
+              type="button"
+              className="undoDeleteClose"
+              aria-label={local("Dismiss", "关闭")}
+              onClick={() => {
+                if (undoTimerRef.current !== null) {
+                  window.clearTimeout(undoTimerRef.current);
+                  undoTimerRef.current = null;
+                }
+                setUndoDelete(null);
+              }}
+            >
+              <X size={13} />
+            </button>
+          </div>
+        )}
         <div className="columns">
           <section className="board" aria-label={tr("当前任务")}>
             {isSplitOpen && leftRenderedTask && rightRenderedTask && (
@@ -1937,7 +2246,11 @@ export function App() {
                       />
                       <h1>{local("What would you like to do?", "今天想做什么？")}</h1>
                       {composer()}
-                      <PreparePanel queue={queue} mode={mode} />
+                      {(queue.early.active || queue.early.drafts.length > 0) && (
+                        <Lazy>
+                          <PreparePanel queue={queue} mode={mode} />
+                        </Lazy>
+                      )}
                       <div className="suggestions">
                         {(
                           [
@@ -2057,6 +2370,10 @@ export function App() {
                             closeLabel={closeTask}
                             closeDisabled={command("archive").disabled}
                             onClose={command("archive").run}
+                            deleteDisabled={!task}
+                            onDelete={() => {
+                              if (task) executeDeletePApps([task.id], "single");
+                            }}
                             showTimeline={Boolean(plan)}
                             onTimeline={() => show("timeline")}
                           />
@@ -2468,10 +2785,12 @@ export function App() {
         </Lazy>
       )}
       {overlay === "transcript" && viewedTask && (
-        <Transcript
-          task={viewedTask}
-          close={() => show(viewed?.past ? "history" : null)}
-        />
+        <Lazy>
+          <Transcript
+            task={viewedTask}
+            close={() => show(viewed?.past ? "history" : null)}
+          />
+        </Lazy>
       )}
       {overlay === "bookmarks" && task && (
         <Lazy>
@@ -2531,9 +2850,11 @@ export function App() {
         </Lazy>
       )}
       {overlay === "history" && (
-        <Modal title={history} close={close}>
-          <div className="recents historyList">
-            {archived.map((t) => (
+        <Lazy>
+          <HistoryPAppsDialog
+            title={history}
+            archived={archived}
+            renderItem={(t) => (
               <div className="past" key={t.id}>
                 {row(t)}
                 <ConversationButton
@@ -2542,10 +2863,10 @@ export function App() {
                   compact
                 />
               </div>
-            ))}
-            {!archived.length && <p>{local("No closed apps", "暂无关闭的应用")}</p>}
-          </div>
-        </Modal>
+            )}
+            close={close}
+          />
+        </Lazy>
       )}
       {overlay === "serviceStore" && (
         <Lazy>
@@ -2619,6 +2940,7 @@ export function App() {
               const nextEnabled = storageState.mode !== "server";
               const ok = await storageController.setServerMode(nextEnabled, s);
               if (ok) {
+                serverHydratedRef.current = true;
                 setStorageNotice(
                   nextEnabled
                     ? local("Automatic local save enabled", "已启用本地自动保存")
@@ -2632,96 +2954,15 @@ export function App() {
         </Lazy>
       )}
       {overlay === "pin" && task && (
-        <Modal title={local("Pin", "固定") + " · " + displayName(task)} close={close}>
-          <div className="settingsList">
-            {task.kind === "mini" && task.mcpConnector && (
-              <label className="row between">
-                <span>{local("Background auto-refresh", "后台自动刷新")}</span>
-                <select
-                  aria-label={local("Background auto-refresh", "后台自动刷新")}
-                  data-pin-modal-interval=""
-                  value={pinIntervalDraft}
-                  onChange={(e) =>
-                    setPinIntervalDraft(e.target.value as PinRefreshInterval)
-                  }
-                >
-                  <option value="off">{local("Off (default)", "关闭（默认）")}</option>
-                  <option value="1m">1m</option>
-                  <option value="5m">5m</option>
-                  <option value="15m">15m</option>
-                </select>
-              </label>
-            )}
-            {([defaultPin(task).kind, "task", "view"] as const)
-              .filter(
-                (k, i, a) => a.indexOf(k) === i && (k !== "view" || !!readKey(task)),
-              )
-              .map((k) => (
-                <button
-                  key={k}
-                  onClick={() => {
-                    const chosenInterval = pinIntervalDraft;
-                    const taskIdToPin = task.id;
-                    const isMcpMini = Boolean(task.kind === "mini" && task.mcpConnector);
-                    update((n) => {
-                      const cur = active(n);
-                      cur.pin =
-                        k === "view"
-                          ? { kind: k, read: readKey(task) }
-                          : {
-                              kind: k,
-                              ...(isMcpMini ? { refresh: { interval: chosenInterval } } : {}),
-                            };
-                      if (cur.kind === "mini") recordPinTrace(cur, k);
-                    });
-                    if (isMcpMini) {
-                      void loadPinnedRefresh().then((mod) => {
-                        update((n) => {
-                          const target = n.tasks.find(
-                            (x): x is MiniTask => x.kind === "mini" && x.id === taskIdToPin,
-                          );
-                          if (target?.pin) {
-                            mod.setPinnedRefreshInterval(target, chosenInterval);
-                          }
-                        });
-                      });
-                    }
-                    setPinIntervalDraft("off");
-                    close();
-                  }}
-                >
-                  {k === "view" ? (
-                    <RefreshCw />
-                  ) : k === "app" ? (
-                    <PanelsTopLeft />
-                  ) : (
-                    <Pin />
-                  )}
-                  {
-                    {
-                      view: local("Refresh on open", "打开时刷新"),
-                      app: local("App with records", "应用及记录"),
-                      task: local("Resume task", "继续当前任务"),
-                    }[k]
-                  }
-                  {k === defaultPin(task).kind && (
-                    <small>{local("Default", "默认")}</small>
-                  )}
-                </button>
-              ))}
-          </div>
-          {task.kind === "discover" && readKey(task) && (
-            <p>
-              {task.mode === "mock"
-                ? tr("离线模拟")
-                : local(
-                    "Refresh sends this query on each open",
-                    "刷新会在每次打开时发送此查询",
-                  )}{" "}
-              · {Object.values(JSON.parse(readKey(task)!)[1].args).join(" · ")}
-            </p>
-          )}
-        </Modal>
+        <Lazy>
+          <PinPAppDialog
+            task={task}
+            initialInterval={pinIntervalDraft}
+            update={update}
+            onResetDraft={() => setPinIntervalDraft("off")}
+            close={close}
+          />
+        </Lazy>
       )}
       {hasSoul && (overlay === "personal" || overlay === "library") && (
         <Lazy>
@@ -2756,7 +2997,9 @@ export function App() {
                       try {
                         const hydrated = migrate(env.workspace);
                         adoptWorkspaceBaseline(hydrated);
-                        hydratingRef.current = true;
+                        serverHydratedRef.current = true;
+                        hydratedWorkspaceRef.current = hydrated;
+                        lastServerPersistedRef.current = hydrated;
                         agent.setState(hydrated);
                         setSaved(true);
                       } catch {}
@@ -2780,102 +3023,15 @@ export function App() {
         </Modal>
       )}
       {overlay === "goal" && (
-        <Modal title={command("goal").label} close={close}>
-          <button
-            className="secondary"
-            onClick={() => {
-              update((n) => {
-                const t = n.tasks.find(
-                  (x) => x.kind === "flow" && !x.saved && x.title === meeting.title,
-                );
-                if (t) openTask(n, t.id);
-                else compose(n, meeting, "手动");
-              });
-              close();
-            }}
-          >
-            <Route />
-            {tr("规划参会")}
-          </button>
-          <div className="habitBar">{quick(true)}</div>
-          <details className="manualFlow">
-            <summary>{tr("手动组合服务 · 不调用模型")}</summary>
-            <div className="flowActions">
-              {(Object.keys(stepNames) as Step[]).map((step) => (
-                <label key={step}>
-                  <input
-                    type="checkbox"
-                    checked={steps.includes(step)}
-                    disabled={
-                      busy ||
-                      (steps.includes("save") && (step === "inbox" || step === "agenda"))
-                    }
-                    onChange={(e) =>
-                      chooseSteps(
-                        e.target.checked
-                          ? Array.from(
-                              new Set<Step>([
-                                ...steps,
-                                ...(step === "save"
-                                  ? (["inbox", "agenda"] as const)
-                                  : []),
-                                step,
-                              ]),
-                            )
-                          : steps.filter((x) => x !== step),
-                      )
-                    }
-                  />
-                  {stepNames[step]}
-                </label>
-              ))}
-            </div>
-            <button
-              className="secondary"
-              disabled={busy || !steps.length}
-              onClick={() => {
-                update((n) =>
-                  compose(
-                    n,
-                    {
-                      ...meeting,
-                      title: steps.map((k) => stepNames[k]).join(" · "),
-                      steps,
-                    },
-                    "手动",
-                  ),
-                );
-                chooseSteps([]);
-                close();
-              }}
-            >
-              {tr("创建组合任务")}{" "}
-            </button>
-          </details>
-          <div className="examples">
-            {examples.map((eg, i) => (
-              <button
-                key={eg}
-                disabled={busy}
-                onClick={() => {
-                  update(openHome);
-                  close();
-                  queue.submit(eg, "", "queue", true);
-                }}
-              >
-                {i < promptList.length ? (
-                  <PanelsTopLeft />
-                ) : i === 3 ? (
-                  <CirclePlus />
-                ) : (
-                  <CalendarClock />
-                )}
-                <span>{eg}</span>
-                <ChevronRight />
-              </button>
-            ))}
-          </div>
-        </Modal>
+        <Lazy>
+          <GoalExamplesDialog
+            title={command("goal").label}
+            busy={busy}
+            update={update}
+            onRunPrompt={(eg) => queue.submit(eg, "", "queue", true)}
+            close={close}
+          />
+        </Lazy>
       )}
       {overlay === "about" && (
         <Lazy>
@@ -2914,62 +3070,23 @@ export function App() {
         </Modal>
       )}
       {overlay === "reset" && (
-        <Modal title={tr("恢复示例数据？")} close={close}>
-          <p>
-            {tr(
-              "此浏览器中的任务、个人智能设置、记忆、场景、小应用及其记录、日程、待办和草稿都将替换为初始示例，无法撤销。WSL 上的 MCP 示例日历和服务授权不变。",
-            )}{" "}
-          </p>
-          <div className="actions">
-            <button className="secondary" onClick={close}>
-              {tr("取消")}{" "}
-            </button>
-            <button
-              className="danger"
-              onClick={() => {
-                try {
-                  clearTemplates();
-                } catch {}
-                queue.early.clear();
-                update((n) => Object.assign(n, seed()));
-                close();
-              }}
-            >
-              {tr("确认恢复")}{" "}
-            </button>
-          </div>
-        </Modal>
+        <Lazy>
+          <ResetWorkspaceDialog
+            onClearEarly={() => queue.early.clear()}
+            update={update}
+            close={close}
+          />
+        </Lazy>
       )}
       {overlay === "rename" && (
-        <Modal title={command("rename").label} close={close}>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (rename.trim()) {
-                update((n) => {
-                  const t = active(n);
-                  if (t.kind === "list") t.title = rename.trim();
-                  else t.alias = rename.trim();
-                });
-                close();
-              }
-            }}
-          >
-            <input
-              className="field"
-              value={rename}
-              aria-label={local("Name", "名称")}
-              autoFocus
-              maxLength={50}
-              onChange={(e) => setRename(e.target.value)}
-            />
-            <div className="actions">
-              <button className="primary" disabled={!rename.trim()}>
-                {tr("保存")}{" "}
-              </button>
-            </div>
-          </form>
-        </Modal>
+        <Lazy>
+          <RenamePAppDialog
+            title={command("rename").label}
+            initialValue={renameInitial}
+            update={update}
+            close={close}
+          />
+        </Lazy>
       )}
     </div>
   );

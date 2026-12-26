@@ -1140,7 +1140,7 @@ export function generateShareSnapshotHtml(
             }
 
             root.appendChild(detail);
-            root.appendChild(el("footer", "foot", zh ? "由 UnApp 离线导出 · 可在任意浏览器独立浏览与交互" : "Exported offline by UnApp · Standalone interactive page"));
+            root.appendChild(el("footer", "foot", zh ? "分享的 PApp · 由 UnApp 生成 · 可在任意浏览器独立浏览与交互" : "Shared PApp · Built with UnApp · Standalone interactive page"));
             return;
           }
           state.selectedId = null;
@@ -1223,7 +1223,7 @@ export function generateShareSnapshotHtml(
         root.appendChild(container);
         renderListNodes(container, filtered);
 
-        root.appendChild(el("footer", "foot", zh ? "由 UnApp 离线导出 · 可在任意浏览器独立浏览与交互" : "Exported offline by UnApp · Standalone interactive page"));
+        root.appendChild(el("footer", "foot", zh ? "分享的 PApp · 由 UnApp 生成 · 可在任意浏览器独立浏览与交互" : "Shared PApp · Built with UnApp · Standalone interactive page"));
       }
 
       function renderListOnly() {

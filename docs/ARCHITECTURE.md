@@ -2,7 +2,19 @@
 
 [Back to README](../README.md) · [Docs Index](README.md) · [简体中文](ARCHITECTURE.zh-CN.md)
 
-UnApp is structured as a minimal, zero-telemetry **MIT-licensed Core runtime** paired with pluggable **Extensions**, a lightweight React **AG-UI runtime**, a multi-provider streaming bridge, a host-enforced **MCP Host**, an AES-256-GCM **Encrypted Session Vault**, and an async **StorageAdapter** backed by browser storage or Node 24's built-in **SQLite** database.
+UnApp is structured around the **`UnApp → PA → PApp`** conceptual triad — **UnApp** (the unified host runtime) hosts isolated **PA**s (Personal Agents), and each PA generates and co-operates **PApps** (*Personal Agent Apps*) alongside the user. Underneath, UnApp is a minimal, zero-telemetry **MIT-licensed Core runtime** paired with pluggable **Extensions**, a lightweight React **AG-UI runtime**, a multi-provider streaming bridge, a host-enforced **MCP Host**, an AES-256-GCM **Encrypted Session Vault**, and an async **StorageAdapter** backed by browser storage or Node 24's built-in **SQLite** database.
+
+---
+
+## 0. The `UnApp → PA → PApp` Dual-Actor Paradigm
+
+| Layer | Role | Lifecycle & Isolation |
+| --- | --- | --- |
+| **`UnApp`** | Unified host runtime & local-first workspace | Owns the security kernel, service plugins, managed MCP host, and partitioned SQLite storage |
+| **`PA`** | Personal Agent in the outer rail | Isolated per `paId` partition with independent PApps, memory, avatar, and preferences |
+| **`PApp`** | Personal Agent App generated & co-operated by both User and PA | Progressive interactive micro-app (`Cards ⇄ Map ⇄ Shortlist`, archetypes, Detail Drawers) with bi-directional `pappState` + declarative `pappActions`, bookmarks, fork, split view, standalone `.html` share, and instant delete + 5s Undo |
+
+In the **Dual-Actor Interactive PApp** loop, the user directly manipulates filters, sort order, shortlists, map routes, and detail drawers at zero token cost, while `surfaceContext` projects a bounded, sanitized `pappState` to the PA so follow-up prompts can issue declarative `pappActions` that actuate the live PApp without overwriting user selections.
 
 ---
 

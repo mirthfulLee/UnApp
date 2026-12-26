@@ -119,6 +119,29 @@ export function hasMeaningfulWorkspaceData(ws: Workspace | null | undefined): bo
   return false;
 }
 
+/**
+ * Decides whether a workspace snapshot should be persisted to `/api/workspace/state`
+ * SQLite. Distinguishes:
+ * - Initial startup BEFORE server hydration completes (`hydrated: false`): MUST NOT
+ *   overwrite non-empty server DB state with an empty initial workspace.
+ * - Hydrated session where the user intentionally deleted all PApps (`userMutated`
+ *   or `forceEmpty`): MUST persist the empty workspace immediately so browser reload
+ *   never resurrects deleted PApps from SQLite.
+ */
+export function shouldPersistWorkspaceToServer(
+  ws: Workspace | null | undefined,
+  opts: {
+    hydrated: boolean;
+    userMutated: boolean;
+    forceEmpty?: boolean;
+  },
+): boolean {
+  if (!ws || !Array.isArray(ws.tasks) || !Array.isArray(ws.events)) return false;
+  if (!opts.hydrated) return false;
+  if (opts.forceEmpty || opts.userMutated) return true;
+  return hasMeaningfulWorkspaceData(ws);
+}
+
 export type StorageControllerState = {
   mode: "browser" | "server";
   scopeId: string;

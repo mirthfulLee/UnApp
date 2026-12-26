@@ -35,7 +35,7 @@ test("Zero-config 1-min Showcase: archetypes, streaming Op Patch, multi-view dyn
 
   // Command palette includes the Explore examples action without cluttering the empty home
   await p.keyboard.press("ControlOrMeta+k");
-  const combo = p.getByRole("combobox", { name: "Search commands and tasks" });
+  const combo = p.getByRole("combobox", { name: "Search commands and PApps" });
   await expect(combo).toBeVisible();
   await combo.fill("Explore");
   await expect(p.getByRole("option", { name: /Explore examples/ })).toBeVisible();

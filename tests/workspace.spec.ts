@@ -63,7 +63,7 @@ test("empty home, keyboard, composition, archive, focus and bilingual navigation
   await expect(p.locator(".checklist")).toBeVisible();
   await pa(p).fill("keep me");
   await pa(p).press("ControlOrMeta+k");
-  const combo = p.getByRole("combobox", { name: "Search commands and tasks" });
+  const combo = p.getByRole("combobox", { name: "Search commands and PApps" });
   await expect(combo).toBeFocused();
   await combo.press("ArrowDown");
   await expect(combo).toHaveAttribute("aria-activedescendant", "cmd-1");

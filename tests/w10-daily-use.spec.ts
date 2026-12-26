@@ -55,7 +55,7 @@ test("W10 Runtime Settings Panel: provider switching, write-only API key redacti
     await expect(panel).toBeVisible();
     await panel.locator('[data-runtime-lang="zh"]').click();
     await expect(p.locator("html")).toHaveAttribute("lang", "zh-CN");
-    await expect(p.locator("[data-new-view]")).toHaveText("新建");
+    await expect(p.locator("[data-new-view]")).toHaveText("新建 PApp");
     expect(
       await p.evaluate(
         () => (window as unknown as Record<string, unknown>).__W10_HOT_MARKER__,

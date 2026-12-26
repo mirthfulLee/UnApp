@@ -43,11 +43,16 @@ type Pending = { base: Workspace; result: Workspace; review: string; job: Job };
 type Session = { state: unknown; setState: (value: Workspace) => void };
 export type StreamingSurface = StreamPreviewState & { jobId: string };
 
+export type PersistOptions = {
+  userMutated?: boolean;
+  forceEmpty?: boolean;
+};
+
 export function useRequests(
   agent: Session,
   ready: boolean,
   mode: Mode,
-  persist: (n: Workspace) => boolean,
+  persist: (n: Workspace, opts?: PersistOptions) => boolean,
   streamMode?: StreamMode,
   resolveWindowSelection?: (
     sourceTaskId: string,
@@ -82,14 +87,19 @@ export function useRequests(
   const held = !!first && first.id === revision?.id;
   const running = ready && !paused && !review && !held ? first : undefined;
 
-  const publish = (n: Workspace) => {
+  const publish = (n: Workspace, opts?: PersistOptions) => {
     agent.setState(n);
-    return persist(n);
+    return persist(n, { userMutated: true, ...opts });
   };
   const edit: Update = (fn) => {
     const next = structuredClone(agent.state as Workspace);
     fn(next);
-    publish(next);
+    publish(next, { userMutated: true });
+  };
+  const editAndForcePersist = (fn: (s: Workspace) => void) => {
+    const next = structuredClone(agent.state as Workspace);
+    fn(next);
+    publish(next, { userMutated: true, forceEmpty: true });
   };
   const clearDirty = () => {
     dirtyRef.current.clear();
@@ -263,6 +273,51 @@ export function useRequests(
     change(tail);
     if (!tail.length) pause(false);
   }
+  function purgeTasks(taskIds: readonly string[]) {
+    const idSet = new Set(taskIds.filter(Boolean));
+    if (!idSet.size) return;
+
+    const activeJob = latest.current[0];
+    const runningTargeted = Boolean(
+      activeJob &&
+        running?.id === activeJob.id &&
+        (idSet.has(activeJob.source) || idSet.has(activeJob.id)),
+    );
+    const streamingTargeted = Boolean(streaming && idSet.has(streaming.task.id));
+    if (runningTargeted || streamingTargeted) {
+      cancel();
+    }
+
+    if (
+      review &&
+      (idSet.has(review.job.source) ||
+        idSet.has(review.job.id) ||
+        idSet.has(review.result.active))
+    ) {
+      ask(undefined);
+    }
+
+    const remaining: Job[] = [];
+    let droppedAny = false;
+    for (const j of latest.current) {
+      if (idSet.has(j.source) || idSet.has(j.id)) {
+        droppedAny = true;
+        const droppedAtts = jobAttachmentsRef.current.get(j.id);
+        if (droppedAtts) {
+          revokeAttachmentUrls(droppedAtts);
+          jobAttachmentsRef.current.delete(j.id);
+        }
+        finishUi(j.id, "error");
+        if (revision?.id === j.id) revise(undefined);
+      } else {
+        remaining.push(j);
+      }
+    }
+    if (droppedAny) {
+      change(remaining);
+      if (!remaining.length) pause(false);
+    }
+  }
   function beginRevision(job: Job) {
     if (revision || review || job.id === running?.id || !latest.current.includes(job))
       return;
@@ -336,6 +391,13 @@ export function useRequests(
     const path: UiPath = current.current?.path ?? "model";
     const pendingCache = current.current?.pendingCache;
     const live = agent.state as Workspace;
+    // Never resurrect a PApp that was deleted while its follow-up run was in flight
+    if (p.job.source && !live.tasks.some((t) => t.id === p.job.source)) {
+      setStreaming(null);
+      setStreamProgress("");
+      finishUi(id, "error");
+      return;
+    }
     const draft = early.find(p.job);
     if ((draft || current.current?.modelPatch) && !workspaceCurrent()) throw stale();
     const patch = current.current?.modelPatch;
@@ -544,12 +606,14 @@ export function useRequests(
     stop,
     resume,
     remove,
+    purgeTasks,
     revision,
     beginRevision,
     updateRevision: (text: string) => revise((r) => r && { ...r, text }),
     saveRevision,
     cancelRevision,
     edit,
+    editAndForcePersist,
   };
 }
 export type Requests = ReturnType<typeof useRequests>;

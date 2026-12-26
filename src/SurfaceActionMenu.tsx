@@ -13,6 +13,7 @@ import {
   PinOff,
   Share2,
   SquarePen,
+  Trash2,
   X,
 } from "lucide-react";
 import { local, tr } from "./i18n";
@@ -49,6 +50,8 @@ export type SurfaceActionMenuProps = {
   closeLabel: string;
   closeDisabled?: boolean;
   onClose: () => void;
+  deleteDisabled?: boolean;
+  onDelete: () => void;
   showTimeline?: boolean;
   onTimeline?: () => void;
 };
@@ -75,6 +78,8 @@ export function SurfaceActionMenu({
   closeLabel,
   closeDisabled,
   onClose,
+  deleteDisabled,
+  onDelete,
   showTimeline,
   onTimeline,
 }: SurfaceActionMenuProps) {
@@ -187,7 +192,7 @@ export function SurfaceActionMenu({
                 onClick={() => runAndClose(onFork)}
               >
                 <GitBranch size={15} />
-                <span>{local("Fork view", "分叉")}</span>
+                <span>{local("Fork PApp", "分叉此 PApp")}</span>
               </button>
               <button
                 type="button"
@@ -211,7 +216,7 @@ export function SurfaceActionMenu({
                 onClick={() => runAndClose(onShare)}
               >
                 <Share2 size={15} />
-                <span>{local("Share", "分享")}</span>
+                <span>{local("Share PApp", "分享此 PApp")}</span>
               </button>
               <button
                 type="button"
@@ -227,13 +232,25 @@ export function SurfaceActionMenu({
               <button
                 type="button"
                 role="menuitem"
-                className="surfaceMenuItem dangerItem"
+                className="surfaceMenuItem"
                 data-surface-close=""
                 disabled={closeDisabled}
                 onClick={() => runAndClose(onClose)}
               >
                 <Archive size={15} />
                 <span>{closeLabel}</span>
+              </button>
+              <div className="surfaceMenuSep" role="separator" />
+              <button
+                type="button"
+                role="menuitem"
+                className="surfaceMenuItem dangerItem"
+                data-surface-menu-action="delete"
+                disabled={deleteDisabled}
+                onClick={() => runAndClose(onDelete)}
+              >
+                <Trash2 size={15} />
+                <span>{local("Delete PApp", "删除此 PApp")}</span>
               </button>
             </>
           ) : (
