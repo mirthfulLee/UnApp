@@ -1,0 +1,106 @@
+name: Desktop Release (macOS & Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-desktop:
+    name: Build UnApp Desktop (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macOS
+            os: macos-latest
+            script: desktop:mac
+            artifact_name: unapp-desktop-macos
+            artifact_paths: |
+              desktop/release/*.dmg
+              desktop/release/*.zip
+          - label: Windows
+            os: windows-latest
+            script: desktop:win
+            artifact_name: unapp-desktop-windows
+            artifact_paths: |
+              desktop/release/*.exe
+
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+
+      - name: Verify embedded Node sqlite support in Electron
+        working-directory: desktop
+        shell: bash
+        run: |
+          ELECTRON_BIN=$(node -e "console.log(require('electron'))")
+          ELECTRON_RUN_AS_NODE=1 "$ELECTRON_BIN" -e "const s = require('node:sqlite'); console.log('node:sqlite DatabaseSync =', typeof s.DatabaseSync); if (typeof s.DatabaseSync !== 'function') process.exit(1);"
+
+      - name: Build & package UnApp desktop (${{ matrix.label }})
+        run: npm run ${{ matrix.script }}
+
+      - name: Upload installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.artifact_paths }}
+          if-no-files-found: error
+
+  publish-release:
+    name: Attach Installers to GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build-desktop
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download macOS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: unapp-desktop-macos
+          path: release-assets
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: unapp-desktop-windows
+          path: release-assets
+
+      - name: Upload assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" release-assets/* --clobber
+          else
+            gh release create "$TAG_NAME" release-assets/* --title "UnApp $TAG_NAME" --generate-notes
+          fi

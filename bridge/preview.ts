@@ -437,10 +437,13 @@ async function buildRuntimeSettingsResponse(
   let effectiveLabel = "sample-workspace";
   let mode: "custom" | "sample" = "sample";
   try {
-    const resolved = resolveWorkspaceRoot(
-      resolve("bridge/sample-workspace"),
-      effRoot.root,
-    );
+    const bundleDir = env.UNAPP_BUNDLE_DIR?.trim();
+    const defaultSampleDir =
+      env.UNAPP_SAMPLE_WORKSPACE_DIR?.trim() ||
+      (bundleDir && existsSync(resolve(bundleDir, "assets", "sample-workspace"))
+        ? resolve(bundleDir, "assets", "sample-workspace")
+        : resolve("bridge/sample-workspace"));
+    const resolved = resolveWorkspaceRoot(defaultSampleDir, effRoot.root);
     effectiveLabel = resolved.rootLabel;
     mode = resolved.mode;
   } catch {

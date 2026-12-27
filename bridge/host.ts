@@ -2,7 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -205,11 +205,29 @@ async function connect(s: Session, id: Service, workspace: string, signal: Abort
     } else {
       const baseData = dataDir();
       mkdirSync(baseData, { recursive: true, mode: 0o700 });
-      const args = [resolve("bridge/server.ts"), id];
+      const bundleDir = process.env.UNAPP_BUNDLE_DIR?.trim();
+      const mcpEntry =
+        process.env.UNAPP_MCP_SERVER_ENTRY?.trim() ||
+        (bundleDir && existsSync(resolve(bundleDir, "mcp-server.mjs"))
+          ? resolve(bundleDir, "mcp-server.mjs")
+          : resolve("bridge/server.ts"));
+      const meetingCsv =
+        bundleDir && existsSync(resolve(bundleDir, "assets", "meeting.csv"))
+          ? resolve(bundleDir, "assets", "meeting.csv")
+          : resolve("bridge/meeting.csv");
+      const sampleWs =
+        process.env.UNAPP_SAMPLE_WORKSPACE_DIR?.trim() ||
+        (bundleDir && existsSync(resolve(bundleDir, "assets", "sample-workspace"))
+          ? resolve(bundleDir, "assets", "sample-workspace")
+          : resolve("bridge/sample-workspace"));
+      const args = [mcpEntry, id];
       if (id === "calendar") args.push(resolve(baseData, workspace + ".sqlite"));
-      else if (id === "files") args.push(resolve("bridge/meeting.csv"));
-      else if (id === "local-files") args.push(resolve("bridge/sample-workspace"));
+      else if (id === "files") args.push(meetingCsv);
+      else if (id === "local-files") args.push(sampleWs);
       const childEnv: Record<string, string> = { UNAPP_LANGUAGE: requestLanguage() };
+      if (process.env.ELECTRON_RUN_AS_NODE === "1") {
+        childEnv.ELECTRON_RUN_AS_NODE = "1";
+      }
       if (id === "local-files") {
         const effRoot = effectiveLocalFilesRoot().root;
         if (effRoot) childEnv.UNAPP_LOCAL_FILES_ROOT = effRoot;
@@ -455,10 +473,13 @@ function createWritePreview(
     if (tool === "append_note") {
       const parsed = appendNotePreviewArgs.safeParse(rawArgs);
       if (!parsed.success) fail("input");
-      const ctx = resolveWorkspaceRoot(
-        resolve("bridge/sample-workspace"),
-        effectiveLocalFilesRoot().root,
-      );
+      const bundleDir = process.env.UNAPP_BUNDLE_DIR?.trim();
+      const sampleWs =
+        process.env.UNAPP_SAMPLE_WORKSPACE_DIR?.trim() ||
+        (bundleDir && existsSync(resolve(bundleDir, "assets", "sample-workspace"))
+          ? resolve(bundleDir, "assets", "sample-workspace")
+          : resolve("bridge/sample-workspace"));
+      const ctx = resolveWorkspaceRoot(sampleWs, effectiveLocalFilesRoot().root);
       const preview = previewAppendNote(ctx, parsed.data);
       const pending: PendingWrite = {
         token,
@@ -479,10 +500,13 @@ function createWritePreview(
     if (tool === "create_draft") {
       const parsed = createDraftPreviewArgs.safeParse(rawArgs);
       if (!parsed.success) fail("input");
-      const ctx = resolveWorkspaceRoot(
-        resolve("bridge/sample-workspace"),
-        effectiveLocalFilesRoot().root,
-      );
+      const bundleDir = process.env.UNAPP_BUNDLE_DIR?.trim();
+      const sampleWs =
+        process.env.UNAPP_SAMPLE_WORKSPACE_DIR?.trim() ||
+        (bundleDir && existsSync(resolve(bundleDir, "assets", "sample-workspace"))
+          ? resolve(bundleDir, "assets", "sample-workspace")
+          : resolve("bridge/sample-workspace"));
+      const ctx = resolveWorkspaceRoot(sampleWs, effectiveLocalFilesRoot().root);
       const preview = previewCreateDraft(ctx, parsed.data);
       const pending: PendingWrite = {
         token,

@@ -8,6 +8,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- **Unified Cross-Platform Installable Desktop App (macOS & Windows) & Dual-Platform CI Release Workflow (`desktop/`, `bridge/desktopServer.ts`, `scripts/bundle-desktop-server.mjs`, `scripts/generate-desktop-icons.mjs`, `.github/workflows/desktop-release.yml`)**:
+  - Isolated the desktop shell cleanly inside `desktop/` (`appId: ai.unapp.desktop`, `productName: UnApp`) using Electron's embedded Node runtime (native `node:sqlite`) and `esbuild`-bundled `server.mjs` + `mcp-server.mjs` + `dist/` so macOS (`.app`/`.dmg`/`.zip`) and Windows (`Setup.exe` NSIS installer & `Portable.exe`) end users need zero pre-installed Node.js while root `npm ci` and fast offline CI stay lightweight.
+  - Added the testable **Attach-or-Spawn** `DesktopHostCoordinator` (`desktop/hostCoordinator.mjs`) that seamlessly attaches to an existing healthy local UnApp host (e.g., macOS `com.unapp.local` LaunchAgent) without port conflicts or accidental daemon shutdown, or spawns the embedded server with cross-platform data directory defaults (`~/.config/unapp` on macOS/Linux; `%APPDATA%\UnApp` or existing `~/.config/unapp` on Windows) and clean process-tree teardown on Quit.
+  - Added macOS Menu Bar & Windows System Tray background keep-alive (Open UnApp, New PApp, Mobile Companion…, Quit UnApp), native edit/navigation menus (`⌘[`/`⌘]`), native `.html` snapshot save dialogs, strict `contextIsolation`/`sandbox` security, and an `http:`/`https:` external-link protocol whitelist.
+  - Added automated multi-size icon generation (`desktop/build/icon.icns`, pure-Node multi-size PNG-in-ICO `desktop/build/icon.ico`, `icon.png`, `tray.png`, `trayTemplate.png`), root scripts (`npm run desktop:bundle`, `npm run desktop:mac`, `npm run desktop:win`), and `.github/workflows/desktop-release.yml` for parallel `macos-latest` and `windows-latest` installer builds.
+- **Cross-Platform Host Env & On-Demand Mobile Companion Pairing (`bridge/crossPlatformEnv.ts`, `bridge/mobileCompanion.ts`, `bridge/qrSvg.ts`, `src/MobileCompanionSettings.tsx`, `src/MobilePairingGate.tsx`, `public/manifest.webmanifest`)**:
+  - Added macOS/Windows GUI `PATH` enrichment, Windows `PATHEXT` CLI resolution, cross-platform path authorization boundaries, and virtual-bridge-filtered LAN/Tailscale address discovery.
+  - Added zero-restart `DynamicCompanionServer` (off by default; on-demand `0.0.0.0:<port>` toggle in **Settings → Mobile Companion**), short-lived 6-digit code & pure-offline SVG QR pairing with 5-attempt lockout, `0600` SHA-256 device session tokens, desktop-host-only admin enforcement, and PWA manifest/icon assets.
+
 ### Changed
 - **Official Simplified Chinese Naming「轻应用」for `PApp` Across Chinese UI & Documentation**:
   - Adopted **`轻应用`** as the official Simplified Chinese name for **`PApp`** across all Simplified Chinese (`zh` / `zh-CN`) user-facing UI touchpoints (sidebar creation & empty states, context menus, top-right surface menu, `⌘K` command palette, delete confirmation dialogs, building stage, settings, standalone `.html` share footer, and bridge streaming status labels) while keeping English UI strings on **`PApp` / `PApps`** and keeping all code/protocol/storage/DOM identifiers unchanged.

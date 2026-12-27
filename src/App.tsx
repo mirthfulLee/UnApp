@@ -1568,6 +1568,26 @@ export function App() {
     ),
   ];
   const registry = new Map(actions.map((a) => [a.id, a]));
+  const desktopActionRef = useRef<(action: string) => void>(() => {});
+  desktopActionRef.current = (action: string) => {
+    if (action === "new-papp") {
+      registry.get("new")?.run();
+    } else if (action === "open-mobile-companion") {
+      openSettings("mobile");
+    } else if (action === "go-back") {
+      handleFocusedPaneBack();
+    } else if (action === "go-forward") {
+      handleFocusedPaneForward();
+    }
+  };
+  useEffect(() => {
+    const onDesktopAction = (ev: Event) => {
+      const action = (ev as CustomEvent<{ action?: string }>).detail?.action;
+      if (typeof action === "string") desktopActionRef.current(action);
+    };
+    window.addEventListener("unapp:desktop-action", onDesktopAction);
+    return () => window.removeEventListener("unapp:desktop-action", onDesktopAction);
+  }, []);
   const command = (id: string) => registry.get(id)!;
   const bind = (id: string) => {
     const a = command(id);

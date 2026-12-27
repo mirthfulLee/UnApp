@@ -1,0 +1,110 @@
+{
+  "name": "unapp-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "UnApp cross-platform installable desktop app for macOS and Windows.",
+  "license": "MIT",
+  "type": "module",
+  "main": "main.mjs",
+  "author": {
+    "name": "UnApp Contributors",
+    "url": "https://github.com/mirthfulLee/UnApp"
+  },
+  "scripts": {
+    "start": "electron .",
+    "dist:mac": "electron-builder --mac dmg zip",
+    "dist:win": "electron-builder --win nsis portable"
+  },
+  "devDependencies": {
+    "electron": "^37.10.3",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "ai.unapp.desktop",
+    "productName": "UnApp",
+    "copyright": "Copyright © UnApp Contributors (MIT License)",
+    "directories": {
+      "buildResources": "build",
+      "output": "release"
+    },
+    "files": [
+      "main.mjs",
+      "hostCoordinator.mjs",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "app-bundle",
+        "to": "app-bundle"
+      },
+      {
+        "from": "build",
+        "to": "icons",
+        "filter": [
+          "icon.png",
+          "tray.png",
+          "trayTemplate.png",
+          "trayTemplate@2x.png"
+        ]
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.icns",
+      "artifactName": "UnApp-${version}-${arch}.${ext}",
+      "target": [
+        {
+          "target": "dmg"
+        },
+        {
+          "target": "zip"
+        }
+      ],
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false
+    },
+    "dmg": {
+      "title": "UnApp ${version}",
+      "contents": [
+        {
+          "x": 130,
+          "y": 220
+        },
+        {
+          "x": 410,
+          "y": 220,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "UnApp",
+      "artifactName": "UnApp-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "UnApp-Portable-${version}.${ext}"
+    }
+  }
+}

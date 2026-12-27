@@ -1,12 +1,65 @@
-# Local Daily Deployment, Auth & macOS LaunchAgent Guide
+# Local Daily Deployment, Desktop App, Mobile Companion & LaunchAgent Guide
 
 [Back to README](../README.md) · [Docs Index](README.md) · [简体中文](DEPLOYMENT.zh-CN.md)
 
-This guide covers running UnApp as a daily local personal workspace on macOS (or Linux/WSL), persisting MCP & Google OAuth authorizations safely across restarts, enabling optional multi-device personal authentication over LAN or Tailscale, and configuring live background refresh for Pinned micro-apps.
+This guide covers packaging and installing UnApp as a standalone desktop app on **macOS and Windows**, pairing mobile devices over LAN or Tailscale via **Mobile Companion**, persisting MCP & Google OAuth authorizations safely across restarts, enabling optional multi-device personal authentication, and configuring macOS LaunchAgent and live background refresh for Pinned PApps.
 
 ---
 
-## 1. Encrypted Authorization Persistence (Restart-Safe Vault)
+## 1. Installable Desktop App (macOS & Windows)
+
+UnApp isolates its desktop shell in [`desktop/`](../desktop/package.json) so ordinary Web installs (`npm ci`) and fast offline CI never download Electron binaries. When you export a desktop build, `scripts/bundle-desktop-server.mjs` bundles the UnApp bridge server, MCP helper, and static `dist/` UI into `desktop/app-bundle/`, and Electron packages everything using its own embedded Node runtime (native `node:sqlite`) — **end users on macOS and Windows do not need Node.js installed**.
+
+### Export & Build Commands
+
+```sh
+# Optional: verify bundled server assets without packaging Electron (cross-platform, ~1s)
+npm run desktop:bundle
+
+# Export macOS UnApp.app, draggable UnApp-<version>-<arch>.dmg, and .zip into desktop/release/
+npm run desktop:mac
+
+# Export Windows UnApp-Setup-<version>.exe (NSIS) and UnApp-Portable-<version>.exe into desktop/release/
+npm run desktop:win
+```
+
+- **App Identity**: `ai.unapp.desktop` · Product Name `UnApp` · multi-resolution icons committed in `desktop/build/` (`icon.icns`, `icon.ico`, `icon.png`, `tray.png`, `trayTemplate.png`) so Windows and macOS CI runners can build out of the box.
+- **Code Signing**: Local open-source exports default `CSC_IDENTITY_AUTO_DISCOVERY=false` so unsigned builds succeed cleanly; developers with signing certificates can override `CSC_IDENTITY_AUTO_DISCOVERY=true` and standard `electron-builder` signing variables.
+- **GitHub Actions Dual-Platform Workflow**: [`.github/workflows/desktop-release.yml`](../.github/workflows/desktop-release.yml) builds both `macos-latest` (`.dmg` + `.zip`) and `windows-latest` (`Setup.exe` + `Portable.exe`) on manual `workflow_dispatch` or `v*` tags.
+
+### Attach-or-Spawn Port Coordination & System Tray Keep-Alive
+- **Conflict-Free Startup (`desktop/hostCoordinator.mjs`)**: On launch, UnApp Desktop probes `127.0.0.1:4217` (or `UNAPP_PORT`):
+  - **Attached Mode**: If a healthy local UnApp service (such as the macOS `com.unapp.local` LaunchAgent) is already running, the desktop window attaches directly and shares the exact same SQLite database and settings without port conflict — quitting the desktop app never kills the external daemon.
+  - **Managed Mode**: If no service is running, the desktop app automatically launches its embedded UnApp server (`ELECTRON_RUN_AS_NODE=1`) with cross-platform CLI `PATH` enrichment (`bridge/crossPlatformEnv.ts`) and clean process-tree teardown on Quit.
+- **Cross-Platform Data Directory**:
+  - **macOS / Linux**: `~/.config/unapp/` (`workspace.sqlite`, `runtime.json`, `vault.enc.json`, `companion-devices.json`).
+  - **Windows**: reuses `%USERPROFILE%\.config\unapp\` if it already exists; otherwise stores cleanly under `%APPDATA%\UnApp\`.
+- **Menu Bar / System Tray & Security**: Closing the window hides UnApp to the macOS Menu Bar / Dock or Windows System Tray so paired mobile devices stay connected; choose **Quit UnApp** (`⌘Q` / tray menu) to exit completely. The renderer enforces `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, native `.html` PApp snapshot download dialogs, and a strict `http:` / `https:` external-link whitelist.
+
+---
+
+## 2. Desktop Host + Mobile Companion Pairing & Sync
+
+UnApp supports using your Mac or Windows desktop app as the authoritative host while connecting your phone as a verified **Mobile Companion** over LAN Wi-Fi or Tailscale (`100.64.0.0/10`) — sharing the same PApps, SQLite state, and AI assistants in real time.
+
+### How to Connect Your Phone
+1. Keep UnApp running on your Mac or Windows desktop.
+2. Open **Settings → Mobile Companion** (or click **Mobile Companion…** in the Menu Bar / System Tray).
+3. Toggle **Enable mobile connection** on:
+   - By default, Mobile Companion is **OFF** and UnApp listens strictly on `127.0.0.1:4217`.
+   - Toggling it ON starts a dynamic `0.0.0.0:<companionPort>` listener (default `4218`, configurable `1024–65535`) with **zero server restart**, and automatically discovers reachable LAN and Tailscale IPv4 addresses while filtering loopback, link-local, and virtual bridge interfaces (Docker, WSL, Hyper-V, VMware, VirtualBox).
+4. Scan the **pure-offline SVG QR code** with your phone camera, or open `http://<host-ip>:<port>` in your mobile browser and enter the **one-time 6-digit pairing code**.
+5. Optional: tap **Add to Home Screen** on iOS Safari or Android Chrome (`public/manifest.webmanifest` + app icons) for a full-screen mobile app feel.
+
+### Companion Connection & Security Protocol
+- **One-Time Short-Lived Pairing**: Each pairing ticket / 6-digit code expires after **5 minutes**, is consumed immediately on first successful pairing, and auto-invalidates with rate-limit cooldown after **5 failed attempts**.
+- **SHA-256 Hashed Device Sessions**: Paired devices receive a random 256-bit token stored on disk exclusively as a SHA-256 hash inside `companion-devices.json` (`0600`), authenticated via `HttpOnly; SameSite=Lax` cookie (`unapp_companion_device`) or `Authorization: Bearer <token>`.
+- **Fail-Closed Gate & Desktop-Only Admin**: Unpaired requests on the companion listener are restricted to `/api/companion/info`, `/api/companion/pair`, and the static pairing gate shell; all other `/api/*` endpoints return `401`. Sensitive host controls (runtime settings writes, plugin updates, pairing code generation, and device revocation) remain **Desktop Host Owner only** (`403 desktop_host_only` from mobile), and local folder paths are hidden on remote mobile views.
+- **Instant Revocation**: Revoke any individual phone or click **Disconnect all devices** from the desktop host to invalidate device tokens immediately.
+
+---
+
+## 3. Encrypted Authorization Persistence (Restart-Safe Vault)
 
 UnApp encrypts granted MCP connector capabilities (`local-files`, `github`, external read-only HTTPS MCPs) and Google OAuth access tokens on disk using Node.js native **AES-256-GCM** (`bridge/sessionVault.ts`, zero third-party crypto dependencies):
 
@@ -25,7 +78,7 @@ UnApp encrypts granted MCP connector capabilities (`local-files`, `github`, exte
 
 ---
 
-## 2. Multi-Device Personal Auth & Unified Workspace Scope
+## 4. Multi-Device Personal Auth & Unified Workspace Scope
 
 ### Default Loopback Mode (Zero Friction)
 When `UNAPP_ACCESS_TOKEN` is unset and the host is loopback (`127.0.0.1`), UnApp requires **no login prompt** and blocks non-loopback network clients automatically.
@@ -49,7 +102,7 @@ Security invariants enforced by `bridge/accessAuth.ts`:
 
 ---
 
-## 3. Live Pinned Background Refresh
+## 5. Live Pinned Background Refresh
 
 Any pinned MCP micro-app (`local-files` or `github`) supports silent read-only background refresh (`src/pinnedRefresh.ts`):
 
@@ -60,7 +113,7 @@ Any pinned MCP micro-app (`local-files` or `github`) supports silent read-only b
 
 ---
 
-## 4. macOS LaunchAgent Setup (`scripts/macos-service.mjs`)
+## 6. macOS LaunchAgent Setup (`scripts/macos-service.mjs`)
 
 UnApp ships a zero-hardcoded-path LaunchAgent template at [`deploy/com.unapp.local.plist.template`](../deploy/com.unapp.local.plist.template) and a helper CLI:
 

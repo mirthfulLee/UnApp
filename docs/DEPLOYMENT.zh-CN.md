@@ -1,12 +1,65 @@
-# 本机日常部署、多端鉴权与 macOS 常驻启动指南
+# 本机日常部署、桌面应用导出、移动端伴侣与常驻服务指南
 
 [返回 README](../README.zh-CN.md) · [文档索引](README.zh-CN.md) · [English](DEPLOYMENT.md)
 
-本文档说明如何在 macOS（以及 Linux / WSL）上将 UnApp 作为日常常驻个人工作区运行，涵盖加密授权持久化、局域网 / Tailscale 多端轻量个人鉴权、Pinned 视图静默后台刷新以及 macOS LaunchAgent 模板工具。
+本文档说明如何将 UnApp 打包导出为 **macOS 与 Windows 可安装桌面应用**、如何通过**桌面主宿主 + 移动端验证配对**在局域网或 Tailscale 下跨端同步使用轻应用（PApp），以及如何配置加密授权持久化、可选多端轻量鉴权、Pinned 静默后台刷新与 macOS LaunchAgent 常驻服务。
 
 ---
 
-## 1. 加密授权持久化（服务重启不掉授权）
+## 1. 跨平台可安装桌面应用导出（macOS & Windows）
+
+UnApp 将桌面端打包工程模块化隔离在 [`desktop/`](../desktop/package.json) 子目录，确保普通 Web 用户的 `npm ci` 与日常离线 CI 绝不下载庞大的 Electron 二进制。导出安装包时，`scripts/bundle-desktop-server.mjs` 会将服务端桥接、MCP 辅助脚本与 `dist/` 前端产物编译打包至 `desktop/app-bundle/`，并由 Electron 自身内嵌的现代 Node 运行时（原生支持 `node:sqlite`）直接启动——**普通 Mac 与 Windows 用户电脑完全无需预先安装 Node.js**。
+
+### 一键导出与打包命令
+
+```sh
+# 可选：仅编译桌面内置服务端与校验桌面资源（跨平台秒级完成，无需 Electron）
+npm run desktop:bundle
+
+# 一键构建并导出 macOS UnApp.app、可拖拽安装的 UnApp-<version>-<arch>.dmg 与 .zip 至 desktop/release/
+npm run desktop:mac
+
+# 一键构建并导出 Windows UnApp-Setup-<version>.exe（NSIS 安装向导）与 UnApp-Portable-<version>.exe 至 desktop/release/
+npm run desktop:win
+```
+
+- **应用标识与双端高清图标**：App ID 为 `ai.unapp.desktop`，产品名称为 `UnApp`；多尺寸 `icon.icns`、`icon.ico`、`icon.png`、`tray.png` 与 `trayTemplate.png` 均已提交在 `desktop/build/`，Windows 与 macOS CI 可直接开箱构建。
+- **免证书开源构建与签名兼容**：本地脚本默认设置 `CSC_IDENTITY_AUTO_DISCOVERY=false` 以支持免开发者证书直接导出试用；拥有签名证书的发布者可自行传入签名环境变量覆盖。
+- **GitHub Actions 双平台自动打包**：[`.github/workflows/desktop-release.yml`](../.github/workflows/desktop-release.yml) 支持手动触发（`workflow_dispatch`）或推送 `v*` 发版标签，并行在 `macos-latest` 与 `windows-latest` 构建并上传双端安装包。
+
+### Attach-or-Spawn 零冲突协同与系统托盘后台保活
+- **智能启动探测（`desktop/hostCoordinator.mjs`）**：桌面应用启动时先探测本机目标端口（默认 `127.0.0.1:4217`，支持 `UNAPP_PORT` 覆盖）：
+  - **附着复用模式（`attached`）**：若目标端口已有健康的 UnApp 服务运行（例如本机已装 `com.unapp.local` LaunchAgent），桌面壳直接附着复用并与之共享同一套 SQLite 数据与配置，绝不抢占端口或双进程写库，退出桌面应用时也不会误杀外部常驻服务；
+  - **托管自启模式（`managed`）**：若端口空闲，则自动使用内嵌运行时（`ELECTRON_RUN_AS_NODE=1`）拉起打包好的内置服务，注入跨平台 CLI `PATH` 补齐（`bridge/crossPlatformEnv.ts`），彻底退出时干净回收托管子进程树。
+- **跨平台用户数据目录**：
+  - **macOS / Linux**：默认 `~/.config/unapp/`（存放 `workspace.sqlite`、`runtime.json`、`vault.enc.json`、`companion-devices.json`）；
+  - **Windows**：若 `%USERPROFILE%\.config\unapp\` 已存在则优先兼容复用，否则使用 `%APPDATA%\UnApp\`。
+- **菜单栏 / 系统托盘与安全加固**：点击主窗口关闭按钮时，应用默认隐藏至 macOS 菜单栏/Dock 或 Windows 系统托盘后台保活，确保已配对手机可随时连接同步；点击菜单中的 **彻底退出 / Quit UnApp**（或 `⌘Q`）才会完全关闭。渲染窗口强制启用 `contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`、原生 `.html` 轻应用快照保存对话框以及严格的 `http:` / `https:` 外链协议白名单。
+
+---
+
+## 2. 桌面主宿主（Mac / Windows）+ 移动端伴侣配对同步
+
+你可以将 Mac 或 Windows 桌面版作为权威主宿主运行，并通过局域网 Wi-Fi 或 Tailscale（`100.64.0.0/10`）安全配对手机浏览器，在移动端随时查看、操作并同步全部轻应用与 AI 助手。
+
+### 手机端连接步骤
+1. 在 Mac 或 Windows 上保持 UnApp 桌面版运行（最小化至托盘/菜单栏亦可）。
+2. 打开 **设置 → 移动端连接（Mobile Companion）**（或从托盘菜单直接点击 **移动端连接设置**）。
+3. 开启 **允许手机连接本机桌面**：
+   - 默认状态下该开关为**关闭**，UnApp 仅监听本机回环 `127.0.0.1:4217`，不暴露任何外部端口；
+   - 打开后零重启热启 `0.0.0.0:<port>` 伴侣监听端口（默认 `4218`，可在 `1024–65535` 自定义），并自动发现手机可达的局域网与 Tailscale IPv4 地址（自动过滤回环、链路本地及 Docker / WSL / Hyper-V / VMware / VirtualBox 等虚拟网卡）。
+4. 用手机相机扫描纯离线生成的 **SVG 二维码**，或在手机浏览器访问 `http://<桌面IP>:<端口>` 并输入 **一次性 6 位配对码** 即可完成配对。
+5. 可选：在 iOS Safari 或 Android Chrome 中点击 **添加到主屏幕**（内置 `public/manifest.webmanifest` 与高清图标），获得近似原生 App 的全屏体验。
+
+### 伴侣连接与安全协议说明
+- **短时一次性配对**：二维码票据与 6 位数字码有效期 **5 分钟**，首次成功配对后立即作废；连续输错 **5 次**自动失效当前配对码并进入速率冷却。
+- **SHA-256 哈希设备会话**：配对成功后签发 256 位随机设备令牌，桌面端仅以 SHA-256 哈希落盘在 `0600` 权限的 `companion-devices.json` 中，移动端通过 `HttpOnly; SameSite=Lax` Cookie（`unapp_companion_device`）或 `Authorization: Bearer <token>` 鉴权。
+- **Fail-Closed 门禁与桌面主宿主独占管理**：未配对的伴侣端口请求仅放行 `/api/companion/info`、`/api/companion/pair` 与静态配对页，其余所有 `/api/*` 均返回 `401`。高权限宿主操作（修改运行时配置、增删服务插件、生成配对码、撤销设备）仅限本机桌面主宿主执行（移动端调用返回 `403 desktop_host_only`），同时在移动端隐藏本机授权目录路径。
+- **随时一键撤销**：在桌面端 **设置 → 移动端连接** 中可查看全部已连接设备并随时撤销单台设备或一键断开全部设备。
+
+---
+
+## 3. 加密授权持久化（服务重启不掉授权）
 
 UnApp 使用 Node.js 原生 **AES-256-GCM**（`bridge/sessionVault.ts`，零第三方加密依赖）将已授权的 MCP 连接（`local-files`、`github` 及外部只读 HTTPS MCP）与 Google OAuth 访问令牌加密落盘：
 
@@ -25,7 +78,7 @@ UnApp 使用 Node.js 原生 **AES-256-GCM**（`bridge/sessionVault.ts`，零第�
 
 ---
 
-## 2. 多端轻量个人鉴权与统一工作区身份
+## 4. 多端轻量个人鉴权与统一工作区身份
 
 ### 默认本机回环模式（零门槛）
 未设置 `UNAPP_ACCESS_TOKEN` 且绑定 `127.0.0.1` 回环地址时，保持零弹窗、零配置打扰，并默认拒绝非回环来源请求。
@@ -49,7 +102,7 @@ npx vite preview --host 0.0.0.0 --port 4217 --strictPort
 
 ---
 
-## 3. Pinned 微应用后台静默刷新与未读变化角标
+## 5. Pinned 轻应用后台静默刷新与未读变化角标
 
 所有已固定（Pin）且绑定只读 MCP 连接器（`local-files`、`github`）的微应用均支持按需静默刷新（`src/pinnedRefresh.ts`）：
 
@@ -60,7 +113,7 @@ npx vite preview --host 0.0.0.0 --port 4217 --strictPort
 
 ---
 
-## 4. macOS 本机常驻启动模板（LaunchAgent）
+## 6. macOS 本机常驻启动模板（LaunchAgent）
 
 仓库内置零个人路径硬编码的模板 [`deploy/com.unapp.local.plist.template`](../deploy/com.unapp.local.plist.template) 与管理脚本 `scripts/macos-service.mjs`：
 

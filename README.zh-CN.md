@@ -76,6 +76,13 @@ npm run preview
 
 打开浏览器访问 **[http://127.0.0.1:4217/](http://127.0.0.1:4217/)** 即可体验。
 
+### 跨平台可安装桌面应用（macOS / Windows）与移动端伴侣连接
+- **一键导出可安装桌面应用（终端用户电脑无需预装 Node.js）**：通过独立隔离的 `desktop/` 打包层将前端产物与服务端打包为自包含桌面应用（App ID：`ai.unapp.desktop`），直接依托 Electron 内嵌 Node 运行时原生 `node:sqlite` 启动，具备 **Attach-or-Spawn 零端口冲突协同** 与 **菜单栏 / 系统托盘后台保活**：
+  - **macOS（`.app` / `.dmg` / `.zip`）**：运行 `npm run desktop:mac`，产物导出至 `desktop/release/`
+  - **Windows（`Setup.exe` 安装向导与 `Portable.exe` 免安装版）**：运行 `npm run desktop:win`，产物导出至 `desktop/release/`
+  - **GitHub Actions 双端云打包**：支持在 Actions 页面手动触发 `.github/workflows/desktop-release.yml`，或推送 `v*` 版本标签自动构建 macOS 与 Windows 安装包。
+- **桌面主宿主 + 移动端配对同步**：在 Mac 或 Windows 上打开 **设置 → 移动端连接（Mobile Companion）** 即可零重启动态开启移动端连接端口（默认关闭，仅监听本机回环），通过离线 SVG 二维码或一次性 6 位配对码在局域网或 Tailscale 下安全连接手机并实时共享轻应用工作区。详见 [桌面应用导出与移动端伴侣指南](docs/DEPLOYMENT.zh-CN.md#1-跨平台可安装桌面应用导出macos-windows)。
+
 ### 开箱即用亮点
 - **三层无顶栏空间壳层（`UnApp → PA → 轻应用`）与服务市场**：最左侧 PA 侧轨以 8 款内置卡通头像（支持上传自定义裁剪图片、5 款一键场景预设，以及右键快捷菜单一键**编辑资料 / 暂停或恢复 PA / 二次确认删除 PA**）实现 3 秒建助手与跨助手严格空间隔离，内置 **服务市场**（7 大生活/效率分类、26+ 国内外内置插件与自定义插件接入）；中栏以极简清爽的**「常用 / 最近」**管理当前 PA 专属的**轻应用**（`+ 新建轻应用` 0ms 乐观进入实时构建阶段、统一的 `⋯` 与右键菜单、强制删除确认弹窗防护）；主画布彻底移除顶栏、全高通透。
 - **双主体共同操作的交互式轻应用、内部多页路由与跨阶段演进**：用户与 PA 共享并共同操作同一份活的轻应用界面——既可以零 Token 响应直接筛选、排序、收藏、切换 `卡片 ⇄ 地图 ⇄ 备选清单` 并在独立全画布多页面（`首页 → 详情页 → 路线页 / 攻略阅读页 / 方案对比页`）间用 `⌘[`/`⌘]` 或 `Alt+←`/`Alt+→` 自由后退与前进，也可以在底部用自然语言指挥 PA 局部微调或跨阶段重塑界面形态（例如从探索攻略直接演进为半日行程表），同时 PA 会在重大形态切换前自动保存一份永久**快照**。
@@ -155,6 +162,7 @@ npm run preview
 - [x] 统一后端目录与流式桥接（15 个本地订阅 Agent + OpenAI-Compatible、AG-UI 与自定义 ACP）
 - [x] 受控 `local-files` 与 `github` MCP 连接器及两阶段写确认门禁
 - [x] AES-256-GCM 加密授权库、局域网/Tailscale 多端鉴权、Pinned 主动刷新与 macOS 常驻脚本
+- [x] 跨平台可安装桌面应用（macOS `.app`/`.dmg` 与 Windows `Setup.exe`/便携版）及按需开启的移动端扫码/6 位码伴侣配对
 - [x] 声明式 L1/L2 Harness 自演化与 Shadow Replay 账本
 - [ ] 面向社区的自定义骨架与只读 MCP 连接器 SDK 模板
 - [ ] 可选加密 SQLite 备份/导出与多工作区档案切换

@@ -35,6 +35,10 @@
     "service:print": "node scripts/macos-service.mjs print",
     "service:install": "node scripts/macos-service.mjs install",
     "service:uninstall": "node scripts/macos-service.mjs uninstall",
+    "desktop:icons": "node scripts/generate-desktop-icons.mjs",
+    "desktop:bundle": "node scripts/bundle-desktop-server.mjs",
+    "desktop:mac": "npm run build && node scripts/bundle-desktop-server.mjs --require-dist && node scripts/run-desktop-dist.mjs mac",
+    "desktop:win": "npm run build && node scripts/bundle-desktop-server.mjs --require-dist && node scripts/run-desktop-dist.mjs win",
     "test": "node --test tests/*.test.ts",
     "test:browser": "LD_LIBRARY_PATH=\"$PWD/node_modules/.browser/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\" FONTCONFIG_FILE=\"$PWD/tests/fonts.conf\" playwright test tests/browser.spec.ts --reporter=list"
   },

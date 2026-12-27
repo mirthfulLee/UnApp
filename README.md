@@ -76,6 +76,13 @@ npm run preview
 
 Open **[http://127.0.0.1:4217/](http://127.0.0.1:4217/)** in your browser.
 
+### Installable Desktop App (macOS & Windows) & Mobile Companion
+- **One-Command Cross-Platform Desktop Export (Zero Node.js Needed for End Users)**: Package UnApp as a standalone installable desktop app (`ai.unapp.desktop`) with Electron's embedded Node runtime (built-in `node:sqlite`), Attach-or-Spawn port coordination, and Menu Bar / System Tray background keep-alive:
+  - **macOS (`.app` / `.dmg` / `.zip`)**: `npm run desktop:mac` → outputs to `desktop/release/`
+  - **Windows (`Setup.exe` NSIS installer & `Portable.exe`)**: `npm run desktop:win` → outputs to `desktop/release/`
+  - **Cloud CI Builds**: Trigger `.github/workflows/desktop-release.yml` manually (`workflow_dispatch`) or push a `v*` release tag to build macOS and Windows installers automatically.
+- **Mobile Companion Pairing & Sync**: Keep UnApp running as your desktop host on Mac or Windows, open **Settings → Mobile Companion** to enable the on-demand mobile port (off by default; zero restart), and scan the offline QR code or enter the one-time 6-digit pairing code from your phone on LAN or Tailscale. See [Desktop App & Mobile Companion Guide](docs/DEPLOYMENT.md#1-installable-desktop-app-macos-windows) for full details.
+
 ### Zero-Config Out of the Box
 - **Three-Tier Headerless Spatial Shell (`UnApp → PA → PApp`)**: Switch isolated personal agents (`PA`) from the left cartoon-avatar rail (with 8 built-in cartoon avatars, custom image upload, 5 one-click everyday presets, and a right-click context menu for **Edit PA**, **Pause / Resume PA**, and confirmed **Delete PA**), open the **Service Market** (7 everyday categories, 26+ built-in global & regional plugins plus custom services) from the rail or Settings, manage **Pinned** and **Recent** **PApps** (`+ New PApp` with instant 0ms optimistic live building stage, unified `⋯` & right-click context menus, and mandatory delete confirmation dialogs) in the clean collapsible inner sidebar, and work in a full-height canvas with zero top header clutter.
 - **Dual-Actor Interactive PApps, Multi-Page Routing & Cross-Phase Morphing**: Both you and your PA read and operate the same live PApp together — explore curated cards (`Cards ⇄ Map ⇄ Shortlist`), navigate full-stage multi-page sub-screens (`Home → Detail → Route / Reader / Compare`) with browser-style **Back / Forward** history (`⌘[`/`⌘]`, `Alt+←`/`Alt+→`), filter/sort/shortlist with instant zero-token UI responsiveness, or ask your PA in natural language to refine or boldly morph the PApp into a new phase (e.g., turning a discovery board into a half-day schedule) while the PA automatically preserves a permanent **Snapshot** of the prior stage.
@@ -155,6 +162,7 @@ Browse the full **[Documentation Index](docs/README.md)** ([中文文档索引](
 - [x] Unified agent catalog & streaming bridge (15 local subscription agents + OpenAI-Compatible, AG-UI, and Custom ACP)
 - [x] Managed `local-files` and `github` MCP connectors with two-phase write confirmation
 - [x] Encrypted session vault, optional LAN/Tailscale auth, live pinned refresh, and macOS LaunchAgent CLI
+- [x] Cross-platform installable desktop apps (macOS `.app`/`.dmg` & Windows `Setup.exe`/Portable) and on-demand Mobile Companion QR/6-digit pairing
 - [x] Declarative L1/L2 Harness Self-Evolution with Shadow Replay ledger
 - [ ] Community archetype and read-only MCP connector SDK templates
 - [ ] Optional encrypted SQLite backup/export and multi-workspace profiles
