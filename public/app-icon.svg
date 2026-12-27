@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="unappBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#178a73" />
+      <stop offset="55%" stop-color="#137763" />
+      <stop offset="100%" stop-color="#0d5b4c" />
+    </linearGradient>
+    <linearGradient id="unappMint" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#b8f4d7" />
+      <stop offset="100%" stop-color="#87e2b9" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#unappBg)" />
+  <rect x="16" y="16" width="480" height="480" rx="102" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="4" />
+  <path
+    d="M85.3 327.1 L227.6 99.6 C241.8 76.8 270.2 76.8 284.4 99.6 L312.9 145.1 L176.4 365.5 C167.8 379.7 159.3 384 143.6 384 L113.8 384 C83.9 384 69.7 354.1 85.3 327.1 Z"
+    fill="#ffffff"
+  />
+  <path
+    d="M241.8 384 L348.4 213.3 L440.9 355.6 C448 369.8 439.5 384 419.6 384 Z"
+    fill="url(#unappMint)"
+  />
+</svg>

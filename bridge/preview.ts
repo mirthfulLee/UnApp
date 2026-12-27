@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import type { Plugin } from "vite";
 import { request } from "../src/collaboration.ts";
 import { languages } from "./locale.ts";
@@ -46,13 +47,16 @@ import {
   allowedAgentModels,
   allowedAgentUsage,
   allowedAuth,
+  allowedCompanion,
   allowedPlugins,
   allowedRuntimeSettings,
   allowedWorkspace,
   beginSse,
+  extractCompanionDeviceIdFromUrl,
   isAgentModelsUrl,
   isAgentUsageUrl,
   isAuthUrl,
+  isCompanionUrl,
   isPluginsUrl,
   isRuntimeSettingsUrl,
   isStreamIntentUrl,
@@ -63,18 +67,30 @@ import {
   send,
   validateIntentPayloadGuards,
   writeSse,
+  type HttpGuardOptions,
 } from "./http.ts";
 import { getWorkspaceDb } from "./workspaceDb.ts";
 import { closeHosts, handleMcp, resetServiceLinks } from "./host.ts";
 import {
+  DEFAULT_COMPANION_PORT,
   RuntimeConfigError,
   effectiveAllowedLocalDirs,
   effectiveLocalFilesRoot,
+  readMobileCompanionConfig,
   readRuntimeConfig,
   resolveAuthorizedLocalDir,
   summarizeMcpConnectors,
   updateRuntimeSettings,
+  writeMobileCompanionConfig,
 } from "./runtimeConfig.ts";
+import {
+  DynamicCompanionServer,
+  MobileCompanionManager,
+  clearCompanionSessionCookie,
+  isCompanionListenerRequest,
+  isValidCompanionPort,
+  type CompanionAuthResult,
+} from "./mobileCompanion.ts";
 import {
   invokeServicePlugin,
   listServicePlugins,
@@ -208,7 +224,8 @@ export function startSseProgressHeartbeat(opts: {
   return stop;
 }
 
-function remoteAllowed(req: IncomingMessage): boolean {
+function remoteAllowed(req: IncomingMessage, allowCompanion = false): boolean {
+  if (allowCompanion) return true;
   if (isAccessAuthRequired()) return true;
   return isLoopbackRemoteAddress(req.socket.remoteAddress);
 }
@@ -240,14 +257,23 @@ function buildAuthStatusPayload(authenticated: boolean) {
   };
 }
 
-async function handleAuthRoute(req: IncomingMessage, res: ServerResponse) {
-  if (!remoteAllowed(req) || !allowedAuth(req)) {
+async function handleAuthRoute(
+  req: IncomingMessage,
+  res: ServerResponse,
+  opts?: { isRemoteCompanion?: boolean; httpOpts?: HttpGuardOptions },
+) {
+  if (!remoteAllowed(req, opts?.isRemoteCompanion) || !allowedAuth(req, process.env, opts?.httpOpts)) {
     return send(res, { error: "input" }, 403);
   }
   res.setHeader("X-Unapp-Usage", "none");
   if (req.url === "/api/auth/status" && req.method === "GET") {
-    const authenticated = accessAuth.isAuthenticated(req);
+    const authenticated = opts?.isRemoteCompanion
+      ? true
+      : accessAuth.isAuthenticated(req);
     return send(res, buildAuthStatusPayload(authenticated));
+  }
+  if (opts?.isRemoteCompanion) {
+    return send(res, { error: "desktop_host_only" }, 403);
   }
   if (req.url === "/api/auth/login" && req.method === "POST") {
     try {
@@ -308,11 +334,15 @@ async function handleWorkspaceRoute(
   req: IncomingMessage,
   res: ServerResponse,
   unifiedScope: string | null,
+  opts?: { isRemoteCompanion?: boolean; httpOpts?: HttpGuardOptions },
 ) {
-  if (!remoteAllowed(req) || !allowedWorkspace(req)) {
+  if (
+    !remoteAllowed(req, opts?.isRemoteCompanion) ||
+    !allowedWorkspace(req, process.env, opts?.httpOpts)
+  ) {
     return send(res, { error: "input" }, 403);
   }
-  if (isAccessAuthRequired() && !accessAuth.isAuthenticated(req)) {
+  if (!opts?.isRemoteCompanion && isAccessAuthRequired() && !accessAuth.isAuthenticated(req)) {
     return send(res, { error: "unauthorized", authRequired: true }, 401);
   }
   res.setHeader("X-Unapp-Usage", "none");
@@ -396,7 +426,10 @@ async function handleWorkspaceRoute(
   }
 }
 
-async function buildRuntimeSettingsResponse(signal: AbortSignal) {
+async function buildRuntimeSettingsResponse(
+  signal: AbortSignal,
+  opts?: { isRemoteCompanion?: boolean },
+) {
   const statusInfo = await allProviderStatuses(signal);
   const cfg = readRuntimeConfig();
   const env = process.env;
@@ -499,12 +532,13 @@ async function buildRuntimeSettingsResponse(signal: AbortSignal) {
       keySource: hasEnvKey ? "env" : hasCfgKey ? "config" : "none",
     },
     localFiles: {
-      configuredRoot: cfg.localFilesRoot ?? null,
-      allowedDirs: effectiveAllowedLocalDirs(env),
+      configuredRoot: opts?.isRemoteCompanion ? null : (cfg.localFilesRoot ?? null),
+      allowedDirs: opts?.isRemoteCompanion ? [] : effectiveAllowedLocalDirs(env),
       effectiveLabel,
       mode,
       source: effRoot.source,
     },
+    isRemoteCompanion: Boolean(opts?.isRemoteCompanion),
     accessSecurity: {
       mode: isAccessAuthRequired(env) ? ("token" as const) : ("loopback" as const),
       required: isAccessAuthRequired(env),
@@ -524,11 +558,15 @@ async function buildRuntimeSettingsResponse(signal: AbortSignal) {
 async function handleAgentModelsRoute(
   req: IncomingMessage,
   res: ServerResponse,
+  opts?: { isRemoteCompanion?: boolean; httpOpts?: HttpGuardOptions },
 ) {
-  if (!remoteAllowed(req) || !allowedAgentModels(req)) {
+  if (
+    !remoteAllowed(req, opts?.isRemoteCompanion) ||
+    !allowedAgentModels(req, process.env, opts?.httpOpts)
+  ) {
     return send(res, { error: "input" }, 403);
   }
-  if (isAccessAuthRequired() && !accessAuth.isAuthenticated(req)) {
+  if (!opts?.isRemoteCompanion && isAccessAuthRequired() && !accessAuth.isAuthenticated(req)) {
     return send(res, { error: "unauthorized", authRequired: true }, 401);
   }
   res.setHeader("X-Unapp-Usage", "none");
@@ -562,11 +600,15 @@ async function handleAgentModelsRoute(
 async function handleAgentUsageRoute(
   req: IncomingMessage,
   res: ServerResponse,
+  opts?: { isRemoteCompanion?: boolean; httpOpts?: HttpGuardOptions },
 ) {
-  if (!remoteAllowed(req) || !allowedAgentUsage(req)) {
+  if (
+    !remoteAllowed(req, opts?.isRemoteCompanion) ||
+    !allowedAgentUsage(req, process.env, opts?.httpOpts)
+  ) {
     return send(res, { error: "input" }, 403);
   }
-  if (isAccessAuthRequired() && !accessAuth.isAuthenticated(req)) {
+  if (!opts?.isRemoteCompanion && isAccessAuthRequired() && !accessAuth.isAuthenticated(req)) {
     return send(res, { error: "unauthorized", authRequired: true }, 401);
   }
   res.setHeader("X-Unapp-Usage", "none");
@@ -597,12 +639,19 @@ async function handleAgentUsageRoute(
 async function handlePluginsRoute(
   req: IncomingMessage,
   res: ServerResponse,
+  opts?: { isRemoteCompanion?: boolean; httpOpts?: HttpGuardOptions },
 ) {
-  if (!remoteAllowed(req) || !allowedPlugins(req)) {
+  if (
+    !remoteAllowed(req, opts?.isRemoteCompanion) ||
+    !allowedPlugins(req, process.env, opts?.httpOpts)
+  ) {
     return send(res, { error: "input" }, 403);
   }
-  if (isAccessAuthRequired() && !accessAuth.isAuthenticated(req)) {
+  if (!opts?.isRemoteCompanion && isAccessAuthRequired() && !accessAuth.isAuthenticated(req)) {
     return send(res, { error: "unauthorized", authRequired: true }, 401);
+  }
+  if (opts?.isRemoteCompanion && req.url === "/api/plugins/update") {
+    return send(res, { error: "desktop_host_only" }, 403);
   }
   res.setHeader("X-Unapp-Usage", "none");
   const controller = new AbortController();
@@ -646,12 +695,19 @@ async function handlePluginsRoute(
 async function handleRuntimeSettingsRoute(
   req: IncomingMessage,
   res: ServerResponse,
+  opts?: { isRemoteCompanion?: boolean; httpOpts?: HttpGuardOptions },
 ) {
-  if (!remoteAllowed(req) || !allowedRuntimeSettings(req)) {
+  if (
+    !remoteAllowed(req, opts?.isRemoteCompanion) ||
+    !allowedRuntimeSettings(req, process.env, opts?.httpOpts)
+  ) {
     return send(res, { error: "input" }, 403);
   }
-  if (isAccessAuthRequired() && !accessAuth.isAuthenticated(req)) {
+  if (!opts?.isRemoteCompanion && isAccessAuthRequired() && !accessAuth.isAuthenticated(req)) {
     return send(res, { error: "unauthorized", authRequired: true }, 401);
+  }
+  if (opts?.isRemoteCompanion && req.method === "POST") {
+    return send(res, { error: "desktop_host_only" }, 403);
   }
   res.setHeader("X-Unapp-Usage", "none");
   const controller = new AbortController();
@@ -659,7 +715,12 @@ async function handleRuntimeSettingsRoute(
   res.once("close", () => controller.abort());
   try {
     if (req.method === "GET") {
-      return send(res, await buildRuntimeSettingsResponse(controller.signal));
+      return send(
+        res,
+        await buildRuntimeSettingsResponse(controller.signal, {
+          isRemoteCompanion: opts?.isRemoteCompanion,
+        }),
+      );
     }
     const raw = await readBody(req, maxBytes);
     const body = JSON.parse(raw);
@@ -698,21 +759,370 @@ export const privateBridge: Plugin = {
       server.config.build.outDir,
       "index.html",
     );
+
+    const companionManager = new MobileCompanionManager({ env: process.env });
+    const initialCompanionCfg = readMobileCompanionConfig(process.env);
+    let companionEnabled = initialCompanionCfg.enabled;
+    let companionPort = initialCompanionCfg.port;
+
+    const resolvePrimaryPort = (): number | null => {
+      const addr = server.httpServer?.address() as AddressInfo | null | undefined;
+      if (addr && typeof addr === "object" && typeof addr.port === "number") {
+        return addr.port;
+      }
+      if (typeof server.config.preview.port === "number") {
+        return server.config.preview.port;
+      }
+      const envPort = Number(process.env.UNAPP_PORT);
+      return Number.isInteger(envPort) && envPort > 0 ? envPort : 4217;
+    };
+
+    const companionServer = new DynamicCompanionServer({
+      initialPort: companionPort,
+      handler: (cReq, cRes) => {
+        server.middlewares(cReq, cRes);
+      },
+    });
+
+    const buildCompanionStatusPayload = () => {
+      const listener = companionServer.getStatus();
+      const effectivePort = listener.actualPort ?? companionPort;
+      const addresses = companionManager.discoverAddresses(effectivePort);
+      return {
+        ok: true,
+        enabled: companionEnabled,
+        listening: listener.listening,
+        port: companionPort,
+        actualPort: listener.actualPort,
+        error: listener.error,
+        desktopName: companionManager.getDesktopName(),
+        addresses,
+        activePairing: listener.listening
+          ? companionManager.getActivePairing()
+          : null,
+        devices: companionManager.listDevices(),
+      };
+    };
+
+    if (companionEnabled) {
+      const startPersisted = () => {
+        const primaryPort = resolvePrimaryPort();
+        if (primaryPort && companionPort === primaryPort) {
+          companionEnabled = false;
+          return;
+        }
+        void companionServer.start(companionPort).catch(() => {
+          companionEnabled = false;
+        });
+      };
+      if (server.httpServer?.listening) {
+        startPersisted();
+      } else {
+        server.httpServer?.once("listening", startPersisted);
+      }
+    }
+
+    const stopCompanionOnExit = () => {
+      void companionServer.stop();
+    };
+    server.httpServer?.once("close", stopCompanionOnExit);
+
+    async function handleCompanionRoute(
+      req: IncomingMessage,
+      res: ServerResponse,
+      ctx: {
+        isCompanionReq: boolean;
+        isDesktopHost: boolean;
+        companionAuth: CompanionAuthResult;
+        httpOpts: HttpGuardOptions;
+      },
+    ) {
+      if (!allowedCompanion(req, process.env, ctx.httpOpts)) {
+        return send(res, { error: "input" }, 403);
+      }
+      res.setHeader("X-Unapp-Usage", "none");
+      const pathname = (req.url || "").split("?")[0];
+
+      // 1. Lightweight handshake & session probe (public on companion port & desktop)
+      if (pathname === "/api/companion/info" && req.method === "GET") {
+        if (!ctx.isCompanionReq && ctx.isDesktopHost) {
+          return send(res, {
+            ok: true,
+            mode: "desktop",
+            isDesktopHost: true,
+            paired: true,
+            requiresPairing: false,
+            appName: "UnApp",
+            desktopName: companionManager.getDesktopName(),
+          });
+        }
+        const checked = companionManager.authenticateRequest(req, { touch: true });
+        if (checked.authenticated) {
+          return send(res, {
+            ok: true,
+            mode: "companion",
+            isDesktopHost: false,
+            paired: true,
+            requiresPairing: false,
+            appName: "UnApp",
+            desktopName: companionManager.getDesktopName(),
+            device: checked.device,
+          });
+        }
+        return send(res, {
+          ok: true,
+          mode: "companion",
+          isDesktopHost: false,
+          paired: false,
+          requiresPairing: true,
+          appName: "UnApp",
+        });
+      }
+
+      // 2. Complete pairing handshake (public unauthenticated POST on companion port)
+      if (pathname === "/api/companion/pair" && req.method === "POST") {
+        try {
+          const raw = await readBody(req, maxBytes);
+          const body = JSON.parse(raw) as {
+            ticket?: unknown;
+            code?: unknown;
+            deviceName?: unknown;
+          };
+          const result = companionManager.completePairing({
+            ticket: body?.ticket,
+            code: body?.code,
+            deviceName: body?.deviceName,
+            userAgent:
+              typeof req.headers["user-agent"] === "string"
+                ? req.headers["user-agent"]
+                : undefined,
+            clientKey: req.socket.remoteAddress || "companion",
+          });
+          if (!result.ok) {
+            if (result.retryAfterSec) {
+              res.setHeader("Retry-After", String(result.retryAfterSec));
+            }
+            return send(
+              res,
+              {
+                ok: false,
+                error: result.error,
+                ...(result.remainingAttempts !== undefined
+                  ? { remainingAttempts: result.remainingAttempts }
+                  : {}),
+                ...(result.invalidated ? { invalidated: true } : {}),
+                ...(result.retryAfterSec
+                  ? { retryAfterSec: result.retryAfterSec }
+                  : {}),
+              },
+              result.status,
+            );
+          }
+          res.setHeader("Set-Cookie", result.cookie);
+          return send(
+            res,
+            {
+              ok: true,
+              device: result.device,
+              deviceToken: result.deviceToken,
+              desktopName: result.desktopName,
+            },
+            200,
+          );
+        } catch {
+          return send(res, { ok: false, error: "invalid_input" }, 400);
+        }
+      }
+
+      // 3. Self-disconnect for an authenticated mobile device
+      if (pathname === "/api/companion/disconnect" && req.method === "POST") {
+        if (!ctx.companionAuth.authenticated) {
+          return send(res, { error: "unauthorized", companionAuthRequired: true }, 401);
+        }
+        try {
+          await readBody(req, maxBytes);
+        } catch {
+          return send(res, { error: "input" }, 400);
+        }
+        companionManager.revokeDevice(ctx.companionAuth.device.id);
+        res.setHeader("Set-Cookie", clearCompanionSessionCookie());
+        return send(res, { ok: true, disconnected: true });
+      }
+
+      // 4. All management routes below are strictly Desktop Host Owner ONLY
+      if (!ctx.isDesktopHost) {
+        return send(res, { error: "desktop_host_only" }, 403);
+      }
+      if (isAccessAuthRequired() && !accessAuth.isAuthenticated(req)) {
+        return send(res, { error: "unauthorized", authRequired: true }, 401);
+      }
+
+      if (pathname === "/api/companion/status" && req.method === "GET") {
+        return send(res, buildCompanionStatusPayload());
+      }
+
+      if (pathname === "/api/companion/settings" && req.method === "PUT") {
+        try {
+          const raw = await readBody(req, maxBytes);
+          const body = JSON.parse(raw) as {
+            enabled?: unknown;
+            port?: unknown;
+          };
+          const nextEnabled =
+            typeof body.enabled === "boolean" ? body.enabled : companionEnabled;
+          const allowZero =
+            process.env.UNAPP_ALLOW_EPHEMERAL_COMPANION_PORT === "1";
+          const primaryPort = resolvePrimaryPort();
+          let nextPort = companionPort;
+          if (body.port !== undefined) {
+            if (
+              !isValidCompanionPort(body.port, {
+                allowZero,
+                primaryPort,
+              })
+            ) {
+              return send(
+                res,
+                {
+                  ok: false,
+                  error: "invalid_port",
+                  detail:
+                    primaryPort && body.port === primaryPort
+                      ? `Port ${primaryPort} is already used by the desktop app. Choose a different port (1024–65535).`
+                      : "Port must be an integer between 1024 and 65535.",
+                },
+                400,
+              );
+            }
+            nextPort = body.port;
+          } else if (primaryPort && nextPort === primaryPort) {
+            nextPort =
+              primaryPort === DEFAULT_COMPANION_PORT
+                ? DEFAULT_COMPANION_PORT + 1
+                : DEFAULT_COMPANION_PORT;
+          }
+
+          const portChanged = nextPort !== companionPort;
+          if (nextEnabled) {
+            try {
+              const status = await companionServer.start(nextPort);
+              companionEnabled = true;
+              companionPort = status.actualPort ?? nextPort;
+              writeMobileCompanionConfig(
+                { enabled: true, port: companionPort },
+                process.env,
+              );
+              if (portChanged || !companionManager.getActivePairing()) {
+                companionManager.createPairing({ port: companionPort });
+              }
+            } catch (err) {
+              const code = (err as { code?: string })?.code;
+              return send(
+                res,
+                {
+                  ok: false,
+                  error: code === "port_in_use" ? "port_in_use" : "bind_failed",
+                  detail:
+                    err instanceof Error
+                      ? err.message
+                      : "Unable to open mobile connection port.",
+                },
+                code === "port_in_use" ? 409 : 400,
+              );
+            }
+          } else {
+            await companionServer.stop();
+            companionEnabled = false;
+            companionPort = nextPort || DEFAULT_COMPANION_PORT;
+            companionManager.clearActivePairing();
+            writeMobileCompanionConfig(
+              { enabled: false, port: companionPort },
+              process.env,
+            );
+          }
+          return send(res, buildCompanionStatusPayload());
+        } catch {
+          return send(res, { ok: false, error: "invalid_input" }, 400);
+        }
+      }
+
+      if (pathname === "/api/companion/pairing" && req.method === "POST") {
+        const listener = companionServer.getStatus();
+        if (!companionEnabled || !listener.listening) {
+          return send(
+            res,
+            {
+              ok: false,
+              error: "companion_disabled",
+              detail: "Enable mobile connection first before generating a pairing code.",
+            },
+            409,
+          );
+        }
+        try {
+          const raw = await readBody(req, maxBytes);
+          const body = raw.trim()
+            ? (JSON.parse(raw) as { addressId?: unknown })
+            : {};
+          const addressId =
+            typeof body.addressId === "string" && body.addressId.trim()
+              ? body.addressId.trim()
+              : undefined;
+          const activePort = listener.actualPort ?? companionPort;
+          const generated = companionManager.createPairing({
+            port: activePort,
+            addressId,
+          });
+          return send(res, {
+            ok: true,
+            pairing: generated.pairing,
+            addresses: generated.addresses,
+          });
+        } catch {
+          return send(res, { ok: false, error: "invalid_input" }, 400);
+        }
+      }
+
+      if (pathname === "/api/companion/devices" && req.method === "DELETE") {
+        const devices = companionManager.revokeAllDevices();
+        return send(res, { ok: true, devices });
+      }
+
+      const targetDeviceId = extractCompanionDeviceIdFromUrl(req.url);
+      if (targetDeviceId && req.method === "DELETE") {
+        const { removed, devices } = companionManager.revokeDevice(targetDeviceId);
+        return send(res, { ok: true, removed, devices });
+      }
+
+      return send(res, { error: "input" }, 404);
+    }
+
     server.middlewares.use((req, res, next) =>
       languages.run(req.headers["x-unapp-language"] === "zh" ? "zh" : "en", async () => {
+        const isCompanionReq = isCompanionListenerRequest(req);
+        const isDesktopHost =
+          !isCompanionReq && isLoopbackRemoteAddress(req.socket.remoteAddress);
+        const companionRequired =
+          isCompanionReq ||
+          (!isLoopbackRemoteAddress(req.socket.remoteAddress) &&
+            !isAccessAuthRequired());
+
         if (!req.url?.startsWith("/api/")) {
           const authRequired = isAccessAuthRequired();
           const hasConfiguredScope = Boolean(configuredWorkspaceScope());
           const testDemoEnabled = isTestDemoEnabled();
           const pathname = (req.url || "/").split("?")[0];
           if (
-            (authRequired || hasConfiguredScope || testDemoEnabled) &&
+            (isCompanionReq || authRequired || hasConfiguredScope || testDemoEnabled) &&
             req.method === "GET" &&
             (pathname === "/" || pathname === "/index.html") &&
             existsSync(distIndexPath)
           ) {
             const rawHtml = readFileSync(distIndexPath, "utf8");
             const metaTags: string[] = [];
+            if (isCompanionReq) {
+              metaTags.push(`<meta name="unapp-companion" content="1" />`);
+            }
             if (authRequired || hasConfiguredScope) {
               metaTags.push(
                 `<meta name="unapp-auth" content="${authRequired ? "required" : "scope"}" />`,
@@ -738,8 +1148,44 @@ export const privateBridge: Plugin = {
           }
           return next();
         }
-        if (isAuthUrl(req.url)) return handleAuthRoute(req, res);
-        const authenticated = accessAuth.isAuthenticated(req);
+
+        const companionAuth: CompanionAuthResult = companionRequired
+          ? companionManager.authenticateRequest(req)
+          : { authenticated: false, via: null, device: null };
+
+        const httpOpts: HttpGuardOptions = {
+          allowPrivateHost: companionRequired,
+          isBearerAuth: companionAuth.authenticated && companionAuth.via === "bearer",
+        };
+
+        if (isCompanionUrl(req.url)) {
+          return handleCompanionRoute(req, res, {
+            isCompanionReq,
+            isDesktopHost,
+            companionAuth,
+            httpOpts,
+          });
+        }
+
+        // Fail-closed companion auth gate for ALL protected API routes on companion listener or non-loopback
+        if (companionRequired && !companionAuth.authenticated) {
+          res.setHeader("X-Unapp-Usage", "none");
+          return send(
+            res,
+            { error: "unauthorized", companionAuthRequired: true },
+            401,
+          );
+        }
+
+        const routeCtx = {
+          isRemoteCompanion: companionRequired,
+          httpOpts,
+        };
+
+        if (isAuthUrl(req.url)) return handleAuthRoute(req, res, routeCtx);
+        const authenticated = companionRequired
+          ? true
+          : accessAuth.isAuthenticated(req);
         const unifiedScope = resolveEffectiveWorkspaceScope(
           process.env,
           authenticated,
@@ -747,29 +1193,32 @@ export const privateBridge: Plugin = {
         if (
           req.url.startsWith("/api/google/callback?") &&
           req.method === "GET" &&
-          remoteAllowed(req) &&
-          isAllowedRequestHost(req.headers.host) &&
+          remoteAllowed(req, companionRequired) &&
+          isAllowedRequestHost(req.headers.host, process.env, httpOpts) &&
           req.url.length <= 8192
         ) {
-          if (isAccessAuthRequired() && !authenticated) {
+          if (!companionRequired && isAccessAuthRequired() && !authenticated) {
             return send(res, { error: "unauthorized", authRequired: true }, 401);
           }
           return callback(req, res, { scopeKey: unifiedScope ?? undefined });
         }
         if (isWorkspaceUrl(req.url))
-          return handleWorkspaceRoute(req, res, unifiedScope);
+          return handleWorkspaceRoute(req, res, unifiedScope, routeCtx);
         if (isAgentModelsUrl(req.url))
-          return handleAgentModelsRoute(req, res);
+          return handleAgentModelsRoute(req, res, routeCtx);
         if (isAgentUsageUrl(req.url))
-          return handleAgentUsageRoute(req, res);
+          return handleAgentUsageRoute(req, res, routeCtx);
         if (isPluginsUrl(req.url))
-          return handlePluginsRoute(req, res);
+          return handlePluginsRoute(req, res, routeCtx);
         if (isRuntimeSettingsUrl(req.url))
-          return handleRuntimeSettingsRoute(req, res);
-        if (!remoteAllowed(req) || !allowed(req)) {
+          return handleRuntimeSettingsRoute(req, res, routeCtx);
+        if (
+          !remoteAllowed(req, companionRequired) ||
+          !allowed(req, process.env, httpOpts)
+        ) {
           return send(res, { error: "input" }, 403);
         }
-        if (isAccessAuthRequired() && !authenticated) {
+        if (!companionRequired && isAccessAuthRequired() && !authenticated) {
           return send(res, { error: "unauthorized", authRequired: true }, 401);
         }
         res.setHeader("X-Unapp-Usage", "none");
@@ -837,7 +1286,12 @@ export const privateBridge: Plugin = {
               res,
               controller.signal.aborted
                 ? { error: "timeout" }
-                : { ...info, allowedLocalDirs: effectiveAllowedLocalDirs() },
+                : {
+                    ...info,
+                    allowedLocalDirs: companionRequired
+                      ? []
+                      : effectiveAllowedLocalDirs(),
+                  },
             );
           }
           if (streamingIntent) {

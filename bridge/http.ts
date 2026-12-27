@@ -85,29 +85,129 @@ export const isAgentUsageUrl = (url?: string): boolean => {
   return !query || /^[a-zA-Z0-9_=&.-]+$/.test(query);
 };
 
+export type HttpGuardOptions = {
+  allowPrivateHost?: boolean;
+  isBearerAuth?: boolean;
+};
+
+const COMPANION_STATIC_PATHS = new Set([
+  "/api/companion/info",
+  "/api/companion/pair",
+  "/api/companion/disconnect",
+  "/api/companion/status",
+  "/api/companion/settings",
+  "/api/companion/pairing",
+  "/api/companion/devices",
+]);
+
+const COMPANION_DEVICE_DELETE_RE = /^\/api\/companion\/devices\/([a-zA-Z0-9_-]{4,64})$/;
+
+export function isCompanionUrl(url?: string): boolean {
+  if (!url || url.length > 256) return false;
+  const path = url.split("?")[0];
+  return COMPANION_STATIC_PATHS.has(path) || COMPANION_DEVICE_DELETE_RE.test(path);
+}
+
+export function extractCompanionDeviceIdFromUrl(url?: string): string | null {
+  if (!url) return null;
+  const path = url.split("?")[0];
+  const m = path.match(COMPANION_DEVICE_DELETE_RE);
+  return m ? m[1] : null;
+}
+
+function isJsonContentType(raw: string | undefined): boolean {
+  if (!raw) return false;
+  const lower = raw.trim().toLowerCase();
+  return lower === "application/json" || lower.startsWith("application/json;");
+}
+
 function sameOriginJsonPost(
   h: IncomingMessage["headers"],
   limit: number,
   env: NodeJS.ProcessEnv = process.env,
+  opts?: HttpGuardOptions,
 ): boolean {
   const len = Number(h["content-length"]);
+  if (
+    !isAllowedRequestHost(h.host, env, opts) ||
+    !isJsonContentType(h["content-type"]) ||
+    !(len > 0 && len <= limit) ||
+    Boolean(h["transfer-encoding"])
+  ) {
+    return false;
+  }
+  if (opts?.isBearerAuth) {
+    return true;
+  }
   return (
-    isAllowedRequestHost(h.host, env) &&
-    isAllowedRequestOrigin(h.origin, h.host, env) &&
+    isAllowedRequestOrigin(h.origin, h.host, env, opts) &&
     h["sec-fetch-site"] === "same-origin" &&
-    h["x-personal-agent"] === "1" &&
-    h["content-type"] === "application/json" &&
-    len > 0 &&
-    len <= limit &&
-    !h["transfer-encoding"]
+    h["x-personal-agent"] === "1"
   );
+}
+
+function sameOriginReadGuard(
+  h: IncomingMessage["headers"],
+  opts?: HttpGuardOptions,
+): boolean {
+  if (opts?.isBearerAuth) return true;
+  return h["sec-fetch-site"] === "same-origin" && h["x-personal-agent"] === "1";
+}
+
+export function allowedCompanion(
+  req: Pick<IncomingMessage, "url" | "method" | "headers">,
+  env: NodeJS.ProcessEnv = process.env,
+  opts?: HttpGuardOptions,
+): boolean {
+  if (!isCompanionUrl(req.url) || !isAllowedRequestHost(req.headers.host, env, opts)) {
+    return false;
+  }
+  const path = req.url!.split("?")[0];
+  if (path === "/api/companion/info" && req.method === "GET") {
+    return true;
+  }
+  if (path === "/api/companion/pair" && req.method === "POST") {
+    const len = Number(req.headers["content-length"]);
+    if (
+      !isJsonContentType(req.headers["content-type"]) ||
+      !(len > 0 && len <= maxBytes) ||
+      Boolean(req.headers["transfer-encoding"])
+    ) {
+      return false;
+    }
+    // Browser calls include Origin / Sec-Fetch-Site; native companion apps may omit them
+    if (req.headers.origin) {
+      return isAllowedRequestOrigin(req.headers.origin, req.headers.host, env, opts);
+    }
+    return true;
+  }
+  if (path === "/api/companion/disconnect" && req.method === "POST") {
+    return sameOriginJsonPost(req.headers, maxBytes, env, opts);
+  }
+  if (path === "/api/companion/status" && req.method === "GET") {
+    return sameOriginReadGuard(req.headers, opts);
+  }
+  if (path === "/api/companion/settings" && req.method === "PUT") {
+    return sameOriginJsonPost(req.headers, maxBytes, env, opts);
+  }
+  if (path === "/api/companion/pairing" && req.method === "POST") {
+    return sameOriginJsonPost(req.headers, maxBytes, env, opts);
+  }
+  if (
+    (path === "/api/companion/devices" || COMPANION_DEVICE_DELETE_RE.test(path)) &&
+    req.method === "DELETE"
+  ) {
+    return sameOriginReadGuard(req.headers, opts);
+  }
+  return false;
 }
 
 export function allowedAuth(
   req: Pick<IncomingMessage, "url" | "method" | "headers">,
   env: NodeJS.ProcessEnv = process.env,
+  opts?: HttpGuardOptions,
 ): boolean {
-  if (!isAuthUrl(req.url) || !isAllowedRequestHost(req.headers.host, env)) {
+  if (!isAuthUrl(req.url) || !isAllowedRequestHost(req.headers.host, env, opts)) {
     return false;
   }
   if (req.url === "/api/auth/status" && req.method === "GET") {
@@ -119,7 +219,7 @@ export function allowedAuth(
       req.url === "/api/auth/vault/clear") &&
     req.method === "POST"
   ) {
-    return sameOriginJsonPost(req.headers, maxBytes, env);
+    return sameOriginJsonPost(req.headers, maxBytes, env, opts);
   }
   return false;
 }
@@ -127,49 +227,50 @@ export function allowedAuth(
 export function allowedAgentModels(
   req: Pick<IncomingMessage, "url" | "method" | "headers">,
   env: NodeJS.ProcessEnv = process.env,
+  opts?: HttpGuardOptions,
 ): boolean {
-  if (!isAgentModelsUrl(req.url) || !isAllowedRequestHost(req.headers.host, env)) {
+  if (
+    !isAgentModelsUrl(req.url) ||
+    !isAllowedRequestHost(req.headers.host, env, opts)
+  ) {
     return false;
   }
-  return (
-    req.method === "GET" &&
-    req.headers["sec-fetch-site"] === "same-origin" &&
-    req.headers["x-personal-agent"] === "1"
-  );
+  return req.method === "GET" && sameOriginReadGuard(req.headers, opts);
 }
 
 export function allowedAgentUsage(
   req: Pick<IncomingMessage, "url" | "method" | "headers">,
   env: NodeJS.ProcessEnv = process.env,
+  opts?: HttpGuardOptions,
 ): boolean {
-  if (!isAgentUsageUrl(req.url) || !isAllowedRequestHost(req.headers.host, env)) {
+  if (
+    !isAgentUsageUrl(req.url) ||
+    !isAllowedRequestHost(req.headers.host, env, opts)
+  ) {
     return false;
   }
-  return (
-    req.method === "GET" &&
-    req.headers["sec-fetch-site"] === "same-origin" &&
-    req.headers["x-personal-agent"] === "1"
-  );
+  return req.method === "GET" && sameOriginReadGuard(req.headers, opts);
 }
 
 export function allowedPlugins(
   req: Pick<IncomingMessage, "url" | "method" | "headers">,
   env: NodeJS.ProcessEnv = process.env,
+  opts?: HttpGuardOptions,
 ): boolean {
-  if (!isPluginsUrl(req.url) || !isAllowedRequestHost(req.headers.host, env)) {
+  if (
+    !isPluginsUrl(req.url) ||
+    !isAllowedRequestHost(req.headers.host, env, opts)
+  ) {
     return false;
   }
   if (req.url === "/api/plugins" && req.method === "GET") {
-    return (
-      req.headers["sec-fetch-site"] === "same-origin" &&
-      req.headers["x-personal-agent"] === "1"
-    );
+    return sameOriginReadGuard(req.headers, opts);
   }
   if (
     (req.url === "/api/plugins/update" || req.url === "/api/plugins/invoke") &&
     req.method === "POST"
   ) {
-    return sameOriginJsonPost(req.headers, maxBytes, env);
+    return sameOriginJsonPost(req.headers, maxBytes, env, opts);
   }
   return false;
 }
@@ -177,18 +278,19 @@ export function allowedPlugins(
 export function allowedRuntimeSettings(
   req: Pick<IncomingMessage, "url" | "method" | "headers">,
   env: NodeJS.ProcessEnv = process.env,
+  opts?: HttpGuardOptions,
 ): boolean {
-  if (!isRuntimeSettingsUrl(req.url) || !isAllowedRequestHost(req.headers.host, env)) {
+  if (
+    !isRuntimeSettingsUrl(req.url) ||
+    !isAllowedRequestHost(req.headers.host, env, opts)
+  ) {
     return false;
   }
   if (req.method === "GET") {
-    return (
-      req.headers["sec-fetch-site"] === "same-origin" &&
-      req.headers["x-personal-agent"] === "1"
-    );
+    return sameOriginReadGuard(req.headers, opts);
   }
   if (req.method === "POST") {
-    return sameOriginJsonPost(req.headers, maxBytes, env);
+    return sameOriginJsonPost(req.headers, maxBytes, env, opts);
   }
   return false;
 }
@@ -196,8 +298,14 @@ export function allowedRuntimeSettings(
 export function allowedWorkspace(
   req: Pick<IncomingMessage, "url" | "method" | "headers">,
   env: NodeJS.ProcessEnv = process.env,
+  opts?: HttpGuardOptions,
 ): boolean {
-  if (!isWorkspaceUrl(req.url) || !isAllowedRequestHost(req.headers.host, env)) return false;
+  if (
+    !isWorkspaceUrl(req.url) ||
+    !isAllowedRequestHost(req.headers.host, env, opts)
+  ) {
+    return false;
+  }
   const h = req.headers;
   const path = req.url!.split("?")[0];
   if (path === "/api/workspace/status" && req.method === "GET") return true;
@@ -205,21 +313,22 @@ export function allowedWorkspace(
     path === "/api/workspace/state" &&
     (req.method === "GET" || req.method === "DELETE")
   )
-    return h["sec-fetch-site"] === "same-origin" && h["x-personal-agent"] === "1";
+    return sameOriginReadGuard(h, opts);
   const writeRoute =
     (path === "/api/workspace/state" && req.method === "PUT") ||
     (path === "/api/workspace/mode" && req.method === "POST");
-  return writeRoute && sameOriginJsonPost(h, maxWorkspaceBytes, env);
+  return writeRoute && sameOriginJsonPost(h, maxWorkspaceBytes, env, opts);
 }
 
 export function allowed(
   req: Pick<IncomingMessage, "url" | "method" | "headers">,
   env: NodeJS.ProcessEnv = process.env,
+  opts?: HttpGuardOptions,
 ): boolean {
   return (
     req.method === "POST" &&
     Boolean(req.url && (API_POST_PATHS.has(req.url) || isStreamIntentUrl(req.url))) &&
-    sameOriginJsonPost(req.headers, maxBytes, env)
+    sameOriginJsonPost(req.headers, maxBytes, env, opts)
   );
 }
 
@@ -273,8 +382,8 @@ export function readPrivateJsonFile(
   const st = opts?.lstat ? lstatSync(filePath) : statSync(filePath);
   if (
     (opts?.lstat && !st.isFile()) ||
-    (st.mode & 0o077) !== 0 ||
-    st.uid !== process.getuid?.() ||
+    (process.platform !== "win32" &&
+      ((st.mode & 0o077) !== 0 || st.uid !== process.getuid?.())) ||
     (opts?.maxSize !== undefined && st.size > opts.maxSize)
   )
     throw Error();

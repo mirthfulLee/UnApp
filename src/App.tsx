@@ -101,6 +101,11 @@ import {
   readAuthBootMeta,
   type AuthStatusInfo,
 } from "./authClient";
+import {
+  fetchCompanionInfo,
+  readCompanionBootMeta,
+  stripUrlPairTicket,
+} from "./companionClient";
 import type {
   MiniTask,
   PinUnreadEntry,
@@ -270,6 +275,14 @@ export function App() {
   const lastServerPersistedRef = useRef<Workspace | null>(null);
   const pendingServerSyncRef = useRef<Workspace | null>(null);
   const [authLocked, setAuthLocked] = useState(false);
+  const [companionMode, setCompanionMode] = useState(() =>
+    readCompanionBootMeta(),
+  );
+  const [companionLocked, setCompanionLocked] = useState(() =>
+    readCompanionBootMeta(),
+  );
+  const companionModeRef = useRef(companionMode);
+  companionModeRef.current = companionMode;
   const [pinUnread, setPinUnread] = useState<Record<string, PinUnreadEntry>>({});
   const [refreshingPins, setRefreshingPins] = useState(false);
   const [defaultPinRefresh, setDefaultPinRefresh] = useState<PinRefreshInterval>(
@@ -500,11 +513,37 @@ export function App() {
         })
       : () => {};
     const unsubAuth = onAuthRequired(() => {
-      setAuthLocked(true);
+      if (companionModeRef.current) {
+        setCompanionLocked(true);
+      } else {
+        setAuthLocked(true);
+      }
     });
     let cancelled = false;
+    const bootCompanion = readCompanionBootMeta();
     const bootAuth = readAuthBootMeta();
-    if (bootAuth) {
+    if (bootCompanion) {
+      void fetchCompanionInfo().then(async (info) => {
+        if (cancelled) return;
+        if (info?.isDesktopHost) {
+          setCompanionMode(false);
+          setCompanionLocked(false);
+          stripUrlPairTicket();
+          const env = await storageController.init();
+          if (!cancelled) hydrateEnvelope(env, harnessHook);
+          return;
+        }
+        setCompanionMode(true);
+        if (!info || !info.paired) {
+          setCompanionLocked(true);
+          return;
+        }
+        stripUrlPairTicket();
+        setCompanionLocked(false);
+        const env = await storageController.init();
+        if (!cancelled) hydrateEnvelope(env, harnessHook);
+      });
+    } else if (bootAuth) {
       void fetchAuthStatus().then(async (status) => {
         if (cancelled) return;
         if (status?.required && !status.authenticated) {
@@ -533,6 +572,29 @@ export function App() {
       unsubAuth();
     };
   }, [agent]);
+
+  useEffect(() => {
+    if (!companionMode || companionLocked) return;
+    let cancelled = false;
+    const recheckCompanion = () => {
+      if (cancelled || document.visibilityState === "hidden") return;
+      void fetchCompanionInfo().then((info) => {
+        if (cancelled || !info) return;
+        if (!info.isDesktopHost && !info.paired) {
+          setCompanionLocked(true);
+        }
+      });
+    };
+    const timer = setInterval(recheckCompanion, 20_000);
+    window.addEventListener("focus", recheckCompanion);
+    document.addEventListener("visibilitychange", recheckCompanion);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      window.removeEventListener("focus", recheckCompanion);
+      document.removeEventListener("visibilitychange", recheckCompanion);
+    };
+  }, [companionMode, companionLocked]);
 
   const sRef = useRef(s);
   sRef.current = s;
@@ -682,7 +744,7 @@ export function App() {
     prevOverlayRef.current = overlay;
   }, [overlay]);
   useEffect(() => {
-    if (authLocked) return;
+    if (authLocked || companionLocked) return;
     const controller = new AbortController();
     const signal = AbortSignal.any([
       controller.signal,
@@ -713,7 +775,7 @@ export function App() {
         /* ignore offline/unauthenticated background probe */
       });
     return () => controller.abort();
-  }, [authLocked, statusTick]);
+  }, [authLocked, companionLocked, statusTick]);
   useEffect(() => {
     if (isReady && s.tasks) persist(s, { userMutated: false });
   }, [isReady, s]);
@@ -2516,7 +2578,7 @@ export function App() {
           )}
         </div>
       </main>
-      {(overlay || review || pappMenu || paMenu || deleteConfirm || authLocked) && (
+      {(overlay || review || pappMenu || paMenu || deleteConfirm || authLocked || companionLocked) && (
         <ErrorBoundary
           key={`overlay:${overlay ?? "modal"}`}
           scope="overlay"
@@ -2566,6 +2628,39 @@ export function App() {
             }}
             authLocked={authLocked}
             setAuthLocked={setAuthLocked}
+            companionMode={companionMode}
+            companionLocked={companionLocked}
+            onCompanionPaired={() => {
+              setCompanionLocked(false);
+              setStatusTick((n) => n + 1);
+              const harnessHook = extensions.getHarness();
+              void storageController
+                .applyUnifiedScope(storageController.snapshot.scopeId || "default")
+                .then((env) => {
+                  if (!env || env.source !== "server") return;
+                  if (env.uiChoices) hydrateChoices(env.uiChoices);
+                  if (env.harness && harnessHook) harnessHook.hydrate(env.harness);
+                  if (
+                    env.workspace &&
+                    Array.isArray(env.workspace.tasks) &&
+                    Array.isArray(env.workspace.events)
+                  ) {
+                    try {
+                      const hydrated = migrate(env.workspace);
+                      adoptWorkspaceBaseline(hydrated);
+                      storageController.markWorkspaceSynced(hydrated);
+                      serverHydratedRef.current = true;
+                      hydratedWorkspaceRef.current = hydrated;
+                      lastServerPersistedRef.current = hydrated;
+                      agent.setState(hydrated);
+                      setSaved(true);
+                    } catch {}
+                  }
+                });
+            }}
+            onCompanionDisconnected={() => {
+              setCompanionLocked(true);
+            }}
             onUnlockedAuth={(status: AuthStatusInfo) => {
               setAuthLocked(false);
               const harnessHook = extensions.getHarness();

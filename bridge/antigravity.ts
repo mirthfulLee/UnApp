@@ -26,6 +26,7 @@ import {
   buildSandboxedEnv,
   classifyCliFailure,
   createIsolatedCwd,
+  locateLocalBinary,
   resolveReadOnlyWorkspaceCwd,
   runSandboxedProbe,
   spawnSandboxedProcess,
@@ -81,18 +82,16 @@ export function resolveAgyClient(
     executable = overrideBin;
     found = exists(overrideBin);
   } else {
-    const candidates: string[] = [join(home, ".local", "bin", "agy")];
-    if (platform === "darwin") {
-      candidates.push("/opt/homebrew/bin/agy", "/usr/local/bin/agy");
-    } else {
-      candidates.push("/usr/local/bin/agy", "/usr/bin/agy");
-    }
-    for (const dir of (env.PATH ?? "").split(delimiter)) {
-      const trimmed = dir.trim();
-      if (trimmed) candidates.push(join(trimmed, "agy"));
-    }
-    const hit = candidates.find((p) => exists(p));
-    executable = hit ?? candidates[0];
+    const hit = locateLocalBinary("agy", {
+      execPath,
+      platform,
+      env,
+      home,
+      exists,
+    });
+    executable =
+      hit ??
+      join(home, ".local", "bin", platform === "win32" ? "agy.cmd" : "agy");
     found = Boolean(hit);
   }
 
@@ -103,6 +102,7 @@ export function resolveAgyClient(
       execPath,
       platform,
       home,
+      env,
     }),
   };
 }

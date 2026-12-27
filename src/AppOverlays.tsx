@@ -75,6 +75,9 @@ const ServiceStoreModal = lazy(() =>
 const AuthUnlockModal = lazy(() =>
   import("./AuthUnlockModal").then((m) => ({ default: m.AuthUnlockModal })),
 );
+const MobilePairingGate = lazy(() =>
+  import("./MobilePairingGate").then((m) => ({ default: m.MobilePairingGate })),
+);
 const ModePicker = lazy(() =>
   import("./ModePicker").then((m) => ({ default: m.ModePicker })),
 );
@@ -196,6 +199,13 @@ export type AppOverlaysProps = {
   authLocked: boolean;
   setAuthLocked: (next: boolean) => void;
   onUnlockedAuth: (status: AuthStatusInfo) => void;
+  companionMode: boolean;
+  companionLocked: boolean;
+  onCompanionPaired: (result: {
+    device: { id: string; name: string };
+    desktopName: string;
+  }) => void;
+  onCompanionDisconnected: () => void;
   defaultPinRefresh: PinRefreshInterval;
   pinIntervalDraft: PinRefreshInterval;
   setPinIntervalDraft: (next: PinRefreshInterval) => void;
@@ -286,6 +296,10 @@ export function AppOverlays({
   authLocked,
   setAuthLocked,
   onUnlockedAuth,
+  companionMode,
+  companionLocked,
+  onCompanionPaired,
+  onCompanionDisconnected,
   defaultPinRefresh,
   pinIntervalDraft,
   setPinIntervalDraft,
@@ -545,6 +559,8 @@ export function AppOverlays({
             onTabChange={onSettingsTabChange}
             close={close}
             onSignedOut={() => setAuthLocked(true)}
+            onCompanionDisconnected={onCompanionDisconnected}
+            isRemoteCompanion={companionMode}
             onRuntimeUpdated={(snap: RuntimeSettingsSnapshot) => {
               clearAgentModelCatalogCache();
               onRuntimeUpdated(snap);
@@ -613,9 +629,14 @@ export function AppOverlays({
           />
         </Lazy>
       )}
-      {authLocked && (
+      {authLocked && !companionLocked && (
         <Lazy>
           <AuthUnlockModal onUnlocked={onUnlockedAuth} />
+        </Lazy>
+      )}
+      {companionLocked && (
+        <Lazy>
+          <MobilePairingGate onPaired={onCompanionPaired} />
         </Lazy>
       )}
       {hasHarness && overlay === "harness" && (

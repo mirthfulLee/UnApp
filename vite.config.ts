@@ -69,6 +69,7 @@ export default defineConfig({
   },
   preview: {
     host: bindHost,
+    allowedHosts: [".local", ".ts.net"],
     cors: false,
     headers: {
       "Content-Security-Policy":

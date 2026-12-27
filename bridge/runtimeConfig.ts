@@ -8,10 +8,14 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, join, parse, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { z } from "zod/v4";
 import { readPrivateJsonFile } from "./http.ts";
+import {
+  checkLocalFilesPathPolicy,
+  isSameOrInsideCrossPlatform,
+} from "./crossPlatformEnv.ts";
 import {
   ACP_PRESET_IDS,
   validateCustomAcpArgs,
@@ -88,6 +92,17 @@ const storedAcpSchema = z.strictObject({
   model: z.string().trim().max(120).optional(),
 });
 
+const storedMobileCompanionSchema = z.strictObject({
+  enabled: z.boolean().optional(),
+  port: z.number().int().min(1024).max(65535).optional(),
+});
+
+export type StoredMobileCompanionConfig = z.infer<
+  typeof storedMobileCompanionSchema
+>;
+
+export const DEFAULT_COMPANION_PORT = 4218;
+
 const storedRuntimeConfigSchema = z.strictObject({
   activeAgentId: unifiedAgentIdSchema.optional(),
   defaultAgentId: unifiedAgentIdSchema.optional(),
@@ -101,6 +116,7 @@ const storedRuntimeConfigSchema = z.strictObject({
   localFilesRoot: z.string().trim().max(1024).nullable().optional(),
   allowedLocalDirs: z.array(z.string().trim().min(1).max(1024)).max(16).optional(),
   servicePlugins: storedServicePluginsConfigSchema.optional(),
+  mobileCompanion: storedMobileCompanionSchema.optional(),
 });
 
 export type StoredRuntimeConfig = z.infer<typeof storedRuntimeConfigSchema>;
@@ -321,50 +337,8 @@ function safeRealpath(target: string): string | null {
 }
 
 function isSameOrInside(parent: string, candidate: string): boolean {
-  return candidate === parent || candidate.startsWith(parent + sep);
+  return isSameOrInsideCrossPlatform(parent, candidate, process.platform);
 }
-
-const SENSITIVE_DIR_SEGMENTS = new Set([
-  ".ssh",
-  ".aws",
-  ".gnupg",
-  ".config",
-  ".kube",
-  ".docker",
-  ".codex",
-  ".git",
-]);
-
-const SYSTEM_BLOCKED_DIRS = [
-  "/etc",
-  "/private/etc",
-  "/usr",
-  "/bin",
-  "/sbin",
-  "/System",
-  "/Library",
-  "/proc",
-  "/sys",
-  "/dev",
-  "/root",
-  "/var/db",
-  "/private/var/db",
-  "/var/root",
-  "/private/var/root",
-];
-
-const HOME_SENSITIVE_SUBDIRS = [
-  ".ssh",
-  ".aws",
-  ".gnupg",
-  ".config",
-  ".kube",
-  ".docker",
-  ".npm",
-  ".codex",
-  "Library/Keychains",
-  "Library/Application Support",
-];
 
 export function validateLocalFilesRoot(
   rawPath: string,
@@ -381,7 +355,7 @@ export function validateLocalFilesRoot(
   const expanded =
     trimmed === "~"
       ? home
-      : trimmed.startsWith("~/")
+      : trimmed.startsWith("~/") || trimmed.startsWith("~\\")
         ? join(home, trimmed.slice(2))
         : trimmed;
   const resolved = resolve(expanded);
@@ -402,56 +376,15 @@ export function validateLocalFilesRoot(
     );
   }
 
-  if (realPath === parse(realPath).root) {
-    throw new RuntimeConfigError(
-      "invalid_root",
-      "Blocked: filesystem root (/) cannot be used as local-files root.",
-    );
-  }
-
-  const realTmp = safeRealpath(opts.tempDir ?? tmpdir());
-  const insideTmp = Boolean(realTmp && isSameOrInside(realTmp, realPath));
-
-  const segments = realPath.split(sep).filter(Boolean);
-  for (const seg of segments) {
-    if (SENSITIVE_DIR_SEGMENTS.has(seg.toLowerCase())) {
-      throw new RuntimeConfigError(
-        "invalid_root",
-        `Blocked: sensitive directory "${seg}" cannot be exposed as local-files root.`,
-      );
-    }
-  }
-
-  const realHome = safeRealpath(home);
-  if (realHome) {
-    if (realPath === realHome) {
-      throw new RuntimeConfigError(
-        "invalid_root",
-        "Blocked: home directory root (~) is too broad; select a dedicated workspace subfolder.",
-      );
-    }
-    for (const relSub of HOME_SENSITIVE_SUBDIRS) {
-      const candidate = resolve(realHome, relSub);
-      const subReal = safeRealpath(candidate) ?? candidate;
-      if (isSameOrInside(subReal, realPath)) {
-        throw new RuntimeConfigError(
-          "invalid_root",
-          "Blocked: user credential or configuration directory cannot be exposed.",
-        );
-      }
-    }
-  }
-
-  if (!insideTmp) {
-    for (const sysDir of SYSTEM_BLOCKED_DIRS) {
-      const sysReal = safeRealpath(sysDir) ?? sysDir;
-      if (isSameOrInside(sysReal, realPath)) {
-        throw new RuntimeConfigError(
-          "invalid_root",
-          "Blocked: system directory cannot be exposed as local-files root.",
-        );
-      }
-    }
+  const realTmp = safeRealpath(opts.tempDir ?? tmpdir()) ?? (opts.tempDir ?? tmpdir());
+  const realHome = safeRealpath(home) ?? home;
+  const policy = checkLocalFilesPathPolicy(realPath, {
+    platform: process.platform,
+    home: realHome,
+    tempDir: realTmp,
+  });
+  if (!policy.ok) {
+    throw new RuntimeConfigError("invalid_root", policy.reason);
   }
 
   return {
@@ -620,6 +553,46 @@ export function writeServicePluginsConfig(
   };
   writeRuntimeConfig(next, env);
   return checked;
+}
+
+export function readMobileCompanionConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): { enabled: boolean; port: number } {
+  const cfg = readRuntimeConfigForEnv(env).mobileCompanion;
+  const envPortRaw = env.UNAPP_COMPANION_PORT?.trim();
+  let port = cfg?.port ?? DEFAULT_COMPANION_PORT;
+  if (envPortRaw && /^\d+$/.test(envPortRaw)) {
+    const parsed = Number(envPortRaw);
+    if (parsed === 0 || (parsed >= 1024 && parsed <= 65535)) {
+      port = parsed;
+    }
+  }
+  return {
+    enabled: cfg?.enabled === true,
+    port,
+  };
+}
+
+export function writeMobileCompanionConfig(
+  nextMobile: { enabled: boolean; port: number },
+  env: NodeJS.ProcessEnv = process.env,
+): { enabled: boolean; port: number } {
+  const checkedPort =
+    Number.isInteger(nextMobile.port) &&
+    nextMobile.port >= 1024 &&
+    nextMobile.port <= 65535
+      ? nextMobile.port
+      : DEFAULT_COMPANION_PORT;
+  const current = readRuntimeConfig(env);
+  const stored = { enabled: Boolean(nextMobile.enabled), port: checkedPort };
+  writeRuntimeConfig(
+    {
+      ...current,
+      mobileCompanion: stored,
+    },
+    env,
+  );
+  return stored;
 }
 
 export function updateRuntimeSettings(

@@ -6,14 +6,21 @@ import {
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { delimiter, dirname, isAbsolute, join } from "node:path";
+import path, { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import type { Failure } from "../src/protocol.ts";
+import {
+  buildDesktopChildEnv,
+  isWindowsBatchExecutable,
+  prepareWindowsBatchSpawn,
+  resolveCliExecutable,
+} from "./crossPlatformEnv.ts";
 
 export type SandboxedEnvironment = {
   HOME: string;
   PATH: string;
   LANG: string;
+  [key: string]: string | undefined;
 };
 
 export type SandboxProbeOptions = {
@@ -89,33 +96,64 @@ export function buildSandboxedEnv(
 ): SandboxedEnvironment {
   const execPath = opts.execPath ?? process.execPath;
   const platform = opts.platform ?? process.platform;
+  const p = platform === "win32" ? path.win32 : path.posix;
   const home = opts.home ?? homedir();
-  const nodeBin = dirname(execPath);
+  const baseEnv = opts.env ?? {};
 
-  const pathParts: string[] = [nodeBin];
-  const exeDir = dirname(executable);
-  if (exeDir && exeDir !== "." && !pathParts.includes(exeDir)) {
-    pathParts.push(exeDir);
-  }
-  const localBin = join(home, ".local", "bin");
-  if (!pathParts.includes(localBin)) pathParts.push(localBin);
+  const enriched = buildDesktopChildEnv(
+    {
+      PATH: baseEnv.PATH ?? baseEnv.Path ?? "",
+      ...(platform === "win32"
+        ? {
+            USERPROFILE: baseEnv.USERPROFILE ?? home,
+            ...(baseEnv.APPDATA ? { APPDATA: baseEnv.APPDATA } : {}),
+            ...(baseEnv.LOCALAPPDATA ? { LOCALAPPDATA: baseEnv.LOCALAPPDATA } : {}),
+            ...(baseEnv.ProgramFiles ? { ProgramFiles: baseEnv.ProgramFiles } : {}),
+            ...(baseEnv.PATHEXT ? { PATHEXT: baseEnv.PATHEXT } : {}),
+          }
+        : { HOME: home }),
+    },
+    {
+      platform,
+      home,
+      execPath,
+      exists: opts.exists,
+      probeLoginShell: false,
+    },
+  );
 
-  if (platform === "darwin") {
-    for (const extra of ["/opt/homebrew/bin", "/usr/local/bin"]) {
-      if (!pathParts.includes(extra)) pathParts.push(extra);
-    }
-  } else {
-    for (const extra of ["/usr/local/bin"]) {
-      if (!pathParts.includes(extra)) pathParts.push(extra);
-    }
+  const exeDir = p.dirname(executable);
+  const pathList = (enriched.PATH ?? "").split(p.delimiter).filter(Boolean);
+  if (
+    exeDir &&
+    exeDir !== "." &&
+    !pathList.some((d) =>
+      platform === "win32" ? d.toLowerCase() === exeDir.toLowerCase() : d === exeDir,
+    )
+  ) {
+    pathList.unshift(exeDir);
   }
-  for (const sys of ["/usr/bin", "/bin"]) {
-    if (!pathParts.includes(sys)) pathParts.push(sys);
+  const finalPath = pathList.join(p.delimiter);
+
+  if (platform === "win32") {
+    return {
+      HOME: home,
+      USERPROFILE: enriched.USERPROFILE ?? home,
+      APPDATA: enriched.APPDATA ?? p.join(home, "AppData", "Roaming"),
+      LOCALAPPDATA: enriched.LOCALAPPDATA ?? p.join(home, "AppData", "Local"),
+      PATH: finalPath,
+      PATHEXT: enriched.PATHEXT ?? ".COM;.EXE;.BAT;.CMD",
+      SystemRoot: baseEnv.SystemRoot ?? process.env.SystemRoot ?? "C:\\Windows",
+      ComSpec: baseEnv.ComSpec ?? process.env.ComSpec ?? "C:\\Windows\\System32\\cmd.exe",
+      TEMP: baseEnv.TEMP ?? tmpdir(),
+      TMP: baseEnv.TMP ?? tmpdir(),
+      LANG: "en_US.UTF-8",
+    };
   }
 
   return {
     HOME: home,
-    PATH: pathParts.join(":"),
+    PATH: finalPath,
     LANG: "en_US.UTF-8",
   };
 }
@@ -128,40 +166,39 @@ export function locateLocalBinary(
   binary: string,
   opts: SandboxProbeOptions = {},
 ): string | null {
-  const execPath = opts.execPath ?? process.execPath;
-  const platform = opts.platform ?? process.platform;
-  const env = opts.env ?? process.env;
-  const home = opts.home ?? homedir();
-  const exists = opts.exists ?? existsSync;
-
-  const trimmed = binary.trim();
-  if (!trimmed) return null;
-
-  if (isAbsolute(trimmed)) {
-    return exists(trimmed) ? trimmed : null;
-  }
-
-  const dirs: string[] = [join(home, ".local", "bin"), dirname(execPath)];
-  if (platform === "darwin") {
-    dirs.push("/opt/homebrew/bin", "/usr/local/bin");
-  } else {
-    dirs.push("/usr/local/bin", "/usr/bin");
-  }
-  for (const part of (env.PATH ?? "").split(delimiter)) {
-    const dir = part.trim();
-    if (dir && !dirs.includes(dir)) dirs.push(dir);
-  }
-
-  for (const dir of dirs) {
-    const candidate = join(dir, trimmed);
-    if (exists(candidate)) return candidate;
-  }
-  return null;
+  return resolveCliExecutable(binary, opts.env ?? process.env, {
+    execPath: opts.execPath,
+    platform: opts.platform,
+    home: opts.home,
+    exists: opts.exists,
+    probeLoginShell: false,
+  });
 }
 
-export function killProcessGroup(child: ChildProcess | null | undefined): void {
+export function killProcessGroup(
+  child: ChildProcess | null | undefined,
+  platform: NodeJS.Platform = process.platform,
+): void {
   if (!child) return;
   if (child.pid && child.exitCode === null && child.signalCode === null) {
+    if (platform === "win32") {
+      try {
+        const killer = spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+          stdio: "ignore",
+          windowsHide: true,
+          shell: false,
+        });
+        killer.unref();
+      } catch {
+        /* fallback to direct kill */
+      }
+      try {
+        child.kill();
+      } catch {
+        /* already exited */
+      }
+      return;
+    }
     try {
       process.kill(-child.pid, "SIGKILL");
       return;
@@ -228,11 +265,22 @@ export function spawnSandboxedProcess(opts: {
   onAbort?: () => void | Promise<void>;
 }): SandboxedProcessHandle {
   opts.signal.throwIfAborted();
-  const child = spawn(opts.executable, [...opts.args], {
+  const isWin32 = process.platform === "win32";
+  const spawnSpec =
+    isWin32 && isWindowsBatchExecutable(opts.executable)
+      ? prepareWindowsBatchSpawn(opts.executable, opts.args, opts.env)
+      : {
+          command: opts.executable,
+          args: [...opts.args],
+          windowsVerbatimArguments: false,
+        };
+  const child = spawn(spawnSpec.command, spawnSpec.args, {
     cwd: opts.cwd,
     env: opts.env,
-    detached: true,
+    detached: !isWin32,
     shell: false,
+    windowsHide: true,
+    windowsVerbatimArguments: spawnSpec.windowsVerbatimArguments,
     stdio: ["pipe", "pipe", "pipe"],
   });
 

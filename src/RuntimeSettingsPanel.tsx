@@ -19,6 +19,7 @@ import {
   RotateCcw,
   Settings,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
   Store,
   Trash2,
@@ -61,12 +62,18 @@ const UiMetricsPanel = lazy(() =>
 const AgentUsagePanel = lazy(() =>
   import("./AgentUsagePanel").then((m) => ({ default: m.AgentUsagePanel })),
 );
+const MobileCompanionSettings = lazy(() =>
+  import("./MobileCompanionSettings").then((m) => ({
+    default: m.MobileCompanionSettings,
+  })),
+);
 
 export type SettingsTab =
   | "general"
   | "agents"
   | "usage"
   | "connections"
+  | "mobile"
   | "personalization";
 
 type McpConnectorOverview = {
@@ -142,6 +149,7 @@ export type RuntimeSettingsSnapshot = {
     mode: "custom" | "sample";
     source: "env" | "config" | "sample";
   };
+  isRemoteCompanion?: boolean;
   accessSecurity?: {
     mode: "loopback" | "token";
     required: boolean;
@@ -224,6 +232,8 @@ export type RuntimeSettingsPanelProps = {
   onTabChange?: (tab: SettingsTab) => void;
   close: () => void;
   onSignedOut?: () => void;
+  onCompanionDisconnected?: () => void;
+  isRemoteCompanion?: boolean;
   onRuntimeUpdated?: (snap: RuntimeSettingsSnapshot) => void;
   currentProfile?: Profile;
   currentProfileIndex?: number;
@@ -261,6 +271,8 @@ export function RuntimeSettingsPanel({
   onTabChange,
   close,
   onSignedOut,
+  onCompanionDisconnected,
+  isRemoteCompanion,
   onRuntimeUpdated,
   currentProfile,
   currentProfileIndex = 0,
@@ -600,6 +612,11 @@ export function RuntimeSettingsPanel({
       icon: Store,
     },
     {
+      id: "mobile",
+      label: local("Mobile", "移动端连接"),
+      icon: Smartphone,
+    },
+    {
       id: "personalization",
       label: local("Personalization", "个性化"),
       icon: Sparkles,
@@ -769,6 +786,7 @@ export function RuntimeSettingsPanel({
                 <ChoiceSettings />
               </div>
 
+              {!(isRemoteCompanion || data?.isRemoteCompanion) && (
               <div className="rtSection" data-allowed-local-dirs="">
                 <div className="rtSectionHead">
                   <h3>
@@ -889,6 +907,7 @@ export function RuntimeSettingsPanel({
                   </p>
                 )}
               </div>
+              )}
 
               <div className="rtSection">
                 <div className="rtSectionHead">
@@ -1671,6 +1690,20 @@ export function RuntimeSettingsPanel({
                 <AgentUsagePanel />
               </Suspense>
             </div>
+          )}
+
+          {tab === "mobile" && (
+            <Suspense fallback={null}>
+              <MobileCompanionSettings
+                isRemoteCompanion={
+                  Boolean(isRemoteCompanion || data?.isRemoteCompanion)
+                }
+                onDisconnectedSelf={() => {
+                  close();
+                  onCompanionDisconnected?.();
+                }}
+              />
+            </Suspense>
           )}
 
           {tab === "connections" && (

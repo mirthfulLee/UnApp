@@ -121,9 +121,10 @@ export function isMultiDeviceEnvEnabled(
 export function isAllowedRequestHost(
   hostHeader: string | undefined,
   env: NodeJS.ProcessEnv = process.env,
+  opts?: { allowPrivateHost?: boolean },
 ): boolean {
   if (!hostHeader || /[\s\r\n\0/@]/.test(hostHeader)) return false;
-  if (!isMultiDeviceEnvEnabled(env)) {
+  if (!opts?.allowPrivateHost && !isMultiDeviceEnvEnabled(env)) {
     return hostHeader === "127.0.0.1:4217";
   }
   let parsed: URL;
@@ -165,12 +166,13 @@ export function isAllowedRequestOrigin(
   originHeader: string | undefined,
   hostHeader: string | undefined,
   env: NodeJS.ProcessEnv = process.env,
+  opts?: { allowPrivateHost?: boolean },
 ): boolean {
   if (!originHeader || !hostHeader) return false;
-  if (!isMultiDeviceEnvEnabled(env)) {
+  if (!opts?.allowPrivateHost && !isMultiDeviceEnvEnabled(env)) {
     return hostHeader === "127.0.0.1:4217" && originHeader === "http://127.0.0.1:4217";
   }
-  if (!isAllowedRequestHost(hostHeader, env)) return false;
+  if (!isAllowedRequestHost(hostHeader, env, opts)) return false;
   if (
     originHeader === `http://${hostHeader}` ||
     originHeader === `https://${hostHeader}`

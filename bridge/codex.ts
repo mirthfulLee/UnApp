@@ -25,6 +25,7 @@ import {
   buildSandboxedEnv,
   classifyCliFailure,
   createIsolatedCwd,
+  locateLocalBinary,
   runSandboxedProbe,
   spawnSandboxedProcess,
 } from "./sandboxRunner.ts";
@@ -70,21 +71,15 @@ export function resolveCodexClient(
   const home = opts.home ?? homedir();
   const exists = opts.exists ?? existsSync;
   const bin = dirname(execPath);
-  const defaultExecutable = join(bin, "codex");
-  let executable = defaultExecutable;
-
-  if (!exists(executable)) {
-    const candidates: string[] = [];
-    if (platform === "darwin") {
-      candidates.push("/opt/homebrew/bin/codex", "/usr/local/bin/codex");
-    }
-    for (const dir of (env.PATH ?? "").split(delimiter)) {
-      const trimmed = dir.trim();
-      if (trimmed) candidates.push(join(trimmed, "codex"));
-    }
-    const found = candidates.find((p) => exists(p));
-    if (found) executable = found;
-  }
+  const defaultExecutable = join(bin, platform === "win32" ? "codex.cmd" : "codex");
+  const located = locateLocalBinary("codex", {
+    execPath,
+    platform,
+    env,
+    home,
+    exists,
+  });
+  const executable = located ?? defaultExecutable;
 
   return {
     executable,
@@ -92,6 +87,7 @@ export function resolveCodexClient(
       execPath,
       platform,
       home,
+      env,
     }),
   };
 }
