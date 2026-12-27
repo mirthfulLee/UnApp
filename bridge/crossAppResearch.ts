@@ -103,8 +103,148 @@ const FX_CUE_RE =
 const RESEARCH_KNOWLEDGE_CUE_RE =
   /\b(?:arxiv|paper|papers|wikipedia|wiki|github|hacker news|reddit)\b|论文|学术|维基百科|开源项目/i;
 
+const MEDICAL_OR_ENTITY_FOLLOWUP_RE =
+  /医生|专家|大夫|主任|教授|挂号|门诊|医院|科室|哪个医院|哪位医生|比较有经验|主刀|手术|治疗|怎么挂号|预约挂号|具体哪些|哪几位|哪家|doctors?|specialists?|surgeons?|hospital|clinic|appointment|how\s+to\s+book|which\s+(?:doctors?|hospitals?|ones?)/i;
+
+const SHORT_REFERENTIAL_FOLLOWUP_RE =
+  /^(?:具体|那|请问|还有|再问一下)?(?:哪些|哪位|哪家|哪个|怎么|如何|多少|什么|推荐|介绍|说说|讲讲|列举|who|which|what|how|where|any)/i;
+
 const RECOMMENDATION_OR_SYNTHESIS_RE =
   /推荐|如何|怎么样|攻略|对比|比较|规划|方案|汇总|总结|整理|安排|有什么.*(?:玩|活动|吃|逛|看)|recommend|suggest|compare|plan|itinerary|how is|what to do|things to do/i;
+
+export type FollowUpSearchContext = {
+  isFollowUp: boolean;
+  query: string;
+  city?: string;
+  entities: string[];
+  topic?: string;
+};
+
+/**
+ * Resolves entity-complete search queries for short/referential follow-up turns
+ * (e.g., "具体哪些医生比较有经验呢？" on a PApp titled "主动脉瘤科普与上海就医推荐"
+ * with answer mentioning 中山医院/长海医院/瑞金医院).
+ */
+export function resolveFollowUpSearchContext(
+  cmd: Pick<Command, "text" | "surfaceContext">,
+): FollowUpSearchContext {
+  const text = cmd.text.trim();
+  const sc = cmd.surfaceContext;
+  if (!text || !sc) {
+    return { isFollowUp: false, query: text, entities: [] };
+  }
+
+  const historyPieces: string[] = [sc.title];
+  if (sc.answerSummary) historyPieces.push(sc.answerSummary);
+  if (sc.recentTurns?.length) {
+    for (const turn of sc.recentTurns.slice(-3)) {
+      historyPieces.push(turn.user, turn.answer);
+    }
+  }
+  const combinedHistory = historyPieces.filter(Boolean).join(" ");
+
+  const currentLoc = extractAnchorLocation(text);
+  const historyLoc = extractAnchorLocation(combinedHistory);
+  const city = currentLoc.broadCity || historyLoc.broadCity;
+
+  // Extract named hospitals / clinics / organizations / bolded entities from prior turns
+  const entitySet = new Set<string>();
+  const addEntity = (raw: string) => {
+    const clean = raw
+      .replace(/^\*+|\*+$/g, "")
+      .replace(/^(?:复旦大学附属|上海交通大学医学院附属|海军军医大学第一附属|同济大学附属|北京协和医学院)/, "")
+      .replace(/[（()）\s]+$/g, "")
+      .trim();
+    if (clean.length < 2 || clean.length > 20) return;
+    if (/^(?:上海推荐医院|挂号建议|就医建议|注意事项|推荐医院|核心要点|总结|医院推荐)$/.test(clean)) {
+      return;
+    }
+    entitySet.add(clean);
+  };
+
+  const cnInstRe =
+    /(?:复旦大学附属|上海交通大学医学院附属|海军军医大学第一附属|同济大学附属)?[\u4e00-\u9fff]{2,8}(?:医院|医学中心|血管外科|心外科|心脏中心|诊所)/g;
+  for (const m of combinedHistory.matchAll(cnInstRe)) {
+    addEntity(m[0]);
+  }
+  // Named short hospital forms inside parentheses e.g. （长海医院）
+  const parenInstRe = /[（(]([\u4e00-\u9fff]{2,8}(?:医院|中心))[）)]/g;
+  for (const m of combinedHistory.matchAll(parenInstRe)) {
+    addEntity(m[1]);
+  }
+  // English proper institutions e.g. "Mayo Clinic", "Zhongshan Hospital"
+  const enInstRe =
+    /\b([A-Z][a-zA-Z'-]+(?:\s+[A-Z][a-zA-Z'-]+){1,3}\s+(?:Hospital|Clinic|Center|Centre|Institute|University))\b/g;
+  for (const m of combinedHistory.matchAll(enInstRe)) {
+    addEntity(m[1]);
+  }
+
+  // Extract core topic from PApp title (e.g., "主动脉瘤" from "主动脉瘤科普与上海就医推荐")
+  let topic = sc.title
+    .replace(
+      /(?:科普|介绍|就医|推荐|指南|攻略|建议|方案|对比|汇总|总结|清单|分析|问答|查询|与|和|及|的)/g,
+      " ",
+    )
+    .replace(city ? new RegExp(city, "g") : /(?!)/, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const topicFirst = topic.split(/\s+/).find((tok) => tok.length >= 2);
+  topic = (topicFirst || sc.title.slice(0, 14)).trim();
+
+  const entities = Array.from(entitySet).slice(0, 4);
+  const needsSubjectResolution =
+    (MEDICAL_OR_ENTITY_FOLLOWUP_RE.test(text) || SHORT_REFERENTIAL_FOLLOWUP_RE.test(text)) &&
+    (!topic || !text.includes(topic));
+
+  if (!needsSubjectResolution) {
+    return { isFollowUp: false, query: text, city, entities, topic };
+  }
+
+  // Extract clean focus terms from follow-up prompt
+  const focusTokens: string[] = [];
+  const pushFocus = (tok: string) => {
+    const clean = tok.trim();
+    if (clean && !focusTokens.includes(clean)) focusTokens.push(clean);
+  };
+  if (/医生|大夫|专家|主任|教授|经验|主刀/.test(text)) {
+    if (/主动脉|血管/.test(combinedHistory)) pushFocus("血管外科");
+    pushFocus("专家");
+    pushFocus("医生");
+  } else if (/挂号|门诊|预约/.test(text)) {
+    pushFocus("挂号");
+    pushFocus("门诊");
+  } else if (/费用|价格|多少钱|医保/.test(text)) {
+    pushFocus("费用");
+  } else if (/\b(?:doctors?|specialists?|surgeons?)\b/i.test(text)) {
+    pushFocus("specialists");
+    pushFocus("doctors");
+  } else {
+    const cleanFollow = sanitizeSearchQuery(text);
+    for (const tok of cleanFollow.split(/\s+/).slice(0, 3)) {
+      if (tok.length >= 2) pushFocus(tok);
+    }
+  }
+
+  const parts: string[] = [];
+  const pushPart = (p?: string) => {
+    if (!p) return;
+    const v = p.trim();
+    if (v && !parts.includes(v)) parts.push(v);
+  };
+  pushPart(city);
+  for (const ent of entities.slice(0, 3)) pushPart(ent);
+  pushPart(topic);
+  for (const f of focusTokens.slice(0, 3)) pushPart(f);
+
+  const query = parts.join(" ").replace(/\s+/g, " ").trim().slice(0, 96);
+  return {
+    isFollowUp: true,
+    query: query || text,
+    city,
+    entities,
+    topic,
+  };
+}
 
 /**
  * Returns true when a prompt asks for multi-intent synthesis, recommendations,
@@ -266,7 +406,7 @@ function extractActivityFocusTerms(text: string, broadCity?: string): string {
  * Inspects prompt + enabled Service Market plugins and plans all relevant concurrent Hop-1 calls.
  */
 export function planCrossAppResearch(
-  cmd: Pick<Command, "text" | "today" | "lang" | "app">,
+  cmd: Pick<Command, "text" | "today" | "lang" | "app" | "surfaceContext">,
   enabledPlugins: readonly PublicServicePlugin[],
 ): CrossAppResearchPlan {
   const text = cmd.text.trim();
@@ -287,18 +427,28 @@ export function planCrossAppResearch(
   }
   if (enabledMap.size === 0) return emptyPlan;
 
-  const { anchorQuery, broadCity } = extractAnchorLocation(text);
+  const followUpCtx = resolveFollowUpSearchContext(cmd);
+  const ownLoc = extractAnchorLocation(text);
+  const anchorQuery = ownLoc.anchorQuery ?? (followUpCtx.isFollowUp ? followUpCtx.city : undefined);
+  const broadCity = ownLoc.broadCity ?? followUpCtx.city;
   const { temporalTarget, targetDateLabelZh, targetDateLabelEn } = detectTemporalTarget(text);
-  const isRec = isCompoundOrRecommendationIntent(text);
+  const isMedicalOrQaFollowUp =
+    followUpCtx.isFollowUp &&
+    (MEDICAL_OR_ENTITY_FOLLOWUP_RE.test(text) || cmd.surfaceContext?.taskKind === "decision") &&
+    !WEATHER_CUE_RE.test(text) &&
+    !SOCIAL_GUIDE_CUE_RE.test(text);
+  const isRec = isMedicalOrQaFollowUp ? false : isCompoundOrRecommendationIntent(text);
 
   const wantsWeather =
     WEATHER_CUE_RE.test(text) ||
     Boolean(anchorQuery && SOCIAL_GUIDE_CUE_RE.test(text) && /明天|今天|周末|户外|游玩|活动|christmas|weekend|outdoor/i.test(text));
-  const wantsSocial = SOCIAL_GUIDE_CUE_RE.test(text);
+  const wantsSocial = !isMedicalOrQaFollowUp && SOCIAL_GUIDE_CUE_RE.test(text);
   const wantsWeb =
     WEB_INFO_CUE_RE.test(text) ||
+    isMedicalOrQaFollowUp ||
     (isRec && !SHOPPING_CUE_RE.test(text) && !RESEARCH_KNOWLEDGE_CUE_RE.test(text));
   const wantsMaps =
+    !isMedicalOrQaFollowUp &&
     Boolean(anchorQuery) &&
     (LOCAL_SPATIAL_CUE_RE.test(text) || wantsSocial);
   const wantsShopping = SHOPPING_CUE_RE.test(text);
@@ -339,17 +489,20 @@ export function planCrossAppResearch(
     });
   }
 
-  // 3. Web search (complementary activity/event search or fallback when social-guides disabled)
+  // 3. Web search (complementary activity/event search, context-aware follow-up, or fallback when social-guides disabled)
   if (
     enabledMap.has("web-search") &&
     ((wantsWeb && !wantsSocial) ||
       (wantsSocial && !enabledMap.has("social-guides")) ||
       (wantsSocial && isRec && Boolean(broadCity)))
   ) {
-    const webQuery =
-      wantsSocial && broadCity
+    const webQuery = isMedicalOrQaFollowUp
+      ? followUpCtx.query
+      : wantsSocial && broadCity
         ? `${activityQuery} 推荐 地点`.replace(/\s+/g, " ").trim()
-        : decomposeSearchQueries(text, 1)[0] || activityQuery;
+        : followUpCtx.isFollowUp
+          ? followUpCtx.query
+          : decomposeSearchQueries(text, 1)[0] || activityQuery;
     calls.push({
       pluginId: "web-search",
       method: "search",
@@ -422,13 +575,14 @@ export function planCrossAppResearch(
   const isMultiApp = distinctPlugins.size >= 2;
   const shouldRun =
     isMultiApp ||
+    isMedicalOrQaFollowUp ||
     (isRec && calls.length >= 1) ||
     (wantsWeather && Boolean(anchorQuery) && calls.length >= 1);
 
   return {
     shouldRun,
     isMultiApp,
-    isRecommendationOrSynthesis: isRec || isMultiApp,
+    isRecommendationOrSynthesis: isMedicalOrQaFollowUp ? false : isRec || isMultiApp,
     ...(anchorQuery ? { anchorQuery } : {}),
     ...(broadCity ? { broadCity } : {}),
     temporalTarget,
@@ -814,7 +968,7 @@ export function formatCrossAppDossier(
  *  - Stage 3 (Hop 2): Candidate venue extraction & spatial distance/weather associative enrichment
  */
 export async function executeCrossAppResearch(
-  cmd: Pick<Command, "text" | "today" | "lang" | "app">,
+  cmd: Pick<Command, "text" | "today" | "lang" | "app" | "surfaceContext">,
   opts: {
     signal?: AbortSignal;
     env?: NodeJS.ProcessEnv;

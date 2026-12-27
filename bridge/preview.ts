@@ -5,10 +5,13 @@ import type { AddressInfo } from "node:net";
 import type { Plugin } from "vite";
 import { request } from "../src/collaboration.ts";
 import { languages } from "./locale.ts";
-import { command, assignment, maxBytes, streamCommand, type Command } from "../src/protocol.ts";
+import { command, assignment, maxBytes, streamCommand, type BackendSessionRef, type Command } from "../src/protocol.ts";
 import { classifyMultiTurnEvolution } from "../src/pappEvolution.ts";
 import { reflectionInput } from "../src/reflection.ts";
 import { BridgeError } from "./codex.ts";
+import { disposeAllCodexSessions, evictCodexSession } from "./codexAppServer.ts";
+import { disposeAllAcpSessions, evictAcpSession } from "./acp.ts";
+import { getResultBackendSession } from "./sessionContext.ts";
 import {
   activeAgentId,
   allProviderStatuses,
@@ -767,6 +770,11 @@ export const privateBridge: Plugin = {
       server.config.build.outDir,
       "index.html",
     );
+
+    server.httpServer?.once("close", () => {
+      void disposeAllCodexSessions();
+      void disposeAllAcpSessions();
+    });
 
     const companionManager = new MobileCompanionManager({ env: process.env });
     const initialCompanionCfg = readMobileCompanionConfig(process.env);
@@ -1542,11 +1550,12 @@ export const privateBridge: Plugin = {
         res.setHeader("X-Unapp-Usage", "none");
         const streamingIntent = isStreamIntentUrl(req.url);
         const isStatusProbe = req.url === "/api/status";
+        const isSessionEvict = req.url === "/api/sessions/evict";
         const mcp =
           req.url === "/api/mcp" ||
           req.url === "/api/google" ||
           req.url === "/api/mock-google";
-        const skipForegroundLock = mcp || isStatusProbe;
+        const skipForegroundLock = mcp || isStatusProbe || isSessionEvict;
         const isForegroundJob =
           req.url === "/api/intent" || streamingIntent || req.url === "/api/delegate";
         if (isForegroundJob && foreground) {
@@ -1597,6 +1606,24 @@ export const privateBridge: Plugin = {
                 scopeKey: unifiedScope ?? undefined,
               }),
             );
+          if (isSessionEvict) {
+            try {
+              const body = raw.trim() ? (JSON.parse(raw) as Record<string, unknown>) : {};
+              const filter = {
+                sessionId: typeof body.sessionId === "string" ? body.sessionId.trim() || undefined : undefined,
+                pappId: typeof body.pappId === "string" ? body.pappId.trim() || undefined : undefined,
+                agentId: typeof body.agentId === "string" ? body.agentId.trim() || undefined : undefined,
+                clearAll: body.clearAll === true,
+              };
+              const [codexEvicted, acpEvicted] = await Promise.all([
+                evictCodexSession(filter),
+                evictAcpSession(filter),
+              ]);
+              return send(res, { ok: true, evicted: codexEvicted + acpEvicted });
+            } catch {
+              return send(res, { error: "input" }, 400);
+            }
+          }
           if (req.url === "/api/status") {
             if (raw !== "{}") return send(res, { error: "input" });
             const info = await allProviderStatuses(controller.signal);
@@ -1869,6 +1896,7 @@ export const privateBridge: Plugin = {
               let providerEmittedStart = false;
               let streamFinalCommit: unknown;
               let streamHadError = false;
+              let capturedBackendSession: BackendSessionRef | undefined;
               await provider.inferStream(
                 cmd,
                 {
@@ -1879,6 +1907,9 @@ export const privateBridge: Plugin = {
                   viewport: parseViewportHint(parsed.data.viewport),
                   delayMs: query.delayMs ?? streamMeta?.delayMs,
                   fault: effectiveFault,
+                  onBackendSession: (sess) => {
+                    capturedBackendSession = sess;
+                  },
                 },
                 (ev) => {
                   if (res.destroyed || res.writableEnded || controller.signal.aborted)
@@ -1927,6 +1958,9 @@ export const privateBridge: Plugin = {
                               ...sev,
                               seq: nextSeq,
                               research: research.prefetched,
+                              ...(capturedBackendSession
+                                ? { backendSession: capturedBackendSession }
+                                : {}),
                               ...(isMorphTurn
                                 ? {
                                     evolutionMode: "morph" as const,
@@ -1950,6 +1984,9 @@ export const privateBridge: Plugin = {
                     ev.type === "commit"
                       ? {
                           ...(research ? { research: research.prefetched } : {}),
+                          ...(capturedBackendSession
+                            ? { backendSession: capturedBackendSession }
+                            : {}),
                           ...(isMorphTurn
                             ? {
                                 evolutionMode: "morph" as const,
@@ -2145,6 +2182,7 @@ export const privateBridge: Plugin = {
             },
           );
           let answer = rawAnswer;
+          const inferBackendSession = getResultBackendSession(rawAnswer);
           if (req.url === "/api/intent" && rawAnswer && typeof rawAnswer === "object") {
             const cmdData = data!.data as Command;
             const morphCheck = cmdData.surfaceContext
@@ -2163,6 +2201,9 @@ export const privateBridge: Plugin = {
                       : {}),
                   }
                 : {};
+            const sessionExtra = inferBackendSession
+              ? { backendSession: inferBackendSession }
+              : {};
             if (research && "intent" in rawAnswer) {
               const rec = rawAnswer as { intent: unknown };
               const upgradedIntent = shouldUpgradeIntentWithResearch(rec.intent, research)
@@ -2178,9 +2219,17 @@ export const privateBridge: Plugin = {
                 intent: upgradedIntent,
                 research: research.prefetched,
                 ...morphExtras,
+                ...sessionExtra,
               };
-            } else if (Object.keys(morphExtras).length > 0) {
-              answer = { ...(rawAnswer as Record<string, unknown>), ...morphExtras };
+            } else if (
+              Object.keys(morphExtras).length > 0 ||
+              inferBackendSession
+            ) {
+              answer = {
+                ...(rawAnswer as Record<string, unknown>),
+                ...morphExtras,
+                ...sessionExtra,
+              };
             }
           }
           if (req.url === "/api/intent" || reflecting || coordinating || req.url === "/api/delegate") {

@@ -216,6 +216,8 @@ export type AppOverlaysProps = {
   pinIntervalDraft: PinRefreshInterval;
   setPinIntervalDraft: (next: PinRefreshInterval) => void;
   onSelectDefaultPinRefresh: (next: PinRefreshInterval) => void;
+  showContextUsage: boolean;
+  onToggleShowContextUsage: (next: boolean) => void;
   viewed?: { id: string; past: boolean };
   viewedTask?: Task;
   modalTaskId: string | null;
@@ -315,6 +317,8 @@ export function AppOverlays({
   pinIntervalDraft,
   setPinIntervalDraft,
   onSelectDefaultPinRefresh,
+  showContextUsage,
+  onToggleShowContextUsage,
   viewed,
   viewedTask,
   modalTaskId,
@@ -593,6 +597,8 @@ export function AppOverlays({
             onSelectPolicy={queue.select}
             defaultPinRefresh={defaultPinRefresh}
             onSelectDefaultPinRefresh={onSelectDefaultPinRefresh}
+            showContextUsage={showContextUsage}
+            onToggleShowContextUsage={onToggleShowContextUsage}
             busy={busy}
             saved={saved}
             hasReview={!!review}

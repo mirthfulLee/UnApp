@@ -1,7 +1,7 @@
 import { normalizeStudioNavigationPatchOp } from "../../src/ui/navigation.ts";
 import type { Request as Collaboration } from "../../src/collaboration.ts";
 import type { Batch } from "../../src/reflection.ts";
-import type { Assignment, Command, Intent } from "../../src/protocol.ts";
+import type { Assignment, BackendSessionRef, Command, Intent } from "../../src/protocol.ts";
 import type { BridgeInferData } from "../codex.ts";
 import type { ViewportClass } from "../../src/ui/responsive.ts";
 import {
@@ -36,6 +36,7 @@ export type StreamContext = {
   viewport?: ViewportClass;
   delayMs?: number;
   fault?: StreamFaultMode;
+  onBackendSession?: (session: BackendSessionRef) => void;
 };
 export type StreamEmit = (event: StreamEvent) => void;
 

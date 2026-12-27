@@ -87,6 +87,7 @@ export function useRequests(
   const [paused, pause] = useState(jobs.length > 0);
   const [policy, choose] = useState<Policy>(sendMode);
   const [error, warn] = useState("");
+  const [lastFailed, setLastFailed] = useState<{ text: string; source: string } | null>(null);
   const [review, ask] = useState<Pending>();
   const [revision, revise] = useState<{ id: string; text: string }>();
   const current = useRef<LocalAgent | null>(null);
@@ -260,6 +261,7 @@ export function useRequests(
       });
     }
     warn("");
+    setLastFailed(null);
     if (running && items[0]?.id === running.id && once === "interrupt") {
       cancel();
       change([job, ...items.slice(1)]);
@@ -557,9 +559,12 @@ export function useRequests(
         return;
       }
       warn(message);
+      setLastFailed({ text: job.text, source: job.source });
       edit((s) => {
         restored = restoreDraft(s, job);
       });
+    } else {
+      setLastFailed(null);
     }
     const rest = latest.current.filter(
       (j) => j.id !== job.id || (!restored && !j.coordination),
@@ -678,7 +683,6 @@ export function useRequests(
     }
     try {
       base = forRun(agent.state as Workspace, job);
-      if (active(base)?.kind === "decision") base.goal = job.text;
     } catch (e) {
       settle(job, (e as Error).message);
       return;
@@ -738,7 +742,7 @@ export function useRequests(
       try {
         const response = await client.runAgent({
           forwardedProps: {
-            newGoal: !job.source || active(base)?.kind === "decision",
+            newGoal: !job.source,
             mode: job.mode,
             streamMode,
             ...(job.shellTaskId ? { shellTaskId: job.shellTaskId } : {}),
@@ -796,6 +800,14 @@ export function useRequests(
     streamProgress,
     buildingStages,
     retryBuildingTask,
+    retryLastFailed: lastFailed
+      ? () => {
+          const target = lastFailed;
+          setLastFailed(null);
+          warn("");
+          submit(target.text, target.source);
+        }
+      : undefined,
     editStreaming,
     formDraft,
     markDraftField,

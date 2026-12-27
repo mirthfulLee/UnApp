@@ -118,6 +118,7 @@ import type {
   PinnedRefreshCoordinator,
 } from "./pinnedRefresh";
 import {
+  evictBackendSessions,
   isTestDemoUiEnabled,
   post,
   savedMode,
@@ -211,12 +212,20 @@ type SplitPaneTarget =
 type Overlay = AppOverlayId;
 
 const defaultPinRefreshKey = "personal-agent.pin-refresh-default.1";
+const showContextUsageKey = "personal-agent.show-context-usage.1";
 function readDefaultPinRefresh(): PinRefreshInterval {
   try {
     const v = localStorage.getItem(defaultPinRefreshKey);
     return v === "1m" || v === "5m" || v === "15m" ? v : "off";
   } catch {
     return "off";
+  }
+}
+function readShowContextUsage(): boolean {
+  try {
+    return localStorage.getItem(showContextUsageKey) === "1";
+  } catch {
+    return false;
   }
 }
 
@@ -297,6 +306,9 @@ export function App() {
   const [refreshingPins, setRefreshingPins] = useState(false);
   const [defaultPinRefresh, setDefaultPinRefresh] = useState<PinRefreshInterval>(
     readDefaultPinRefresh,
+  );
+  const [showContextUsage, setShowContextUsage] = useState<boolean>(
+    readShowContextUsage,
   );
   const [pinIntervalDraft, setPinIntervalDraft] =
     useState<PinRefreshInterval>(readDefaultPinRefresh);
@@ -1075,12 +1087,24 @@ export function App() {
     const nextPaused = !target.paused;
     if (nextPaused && targetPaId === team.me.id) {
       queue.abortAll();
+      void evictBackendSessions({ clearAll: true });
     }
     void setProfilePaused(targetPaId, nextPaused);
   }
 
   function executeDeletePAppConfirmed(taskId: string) {
     if (!taskId) return;
+
+    const doomed = s.tasks.find((t) => t.id === taskId);
+    if (doomed?.backendSession) {
+      void evictBackendSessions({
+        pappId: taskId,
+        sessionId: doomed.backendSession.sessionId,
+        agentId: doomed.backendSession.agentId,
+      });
+    } else {
+      void evictBackendSessions({ pappId: taskId });
+    }
 
     // 1. Immediately abort any in-flight requests & purge queued prompts for deleted PApp
     queue.purgeTasks([taskId]);
@@ -1153,6 +1177,7 @@ export function App() {
       profiles.find((p) => p.id !== targetPaId);
     if (targetPaId === team.me.id) {
       queue.abortAll(local("Assistant deleted", "此 PA 已删除"));
+      void evictBackendSessions({ clearAll: true });
     }
     await storageController.deletePaWorkspace(targetPaId);
     await deleteProfile(targetPaId);
@@ -1272,6 +1297,14 @@ export function App() {
       : s.draftEffort;
   const selectWindowAgent = (nextAgentId: string) => {
     const targetId = focusedLiveTask?.id;
+    const prevSession = focusedLiveTask?.backendSession;
+    if (targetId && prevSession && prevSession.agentId !== nextAgentId) {
+      void evictBackendSessions({
+        pappId: targetId,
+        sessionId: prevSession.sessionId,
+        agentId: prevSession.agentId,
+      });
+    }
     update((n) => {
       setWindowAgent(n, targetId, nextAgentId);
     });
@@ -1297,8 +1330,30 @@ export function App() {
       : undefined;
   const selectWindowLocalDir = (nextDir: string | null) => {
     const targetId = focusedLiveTask?.id;
+    const prevSession = focusedLiveTask?.backendSession;
+    if (targetId && prevSession && (focusedLiveTask?.localDir ?? null) !== nextDir) {
+      void evictBackendSessions({
+        pappId: targetId,
+        sessionId: prevSession.sessionId,
+        agentId: prevSession.agentId,
+      });
+    }
     update((n) => {
       setWindowLocalDir(n, targetId, nextDir);
+    });
+  };
+  const resetFocusedTaskContext = () => {
+    const target = focusedLiveTask;
+    if (!target?.backendSession) return;
+    const prev = target.backendSession;
+    update((n) => {
+      const cur = n.tasks.find((t) => t.id === target.id);
+      if (cur) delete cur.backendSession;
+    });
+    void evictBackendSessions({
+      pappId: target.id,
+      sessionId: prev.sessionId,
+      agentId: prev.agentId,
     });
   };
   const composer = () => (
@@ -1378,6 +1433,8 @@ export function App() {
             }
           : undefined
       }
+      showContextUsage={showContextUsage}
+      onResetContext={resetFocusedTaskContext}
       folderPicker={{
         allowedDirs: allowedLocalDirs,
         selectedDir: effectiveLocalDir,
@@ -2877,6 +2934,16 @@ export function App() {
               }
             }}
             defaultPinRefresh={defaultPinRefresh}
+            showContextUsage={showContextUsage}
+            onToggleShowContextUsage={(nextVal) => {
+              setShowContextUsage(nextVal);
+              try {
+                if (nextVal) localStorage.setItem(showContextUsageKey, "1");
+                else localStorage.removeItem(showContextUsageKey);
+              } catch {
+                /* ignore */
+              }
+            }}
             pinIntervalDraft={pinIntervalDraft}
             setPinIntervalDraft={setPinIntervalDraft}
             onSelectDefaultPinRefresh={(nextInterval) => {

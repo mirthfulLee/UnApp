@@ -1,10 +1,10 @@
 import "./decision.css";
 import { lazy, Suspense } from "react";
-import { rationale } from "./routing";
-import { Check, Users, SlidersHorizontal, GitBranch } from "lucide-react";
+import { Check, SlidersHorizontal, GitBranch } from "lucide-react";
 import { local as l } from "./i18n";
 import { skills } from "./identity";
 import { active } from "./model";
+import { SafeMarkdown } from "./SafeMarkdown";
 import type { Decision, Report } from "./collaboration";
 import type { PAppInteractionState } from "./crossAppResearchTypes";
 import type { LiveSurfaceState } from "./surfaceContext";
@@ -65,21 +65,12 @@ export function DecisionBoard({
   const visible = matching(t);
   return (
     <article className="decision">
-      <div className="byline">
-        <Users size={16} />
-        {t.lead} · {l("Read-only", "只读")} · Codex × {t.calls}
-      </div>
       <h1>{t.title}</h1>
       <p className="question">{t.goal}</p>
       {t.routingNote && <p className="routingNote">{t.routingNote}</p>}
       <section className="verdict">
-        <b>
-          {t.lead} ·{" "}
-          {summary
-            ? l("Initial assessment", "初始建议")
-            : l("Independent answer", "独立回答")}
-        </b>
-        <p>{summary?.answer ?? p.answer}</p>
+        {summary && <b>{l("Summary", "综合建议")}</b>}
+        <SafeMarkdown text={summary?.answer ?? p.answer} />
       </section>
       {t.research && (
         <Suspense fallback={null}>

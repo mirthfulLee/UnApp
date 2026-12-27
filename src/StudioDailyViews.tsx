@@ -23,98 +23,19 @@ import {
   ensureMcpReadGrant,
   previewMcpWrite,
 } from "./mcpClient.ts";
-import { parseSafeMarkdownBlocks } from "./attachmentParsers.ts";
 import type { ControlledWritePreview } from "./services/contracts.ts";
 import type { Field, Mini, Row, Spec } from "./studio.ts";
 import { displayStudioValue } from "./studioFields.tsx";
 import type { AdaptivePresentation, ViewportClass } from "./ui/responsive.ts";
 import { IconButton, Modal } from "./ui.tsx";
+import { SafeMarkdown } from "./SafeMarkdown.tsx";
 import "./studioDaily.css";
 
 const SERIES_COLORS = ["#11816a", "#4872bd", "#d38b2a", "#a06786", "#50888d"];
 
-// --- Pure inline Markdown tokenizer (declarative React elements only) ---
-
-function renderInlineMarkdown(text: string): ReactNode[] {
-  const nodes: ReactNode[] = [];
-  const tokenRe = /(`[^`\n]{1,120}`|\*\*[^*\n]{1,120}\*\*|==[^=\n]{1,120}==)/g;
-  let last = 0;
-  let idx = 0;
-  let m: RegExpExecArray | null;
-  while ((m = tokenRe.exec(text)) !== null) {
-    if (m.index > last) {
-      nodes.push(text.slice(last, m.index));
-    }
-    const tok = m[0];
-    if (tok.startsWith("`")) {
-      nodes.push(
-        <code key={idx++} className="stDocInlineCode">
-          {tok.slice(1, -1)}
-        </code>,
-      );
-    } else if (tok.startsWith("**")) {
-      nodes.push(<strong key={idx++}>{tok.slice(2, -2)}</strong>);
-    } else if (tok.startsWith("==")) {
-      nodes.push(
-        <mark key={idx++} className="stDocMark">
-          {tok.slice(2, -2)}
-        </mark>,
-      );
-    }
-    last = m.index + tok.length;
-  }
-  if (last < text.length) {
-    nodes.push(text.slice(last));
-  }
-  return nodes;
-}
-
 function SafeMarkdownContent({ text }: { text: string }) {
-  const blocks = useMemo(() => parseSafeMarkdownBlocks(text), [text]);
-  if (!blocks.length) return <p className="stDocEmptyBody">{tr("暂无")}</p>;
-  return (
-    <div className="stDocBodyBlocks">
-      {blocks.map((block, i) => {
-        if (block.type === "heading") {
-          const cls = `stDocSubHead stDocH${block.level}`;
-          return (
-            <p key={i} className={cls} role="heading" aria-level={block.level + 2}>
-              {renderInlineMarkdown(block.text)}
-            </p>
-          );
-        }
-        if (block.type === "code") {
-          return (
-            <pre key={i} className="stDocCodeBlock" data-code-lang={block.lang || "text"}>
-              <code>{block.code}</code>
-            </pre>
-          );
-        }
-        if (block.type === "quote") {
-          return (
-            <blockquote key={i} className="stDocQuote">
-              {renderInlineMarkdown(block.text)}
-            </blockquote>
-          );
-        }
-        if (block.type === "list") {
-          const ListTag = block.ordered ? "ol" : "ul";
-          return (
-            <ListTag key={i} className="stDocList">
-              {block.items.map((item, j) => (
-                <li key={j}>{renderInlineMarkdown(item)}</li>
-              ))}
-            </ListTag>
-          );
-        }
-        return (
-          <p key={i} className="stDocPara">
-            {renderInlineMarkdown(block.text)}
-          </p>
-        );
-      })}
-    </div>
-  );
+  if (!text.trim()) return <p className="stDocEmptyBody">{tr("暂无")}</p>;
+  return <SafeMarkdown text={text} className="stDocBodyBlocks" />;
 }
 
 // --- Schedule Conflict & Time Helpers ---

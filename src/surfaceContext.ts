@@ -154,6 +154,7 @@ export const surfaceContextSchema = z.strictObject({
     })
     .optional(),
   pappState: pappSurfaceStateSchema.optional(),
+  answerSummary: safeShortText(600).optional(),
   recentTurns: z.array(surfaceTurnSummarySchema).max(MAX_SURFACE_RECENT_TURNS).optional(),
 });
 
@@ -494,10 +495,29 @@ export function buildActiveSurfaceContext(
   const recentTurns = recordedTurns(task)
     .slice(-MAX_SURFACE_RECENT_TURNS)
     .map((turn) => ({
-      user: redactSensitiveText(turn.user, MAX_SURFACE_TURN_CHARS),
-      answer: redactSensitiveText(turn.answer, MAX_SURFACE_TURN_CHARS),
+      user: redactSensitiveText(turn.user.replace(/\s+/g, " "), MAX_SURFACE_TURN_CHARS),
+      answer: redactSensitiveText(turn.answer.replace(/\s+/g, " "), MAX_SURFACE_TURN_CHARS),
     }))
     .filter((t) => t.user.length > 0 && t.answer.length > 0);
+
+  let answerSummary: string | undefined;
+  if (task.kind === "decision") {
+    const rawAns = (task.summary?.answer ?? task.plan.answer ?? "")
+      .replace(/\s+/g, " ")
+      .trim();
+    const cleanAns = redactSensitiveText(rawAns, 600);
+    if (cleanAns) answerSummary = cleanAns;
+    if (recentTurns.length === 0 && task.goal?.trim() && cleanAns) {
+      const cleanGoal = redactSensitiveText(
+        task.goal.replace(/\s+/g, " "),
+        MAX_SURFACE_TURN_CHARS,
+      );
+      const cleanTurnAns = redactSensitiveText(rawAns, MAX_SURFACE_TURN_CHARS);
+      if (cleanGoal && cleanTurnAns) {
+        recentTurns.push({ user: cleanGoal, answer: cleanTurnAns });
+      }
+    }
+  }
 
   const selected = resolveSelectedSummary(task, live);
   const pappState = buildPAppSurfaceState(task, live);
@@ -515,10 +535,11 @@ export function buildActiveSurfaceContext(
     ...(hasSearch ? { hasSearch } : {}),
     ...(uiChoices ? { uiChoices } : {}),
     ...(pappState ? { pappState } : {}),
+    ...(answerSummary ? { answerSummary } : {}),
     ...(recentTurns.length ? { recentTurns } : {}),
   };
 
-  // Enforce strict byte budget by dropping oldest turns first, then trimming allItemsOutline if needed
+  // Enforce strict byte budget by dropping oldest turns first, then trimming answerSummary / allItemsOutline if needed
   const encoder = new TextEncoder();
   while (
     candidate.recentTurns?.length &&
@@ -528,6 +549,14 @@ export function buildActiveSurfaceContext(
   }
   if (candidate.recentTurns && !candidate.recentTurns.length) {
     delete candidate.recentTurns;
+  }
+  if (
+    candidate.answerSummary &&
+    encoder.encode(JSON.stringify(candidate)).length > MAX_SURFACE_CONTEXT_BYTES
+  ) {
+    const trimmed = candidate.answerSummary.slice(0, 220).trim();
+    if (trimmed) candidate.answerSummary = trimmed;
+    else delete candidate.answerSummary;
   }
   while (
     candidate.pappState &&

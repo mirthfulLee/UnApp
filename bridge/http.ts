@@ -35,6 +35,7 @@ const WORKSPACE_PATHS = new Set([
 const API_POST_PATHS = new Set([
   "/api/status",
   "/api/intent",
+  "/api/sessions/evict",
   "/api/coordinate",
   "/api/delegate",
   "/api/reflect",

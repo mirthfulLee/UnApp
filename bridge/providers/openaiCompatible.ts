@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { classifyMultiTurnEvolution } from "../../src/pappEvolution.ts";
 import {
   BridgeError,
@@ -16,6 +17,7 @@ import {
   normalizeEffortOverride,
   normalizeModelOverride,
   parsePureIntent,
+  type BackendSessionRef,
   type Command,
 } from "../../src/protocol.ts";
 import {
@@ -27,6 +29,13 @@ import {
   validateStreamOp,
   type StreamEvent,
 } from "../../src/ui/stream.ts";
+import {
+  attachResultBackendSession,
+  computeContextUsage,
+  extractRawUsageContextTokens,
+  shouldReuseBackendSession,
+} from "../sessionContext.ts";
+import { coerceModelTextToIntent } from "./streamOps.ts";
 import {
   intentToStreamEvents,
   type ModelProvider,
@@ -169,6 +178,24 @@ async function postCompletions(
       ? optimized.staticPrefix
       : STREAM_SYSTEM_PROMPT;
   const userContent = optimized ? optimized.dynamicSuffix : JSON.stringify(data);
+  const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
+    { role: "system", content: systemContent },
+  ];
+  if (!pappReq && isCommandPayload(data) && data.surfaceContext) {
+    const turns = data.surfaceContext.recentTurns ?? [];
+    for (const turn of turns) {
+      messages.push({ role: "user", content: turn.user });
+      messages.push({ role: "assistant", content: turn.answer });
+    }
+    if (!turns.length && data.surfaceContext.answerSummary) {
+      messages.push({
+        role: "assistant",
+        content: `[${data.surfaceContext.title}] ${data.surfaceContext.answerSummary}`,
+      });
+    }
+  }
+  messages.push({ role: "user", content: userContent });
+
   const response = await fetch(completionsUrl(cfg.apiBase), {
     method: "POST",
     headers,
@@ -178,10 +205,7 @@ async function postCompletions(
       ...(reqEffort ? { reasoning_effort: reqEffort } : {}),
       stream,
       ...(stream ? { stream_options: { include_usage: true } } : {}),
-      messages: [
-        { role: "system", content: systemContent },
-        { role: "user", content: userContent },
-      ],
+      messages,
     }),
   }).catch(() => {
     throw new BridgeError(signal.aborted ? "timeout" : "failed");
@@ -247,47 +271,45 @@ export function createOpenAICompatibleProvider(
           throw new BridgeError("invalid");
         }
       }
+      let out: unknown;
       try {
-        return { intent: parsePureIntent(JSON.parse(cleaned)) };
+        out = { intent: parsePureIntent(JSON.parse(cleaned)) };
       } catch {
-        const session = createStreamSession({
-          runId: "sync",
-          surfaceId: "00000000-0000-4000-8000-000000000001",
-          baseRevision: 0,
+        out = coerceModelTextToIntent(content, {
           lang: "lang" in data && data.lang === "zh" ? "zh" : "en",
+          fallbackTitle:
+            "surfaceContext" in data ? data.surfaceContext?.title : undefined,
+          fallbackQuery: "text" in data ? data.text : undefined,
         });
-        let seq = 1;
-        applyStreamEvent(session, {
-          type: "start",
-          runId: session.runId,
-          surfaceId: session.surfaceId,
-          baseRevision: 0,
-          seq,
-        });
-        for (const rawLine of cleaned.split("\n")) {
-          const line = rawLine.trim();
-          if (!line || line.startsWith("```")) continue;
-          const obj = JSON.parse(line);
-          const op = validateStreamOp(
-            obj && typeof obj === "object" && obj.type === "op" ? obj.op : obj,
-          );
-          if (
-            !applyStreamEvent(session, {
-              type: "op",
-              runId: session.runId,
-              surfaceId: session.surfaceId,
-              baseRevision: 0,
-              seq: ++seq,
-              op,
-            }).accepted
-          ) {
-            throw new BridgeError("invalid");
-          }
-        }
-        return {
-          intent: { action: "design", spec: finalizeStreamSpec(session).spec },
-        };
       }
+      if (shouldReuseBackendSession(data)) {
+        const extracted = extractRawUsageContextTokens(body.usage);
+        const effModel = normalizeModelOverride(data.modelId) ?? cfg.model;
+        const contextUsage = computeContextUsage({
+          usedTokens: extracted.usedTokens,
+          modelContextWindow: extracted.modelContextWindow,
+          agentId: "openai-compatible",
+          modelId: effModel,
+          promptChars: JSON.stringify(data).length,
+          responseChars: content.length,
+          prevUsedTokens: data.backendSession?.usedTokens ?? 0,
+        });
+        const sessionRef: BackendSessionRef = {
+          agentId: "openai-compatible",
+          sessionId:
+            data.backendSession?.agentId === "openai-compatible"
+              ? data.backendSession.sessionId
+              : `oai-${randomUUID()}`,
+          turnCount:
+            data.backendSession?.agentId === "openai-compatible"
+              ? (data.backendSession.turnCount ?? 1) + 1
+              : 1,
+          updatedAt: Date.now(),
+          contextUsage,
+        };
+        attachResultBackendSession(out, sessionRef);
+      }
+      return out;
     },
 
     async inferStream(
@@ -377,7 +399,33 @@ export function createOpenAICompatibleProvider(
         return true;
       };
 
-      const finishOrFallback = (fallbackText: string) => {
+      const finishOrFallback = (fallbackText: string, rawUsage?: unknown) => {
+        if (shouldReuseBackendSession(data)) {
+          const extracted = extractRawUsageContextTokens(rawUsage);
+          const effModel = normalizeModelOverride(data.modelId) ?? cfg.model;
+          const contextUsage = computeContextUsage({
+            usedTokens: extracted.usedTokens,
+            modelContextWindow: extracted.modelContextWindow,
+            agentId: "openai-compatible",
+            modelId: effModel,
+            promptChars: JSON.stringify(data).length,
+            responseChars: fallbackText.length,
+            prevUsedTokens: data.backendSession?.usedTokens ?? 0,
+          });
+          ctx.onBackendSession?.({
+            agentId: "openai-compatible",
+            sessionId:
+              data.backendSession?.agentId === "openai-compatible"
+                ? data.backendSession.sessionId
+                : `oai-${randomUUID()}`,
+            turnCount:
+              data.backendSession?.agentId === "openai-compatible"
+                ? (data.backendSession.turnCount ?? 1) + 1
+                : 1,
+            updatedAt: Date.now(),
+            contextUsage,
+          });
+        }
         if (emittedOps > 0) {
           const commitEv: StreamEvent = streamEventSchema.parse({
             type: "commit",
@@ -389,14 +437,11 @@ export function createOpenAICompatibleProvider(
           emit(commitEv);
           return;
         }
-        const cleaned = stripCodeFences(fallbackText);
-        if (!cleaned) throw new BridgeError("invalid");
-        let intent;
-        try {
-          intent = parsePureIntent(JSON.parse(cleaned));
-        } catch {
-          throw new BridgeError("invalid");
-        }
+        const intent = coerceModelTextToIntent(fallbackText, {
+          lang: ctx.lang,
+          fallbackTitle: data.surfaceContext?.title,
+          fallbackQuery: data.text,
+        }).intent;
         for (const ev of intentToStreamEvents(
           intent,
           ctx,
@@ -421,7 +466,7 @@ export function createOpenAICompatibleProvider(
           if (signal.aborted) return;
           processCandidateLine(line);
         }
-        finishOrFallback(cleaned);
+        finishOrFallback(content, body.usage);
         return;
       }
 
@@ -432,6 +477,7 @@ export function createOpenAICompatibleProvider(
       let lineBuffer = "";
       let fullText = "";
       let totalBytes = 0;
+      let latestRawUsage: unknown;
 
       const handleSsePayload = (payload: string, strict: boolean): boolean => {
         if (!payload) return false;
@@ -443,6 +489,7 @@ export function createOpenAICompatibleProvider(
           if (strict) throw new BridgeError("invalid");
           return false;
         }
+        if (frame.usage) latestRawUsage = frame.usage;
         const u = normalizeUsage(frame.usage);
         if (u) {
           measuredUsage = u;
@@ -490,7 +537,7 @@ export function createOpenAICompatibleProvider(
         }
       }
       if (lineBuffer.trim()) processCandidateLine(lineBuffer);
-      finishOrFallback(fullText);
+      finishOrFallback(fullText, latestRawUsage);
     },
   };
 }

@@ -67,6 +67,7 @@ export function forkTaskFromWorkspace(
   const newId = uid();
   cloned.id = newId;
   delete cloned.checkpoints;
+  delete cloned.backendSession;
   delete cloned.pin;
   delete cloned.archived;
   delete cloned.position;

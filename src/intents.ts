@@ -76,6 +76,7 @@ export function context(
     modelId?: string;
     effort?: ReasoningEffort;
     localDir?: string;
+    pappId?: string;
   },
 ) {
   const { lists, ids } = references(s);
@@ -84,7 +85,10 @@ export function context(
   const scope = fresh ? "全局" : sceneOf(task).scope;
   const isolated =
     app ||
-    (!fresh && (task.kind === "flow" || task.kind === "discover")) ||
+    (!fresh &&
+      (task.kind === "flow" ||
+        task.kind === "discover" ||
+        task.kind === "decision")) ||
     (fresh &&
       (localDiscovery(text) ||
         /\b(app|tracker|logbook|dashboard|search|navigate|directions|buy|shopping|compare|budget|inbox|board|triage|issue|schedule|timeline|doc|markdown|chart|kpi)\b/i.test(
@@ -119,6 +123,22 @@ export function context(
   }
   const safeModelId = normalizeModelOverride(extras?.modelId);
   const safeEffort = normalizeEffortOverride(extras?.effort);
+  const pappId = !fresh && task ? task.id : extras?.pappId;
+  const matchingBackendSession =
+    !fresh &&
+    task?.backendSession &&
+    (!extras?.agentId || task.backendSession.agentId === extras.agentId)
+      ? {
+          agentId: task.backendSession.agentId,
+          sessionId: task.backendSession.sessionId,
+          ...(task.backendSession.turnCount !== undefined
+            ? { turnCount: task.backendSession.turnCount }
+            : {}),
+          ...(task.backendSession.contextUsage?.usedTokens !== undefined
+            ? { usedTokens: task.backendSession.contextUsage.usedTokens }
+            : {}),
+        }
+      : undefined;
   const data = command.safeParse({
     lang,
     ...(effectiveViewport ? { viewport: effectiveViewport } : {}),
@@ -128,6 +148,8 @@ export function context(
     ...(harness ? { harness } : {}),
     ...(app ? { app } : {}),
     provider,
+    ...(pappId ? { pappId } : {}),
+    ...(matchingBackendSession ? { backendSession: matchingBackendSession } : {}),
     ...(extras?.agentId ? { agentId: extras.agentId } : {}),
     ...(safeModelId ? { modelId: safeModelId } : {}),
     ...(safeEffort ? { effort: safeEffort } : {}),
@@ -163,9 +185,9 @@ export function context(
 }
 
 const CLARIFY_MSG = {
-  ambiguous: "请补充要处理的日程、清单或待办名称。",
+  ambiguous: "可以再补充一点具体要求，我来继续帮你完善当前轻应用。",
   time: "请说明日期、开始时间和时长。",
-  unsupported: "请尝试单次日程、待办、邀请、路线或表格查询。",
+  unsupported: "暂时无法直接执行该操作，可以换个说法或继续追问。",
   confirm: "请在日程预览中确认或取消改动。",
 } as const;
 
@@ -284,6 +306,7 @@ export function preview(
       ...(outgoing.modelId ? { modelId: outgoing.modelId } : {}),
       ...(outgoing.effort ? { effort: outgoing.effort } : {}),
       ...(outgoing.localDir ? { localDir: outgoing.localDir } : {}),
+      ...(outgoing.backendSession ? { backendSession: outgoing.backendSession } : {}),
       ...(outgoing.turns ? { turns: outgoing.turns } : {}),
       ...(outgoing.checkpoints ? { checkpoints: outgoing.checkpoints } : {}),
       ...(outgoing.forkedFrom ? { forkedFrom: outgoing.forkedFrom } : {}),

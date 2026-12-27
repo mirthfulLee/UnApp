@@ -19,7 +19,7 @@ const step = z.strictObject({
 export const proposal = z.strictObject({
   route: z.enum(["solo", "team", "workspace"]),
   title: line(52),
-  answer: z.string().trim().max(700),
+  answer: z.string().trim().max(4000),
   subjects: z.array(subject).max(6),
   steps: z.array(step).max(3),
 });

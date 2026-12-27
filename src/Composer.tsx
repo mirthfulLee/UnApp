@@ -52,6 +52,9 @@ const ComposerFolderPopover = lazy(() =>
 const ComposerOutbox = lazy(() =>
   import("./ComposerExtras").then((m) => ({ default: m.ComposerOutbox })),
 );
+const ContextUsageRing = lazy(() =>
+  import("./ContextUsageRing").then((m) => ({ default: m.ContextUsageRing })),
+);
 
 function fit(el: HTMLTextAreaElement) {
   const scroll = el.scrollTop;
@@ -144,6 +147,8 @@ export function Composer({
   mode,
   agentPicker,
   folderPicker,
+  showContextUsage,
+  onResetContext,
   targetTaskId,
   focusTargetLabel,
   readOnlyNotice,
@@ -154,6 +159,8 @@ export function Composer({
   mode: Mode;
   agentPicker?: WindowAgentPickerProps;
   folderPicker?: WindowFolderPickerProps;
+  showContextUsage?: boolean;
+  onResetContext?: () => void;
   targetTaskId?: string;
   focusTargetLabel?: string;
   readOnlyNotice?: {
@@ -293,7 +300,7 @@ export function Composer({
   const placeholder = !task
     ? local("Ask your personal agent…", "告诉 PA 你的需求…")
     : task.kind === "decision"
-      ? local("Describe a new goal…", "描述一个新目标…")
+      ? local("Ask a follow-up or refine this PApp…", "继续追问或调整当前轻应用…")
       : task.kind === "plan"
         ? tr("例如：再推迟半小时")
         : task.kind === "mini"
@@ -436,6 +443,16 @@ export function Composer({
             <Info size={15} />
           )}
           <span title={msg}>{msg}</span>
+          {q.error && q.retryLastFailed && (
+            <button
+              type="button"
+              className="responseRetryBtn"
+              data-composer-retry=""
+              onClick={q.retryLastFailed}
+            >
+              {local("Retry", "重试")}
+            </button>
+          )}
         </div>
       )}
       {attachError && (
@@ -590,6 +607,14 @@ export function Composer({
             )}
           </div>
           <div className="sendTools">
+            {showContextUsage && (
+              <Suspense fallback={null}>
+                <ContextUsageRing
+                  backendSession={task?.backendSession}
+                  onResetContext={onResetContext}
+                />
+              </Suspense>
+            )}
             {running && (
               <>
                 <IconButton label={tr("停止生成")} onClick={q.stop}>

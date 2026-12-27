@@ -5,7 +5,7 @@ import {
   buildPrefixStablePrompt,
   type PrefixStablePromptResult,
 } from "../promptOptimizer.ts";
-import { parsePureIntent, type Command } from "../../src/protocol.ts";
+import { parsePureIntent, type Command, type Intent } from "../../src/protocol.ts";
 import {
   applyStreamEvent,
   createStreamSession,
@@ -39,6 +39,241 @@ export function stripCodeFences(text: string): string {
   const trimmed = text.trim();
   const match = trimmed.match(/^```(?:json|ndjson)?\s*\n([\s\S]*?)\n```$/i);
   return match ? match[1].trim() : trimmed;
+}
+
+function extractEmbeddedJsonBlocks(text: string): string[] {
+  const blocks: string[] = [];
+  const fenceRe = /```(?:json|ndjson)?\s*\n([\s\S]*?)\n```/gi;
+  let m: RegExpExecArray | null;
+  while ((m = fenceRe.exec(text)) !== null) {
+    const inner = m[1]?.trim();
+    if (inner) blocks.push(inner);
+  }
+  return blocks;
+}
+
+function looksLikeStructuredJsonOrOp(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  if (
+    (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+    (trimmed.startsWith("[") && trimmed.endsWith("]"))
+  ) {
+    return true;
+  }
+  const firstLine = trimmed.split("\n")[0]?.trim() ?? "";
+  if (firstLine.startsWith("{") && firstLine.endsWith("}")) {
+    return true;
+  }
+  return false;
+}
+
+function deriveAnswerTitle(
+  markdown: string,
+  fallbackTitle?: string,
+  fallbackQuery?: string,
+): string {
+  const cleanLine = (raw: string) =>
+    raw
+      .replace(/^#{1,6}\s+/, "")
+      .replace(/\*\*/g, "")
+      .replace(/[`*_~<>]/g, "")
+      .replace(/[\p{Cc}\p{Cf}]/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  for (const line of markdown.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (/^#{1,4}\s+/.test(trimmed)) {
+      const candidate = cleanLine(trimmed).slice(0, 48).trim();
+      if (candidate.length >= 2) return candidate;
+    }
+  }
+  if (fallbackTitle?.trim()) {
+    const candidate = cleanLine(fallbackTitle).slice(0, 48).trim();
+    if (candidate.length >= 2) return candidate;
+  }
+  if (fallbackQuery?.trim()) {
+    const candidate = cleanLine(fallbackQuery).slice(0, 48).trim();
+    if (candidate.length >= 2) return candidate;
+  }
+  return "Answer";
+}
+
+function sanitizeMarkdownAnswer(raw: string): string {
+  return raw
+    .replace(/\0/g, "")
+    .replace(/[\p{Cc}\p{Cf}]/gu, (ch) =>
+      ch === "\n" || ch === "\r" || ch === "\t" ? ch : "",
+    )
+    .trim()
+    .slice(0, 4000)
+    .trim();
+}
+
+function tryParseIntentCandidate(val: unknown): Intent | null {
+  if (!val || typeof val !== "object" || Array.isArray(val)) return null;
+  const rec = val as Record<string, unknown>;
+  try {
+    if ("intent" in rec) {
+      return parsePureIntent({ intent: rec.intent });
+    }
+    if (typeof rec.action === "string") {
+      return parsePureIntent({ intent: rec });
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/**
+ * Losslessly coerces model output into a validated UnApp Intent:
+ * 1. Exact `{ intent }` or bare `{ action }` JSON
+ * 2. Embedded fenced JSON / NDJSON stream ops
+ * 3. Plain natural-language Markdown -> wrapped cleanly as `{ action: "answer" }`
+ *
+ * Security redline preserved: if the model explicitly emitted a JSON/ViewSpec/Op
+ * payload that violates `assertPureViewSpec` or schema guards, it still throws
+ * `BridgeError("invalid")` rather than smuggling invalid JSON as text.
+ */
+export function coerceModelTextToIntent(
+  content: string,
+  opts: {
+    lang: "en" | "zh";
+    fallbackTitle?: string;
+    fallbackQuery?: string;
+  },
+): { intent: Intent } {
+  const trimmed = content.trim();
+  if (!trimmed) throw new BridgeError("invalid");
+  const cleaned = stripCodeFences(trimmed);
+
+  // 1. Direct JSON object
+  if (cleaned.startsWith("{") && cleaned.endsWith("}")) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(cleaned);
+    } catch {
+      parsed = undefined;
+    }
+    if (parsed !== undefined) {
+      const intent = tryParseIntentCandidate(parsed);
+      if (intent) return { intent };
+      // If it was a single JSON op object, fall through to NDJSON op check below;
+      // if it was a malformed/malicious ViewSpec/intent JSON, reject strictly!
+      const rec =
+        parsed && typeof parsed === "object" && !Array.isArray(parsed)
+          ? (parsed as Record<string, unknown>)
+          : null;
+      if (rec && ("intent" in rec || "action" in rec) && !("op" in rec)) {
+        throw new BridgeError("invalid");
+      }
+    }
+  }
+
+  // 2. Try NDJSON stream ops
+  const tryOps = (candidate: string): { intent: Intent } | null => {
+    const session = createStreamSession({
+      runId: "sync",
+      surfaceId: "00000000-0000-4000-8000-000000000001",
+      baseRevision: 0,
+      lang: opts.lang,
+    });
+    let seq = 1;
+    applyStreamEvent(session, {
+      type: "start",
+      runId: session.runId,
+      surfaceId: session.surfaceId,
+      baseRevision: 0,
+      seq,
+    });
+    let ops = 0;
+    let sawOpLikeJson = false;
+    for (const rawLine of candidate.split("\n")) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith("```")) continue;
+      let obj: unknown;
+      try {
+        obj = JSON.parse(line);
+      } catch {
+        if (sawOpLikeJson) throw new BridgeError("invalid");
+        return null;
+      }
+      const rec =
+        obj && typeof obj === "object" && !Array.isArray(obj)
+          ? (obj as Record<string, unknown>)
+          : null;
+      if (!rec) return null;
+      if ("op" in rec || rec.type === "op") sawOpLikeJson = true;
+      let op;
+      try {
+        op = validateStreamOp(rec.type === "op" && "op" in rec ? rec.op : rec);
+      } catch {
+        if (sawOpLikeJson) throw new BridgeError("invalid");
+        return null;
+      }
+      if (
+        !applyStreamEvent(session, {
+          type: "op",
+          runId: session.runId,
+          surfaceId: session.surfaceId,
+          baseRevision: 0,
+          seq: ++seq,
+          op,
+        }).accepted
+      ) {
+        throw new BridgeError("invalid");
+      }
+      ops++;
+    }
+    if (!ops) return null;
+    return {
+      intent: { action: "design", spec: finalizeStreamSpec(session).spec },
+    };
+  };
+
+  const fromOps = tryOps(cleaned);
+  if (fromOps) return fromOps;
+
+  // 3. Embedded fenced JSON / NDJSON inside mixed prose + JSON output
+  for (const block of extractEmbeddedJsonBlocks(trimmed)) {
+    try {
+      const parsed = JSON.parse(block);
+      const intent = tryParseIntentCandidate(parsed);
+      if (intent) return { intent };
+    } catch {
+      const blockOps = tryOps(block);
+      if (blockOps) return blockOps;
+    }
+  }
+
+  // 4. Reject raw broken/malicious JSON payloads that failed schema validation
+  if (looksLikeStructuredJsonOrOp(cleaned)) {
+    throw new BridgeError("invalid");
+  }
+
+  // 5. Genuine natural-language / Markdown prose -> lossless answer intent
+  const safeAnswer = sanitizeMarkdownAnswer(trimmed);
+  if (!safeAnswer) throw new BridgeError("invalid");
+  const title = deriveAnswerTitle(
+    safeAnswer,
+    opts.fallbackTitle,
+    opts.fallbackQuery,
+  );
+  return {
+    intent: parsePureIntent({
+      intent: {
+        action: "answer",
+        title,
+        answer: safeAnswer,
+        basis: "solo",
+        evidence: "",
+        reason: "",
+        skills: [],
+      },
+    }),
+  };
 }
 
 export function normalizeUsage(raw: unknown): string | undefined {
@@ -90,66 +325,13 @@ export function normalizeUsage(raw: unknown): string | undefined {
 export function parseIntentOrOpsText(
   content: string,
   lang: "en" | "zh",
+  opts?: { fallbackTitle?: string; fallbackQuery?: string },
 ): { intent: ReturnType<typeof parsePureIntent> } {
-  const cleaned = stripCodeFences(content);
-  if (!cleaned) throw new BridgeError("invalid");
-  try {
-    return { intent: parsePureIntent(JSON.parse(cleaned)) };
-  } catch {
-    const session = createStreamSession({
-      runId: "sync",
-      surfaceId: "00000000-0000-4000-8000-000000000001",
-      baseRevision: 0,
-      lang,
-    });
-    let seq = 1;
-    applyStreamEvent(session, {
-      type: "start",
-      runId: session.runId,
-      surfaceId: session.surfaceId,
-      baseRevision: 0,
-      seq,
-    });
-    let ops = 0;
-    for (const rawLine of cleaned.split("\n")) {
-      const line = rawLine.trim();
-      if (!line || line.startsWith("```")) continue;
-      let obj: unknown;
-      try {
-        obj = JSON.parse(line);
-      } catch {
-        throw new BridgeError("invalid");
-      }
-      const rec =
-        obj && typeof obj === "object" && !Array.isArray(obj)
-          ? (obj as Record<string, unknown>)
-          : null;
-      if (!rec) throw new BridgeError("invalid");
-      let op;
-      try {
-        op = validateStreamOp(rec.type === "op" && "op" in rec ? rec.op : rec);
-      } catch {
-        throw new BridgeError("invalid");
-      }
-      if (
-        !applyStreamEvent(session, {
-          type: "op",
-          runId: session.runId,
-          surfaceId: session.surfaceId,
-          baseRevision: 0,
-          seq: ++seq,
-          op,
-        }).accepted
-      ) {
-        throw new BridgeError("invalid");
-      }
-      ops++;
-    }
-    if (!ops) throw new BridgeError("invalid");
-    return {
-      intent: { action: "design", spec: finalizeStreamSpec(session).spec },
-    };
-  }
+  return coerceModelTextToIntent(content, {
+    lang,
+    fallbackTitle: opts?.fallbackTitle,
+    fallbackQuery: opts?.fallbackQuery,
+  });
 }
 
 export class StreamOpCollector {
@@ -340,13 +522,11 @@ export class StreamOpCollector {
 
     if (!intent) {
       const textCandidate = opts.fallbackText ?? this.fullText;
-      const cleaned = stripCodeFences(textCandidate);
-      if (!cleaned) throw new BridgeError("invalid");
-      try {
-        intent = parsePureIntent(JSON.parse(cleaned));
-      } catch {
-        throw new BridgeError("invalid");
-      }
+      intent = coerceModelTextToIntent(textCandidate, {
+        lang: this.ctx.lang,
+        fallbackTitle: this.data.surfaceContext?.title,
+        fallbackQuery: this.data.text,
+      }).intent;
     }
 
     for (const ev of intentToStreamEvents(

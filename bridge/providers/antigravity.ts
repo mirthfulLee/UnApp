@@ -174,6 +174,7 @@ export function createAntigravityProvider(
             data,
             target,
             {
+              agentId: "antigravity",
               model: effModel,
               effort: effEffort,
               providerId: "antigravity",
@@ -226,6 +227,7 @@ export function createAntigravityProvider(
             data,
             target,
             {
+              agentId: "antigravity",
               model: effModel,
               effort: effEffort,
               providerId: "antigravity",

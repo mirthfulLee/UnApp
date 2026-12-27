@@ -8,7 +8,7 @@ import { local } from "./i18n.ts";
 export const advice = z.strictObject({
   action: z.literal("answer"),
   title: line(52),
-  answer: z.string().trim().min(1).max(700),
+  answer: z.string().trim().min(1).max(4000),
   basis: z.enum(["solo", "requested", "independent_review", "expertise_gap"]),
   evidence: z.string().trim().max(160),
   reason: z.string().trim().max(150),

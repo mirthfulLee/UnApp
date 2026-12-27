@@ -15,10 +15,13 @@
 .decision details section {
   color: var(--sub);
 }
-.decision .question,
-.verdict p {
-  margin: 6px 0;
+.decision .question {
+  margin: 6px 0 10px;
   white-space: pre-wrap;
+}
+.verdict {
+  display: grid;
+  gap: 8px;
 }
 .decision .byline,
 .choiceHead,

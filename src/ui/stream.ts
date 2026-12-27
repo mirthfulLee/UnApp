@@ -150,6 +150,7 @@ export const streamCommitEventSchema = eventObj("commit", {
   pappActions: z.unknown().optional(),
   evolutionMode: z.enum(["refine", "morph"]).optional(),
   proactiveSnapshotTitle: z.string().max(60).optional(),
+  backendSession: z.unknown().optional(),
 });
 export const streamAbortEventSchema = eventObj("abort", {
   reason: z.string().max(160).optional(),
@@ -346,6 +347,7 @@ export type StreamSession = {
   committedPAppActions?: unknown;
   committedEvolutionMode?: "refine" | "morph";
   committedProactiveSnapshotTitle?: string;
+  committedBackendSession?: unknown;
   errorCode?: string;
   errorMessage?: string;
   abortReason?: string;
@@ -872,6 +874,8 @@ export function applyStreamEvent(
         session.committedEvolutionMode = event.evolutionMode;
       if (event.proactiveSnapshotTitle !== undefined)
         session.committedProactiveSnapshotTitle = event.proactiveSnapshotTitle;
+      if (event.backendSession !== undefined)
+        session.committedBackendSession = event.backendSession;
       return { accepted: true, event };
     case "abort":
       session.status = "aborted";

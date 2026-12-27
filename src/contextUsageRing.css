@@ -1,0 +1,86 @@
+.ctxRingWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.ctxRingBtn {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+}
+
+.ctxRingSvg {
+  width: 18px !important;
+  height: 18px !important;
+  display: block;
+}
+
+.ctxRingTrack {
+  stroke: rgba(15, 23, 42, 0.14);
+}
+
+.ctxTone-normal .ctxRingArc {
+  stroke: #475569;
+}
+
+.ctxTone-warn .ctxRingArc {
+  stroke: #d97706;
+}
+
+.ctxTone-high .ctxRingArc {
+  stroke: #e11d48;
+}
+
+.ctxRingPopover {
+  position: fixed;
+  z-index: 1660;
+  min-width: 204px;
+  max-width: min(272px, calc(100vw - 24px));
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: #ffffff;
+  box-shadow:
+    0 12px 30px rgba(15, 23, 42, 0.13),
+    0 2px 6px rgba(15, 23, 42, 0.05);
+  display: grid;
+  gap: 8px;
+  text-align: left;
+}
+
+.ctxRingPopoverSummary {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.ctxRingPopoverHint {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--sub);
+}
+
+.ctxRingResetBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--edge);
+  background: #f7faf8;
+  color: var(--dark);
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.ctxRingResetBtn:hover {
+  background: var(--tint);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--edge));
+}

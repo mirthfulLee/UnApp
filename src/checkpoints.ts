@@ -77,6 +77,7 @@ export function buildTaskSnapshot(task: Task): Record<string, unknown> {
   delete cloned.forkedFrom;
   delete cloned.lastPaAutoSnapshot;
   delete cloned.building;
+  delete cloned.backendSession;
   delete cloned.pin;
   delete cloned.archived;
   delete cloned.position;
@@ -312,6 +313,7 @@ export function materializeCheckpointTask(
   const restored = structuredClone(checkpoint.snapshot) as Task;
   restored.id = liveTask.id;
   restored.checkpoints = liveTask.checkpoints;
+  delete restored.backendSession;
   if (liveTask.forkedFrom) restored.forkedFrom = liveTask.forkedFrom;
   if (restored.kind === "mini") {
     const mini = restored as Mini;

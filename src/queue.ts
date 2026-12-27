@@ -95,6 +95,7 @@ function content({
   modelId,
   effort,
   localDir,
+  backendSession,
   checkpoints,
   forkedFrom,
   lastPaAutoSnapshot,
@@ -195,6 +196,11 @@ export function commitRun(
         ...(now.modelId ? { modelId: now.modelId } : {}),
         ...(now.effort ? { effort: now.effort } : {}),
         ...(now.localDir ? { localDir: now.localDir } : {}),
+        ...(changed.backendSession
+          ? { backendSession: changed.backendSession }
+          : now.backendSession
+            ? { backendSession: now.backendSession }
+            : {}),
         ...(now.checkpoints ? { checkpoints: now.checkpoints } : {}),
         ...(now.forkedFrom ? { forkedFrom: now.forkedFrom } : {}),
         ...(now.lastPaAutoSnapshot && !morphCheck.isMorph
@@ -216,6 +222,12 @@ export function commitRun(
       next.tasks[index] = merged;
     }
     if (before.note !== changed.note) next.tasks[index].note = changed.note;
+    if (
+      changed.backendSession &&
+      !same(before.backendSession, changed.backendSession)
+    ) {
+      next.tasks[index].backendSession = changed.backendSession;
+    }
   }
 
   // If semantic cache reopened an existing task (so shell wasn't replaced), clean up the placeholder shell

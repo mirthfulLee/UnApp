@@ -185,10 +185,15 @@ export function createAcpProvider(
         "localDir" in data ? data.localDir : undefined,
         env,
       );
+      const effectiveAgentId =
+        "agentId" in data && typeof data.agentId === "string" && data.agentId.trim()
+          ? data.agentId.trim()
+          : cfg.agentId;
       return executeAcp(
         data,
         target,
         {
+          agentId: effectiveAgentId,
           model: reqModel ?? cfg.model,
           ...(reqEffort ? { effort: reqEffort } : {}),
           ...(authorizedDir ? { authorizedDir } : {}),
@@ -204,10 +209,12 @@ export function createAcpProvider(
       const reqModel = normalizeModelOverride(data.modelId);
       const reqEffort = normalizeEffortOverride(data.effort);
       const authorizedDir = resolveAuthorizedLocalDir(data.localDir, env);
+      const effectiveAgentId = data.agentId?.trim() || cfg.agentId;
       return streamAcp(
         data,
         target,
         {
+          agentId: effectiveAgentId,
           model: reqModel ?? cfg.model,
           ...(reqEffort ? { effort: reqEffort } : {}),
           ...(authorizedDir ? { authorizedDir } : {}),

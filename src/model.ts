@@ -1,7 +1,7 @@
 import { addDays, format, isValid, parseISO } from "date-fns";
 import { tr } from "./i18n.ts";
 import { blank } from "./personal.ts";
-import type { ReasoningEffort } from "./protocol.ts";
+import type { BackendSessionRef, ReasoningEffort } from "./protocol.ts";
 
 export type Slot = { date: string; start: string; end: string };
 export type Appointment = Slot & { id: string; title: string };
@@ -96,6 +96,7 @@ export type Task = (
   modelId?: string;
   effort?: ReasoningEffort;
   localDir?: string;
+  backendSession?: BackendSessionRef;
   pin?: { kind: "app" | "task" | "view"; read?: string; refresh?: PinRefreshMeta };
   turns?: import("./transcript.ts").Turn[];
   intentKey?: string;
@@ -160,6 +161,7 @@ export function setWindowAgent(
     else delete task.agentId;
     delete task.modelId;
     delete task.effort;
+    delete task.backendSession;
     return;
   }
   if (s.draftAgentId === normalized) return;
@@ -226,8 +228,10 @@ export function setWindowLocalDir(
   if (taskId) {
     const task = s.tasks.find((t) => t.id === taskId);
     if (!task) return;
+    if (task.localDir === normalized) return;
     if (normalized) task.localDir = normalized;
     else delete task.localDir;
+    delete task.backendSession;
     return;
   }
   if (normalized) s.draftLocalDir = normalized;

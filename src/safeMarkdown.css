@@ -1,0 +1,140 @@
+.safeMd {
+  display: grid;
+  gap: 10px;
+  font-size: 14.5px;
+  line-height: 1.72;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.safeMdHead {
+  margin: 6px 0 0;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--dark);
+}
+
+.safeMdH1 {
+  font-size: 18px;
+}
+
+.safeMdH2 {
+  font-size: 16px;
+}
+
+.safeMdH3 {
+  font-size: 15px;
+}
+
+.safeMdH4 {
+  font-size: 14px;
+}
+
+.safeMdPara {
+  margin: 0;
+}
+
+.safeMd strong {
+  font-weight: 650;
+  color: var(--dark);
+}
+
+.safeMdList {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+}
+
+.safeMdList li {
+  line-height: 1.65;
+}
+
+.safeMdQuote {
+  margin: 2px 0;
+  padding: 8px 12px;
+  border-left: 3px solid color-mix(in srgb, var(--accent) 55%, var(--edge));
+  background: rgba(15, 23, 42, 0.03);
+  border-radius: 0 8px 8px 0;
+  color: var(--sub);
+  display: grid;
+  gap: 4px;
+}
+
+.safeMdQuote p {
+  margin: 0;
+}
+
+.safeMdCode {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.88em;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(15, 23, 42, 0.06);
+  color: var(--dark);
+}
+
+.safeMdPre {
+  margin: 2px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #161d1b;
+  color: #e9f2ee;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  overflow-x: auto;
+}
+
+.safeMdMark {
+  padding: 0 3px;
+  border-radius: 4px;
+  background: #fef3c7;
+  color: inherit;
+}
+
+.safeMdLink {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.safeMdLink:hover {
+  color: var(--dark);
+}
+
+.safeMdHr {
+  border: 0;
+  border-top: 1px solid var(--edge);
+  margin: 4px 0;
+}
+
+.safeMdTableWrap {
+  overflow-x: auto;
+  border-radius: 10px;
+  border: 1px solid var(--edge);
+  background: #ffffff;
+}
+
+.safeMdTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.safeMdTable th,
+.safeMdTable td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+
+.safeMdTable th {
+  font-weight: 600;
+  background: #f6f9f8;
+  color: var(--dark);
+}
+
+.safeMdTable tr:last-child td {
+  border-bottom: 0;
+}

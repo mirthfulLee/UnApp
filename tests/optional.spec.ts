@@ -137,7 +137,9 @@ test("Three granted PAs and a legacy enabled lead do not add a planner call to a
     evidence: "",
   });
   expect(calls).toEqual(["intent"]);
-  await expect(p.locator(".decision")).toContainText("Independent answer");
+  await expect(p.locator(".decision .verdict")).toContainText("Baseline answer.");
+  await expect(p.locator(".decision")).not.toContainText("Independent answer");
+  await expect(p.locator(".decision")).not.toContainText("Codex ×");
 });
 test("Solo instructions veto conflicting collaboration suggestions in both languages", async ({
   page: p,
@@ -175,7 +177,7 @@ test("Necessary independent review is explained during work and after reload", a
   expect(calls).toEqual(["intent", "plan", "work", "combine"]);
   await p.reload();
   await expect(p.locator(".routingNote")).toContainText(rationale);
-  await expect(p.locator(".byline").first()).toContainText("Codex × 4");
+  await expect(p.locator(".decision .verdict")).toContainText("Combined recommendation.");
 });
 test("Uncertain rationale or invented evidence cannot trigger a planner", async ({
   page: p,

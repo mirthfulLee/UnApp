@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { ChildProcessByStdio } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
 import {
@@ -19,6 +20,7 @@ import {
   normalizeModelOverride,
   parsePureIntent,
   type Assignment,
+  type BackendSessionRef,
   type Command,
   type ReasoningEffort,
 } from "../src/protocol.ts";
@@ -52,10 +54,17 @@ import {
 import {
   StreamOpCollector,
   buildOptimizedStreamPrompt,
+  coerceModelTextToIntent,
   normalizeUsage,
-  parseIntentOrOpsText,
   stripCodeFences,
 } from "./providers/streamOps.ts";
+import {
+  attachResultBackendSession,
+  buildContinuationPrompt,
+  computeContextUsage,
+  extractRawUsageContextTokens,
+  shouldReuseBackendSession,
+} from "./sessionContext.ts";
 import type {
   ModelProviderId,
   StreamContext,
@@ -64,6 +73,8 @@ import type {
 
 const MAX_OUTPUT_BYTES = 512 * 1024;
 const SAFE_MODEL_RE = /^[a-zA-Z0-9._:/-]{1,120}$/;
+const MAX_POOLED_ACP_SESSIONS = 6;
+const ACP_SESSION_IDLE_TTL_MS = 20 * 60 * 1000;
 
 export const READONLY_ACP_CLIENT_CAPABILITIES: ClientCapabilities = Object.freeze({
   fs: Object.freeze({
@@ -77,7 +88,14 @@ export type AcpRunOptions = {
   model?: string;
   effort?: ReasoningEffort;
   providerId?: ModelProviderId;
+  agentId?: string;
   authorizedDir?: string;
+  reuseSession?: boolean;
+  pappId?: string;
+  resumeSessionId?: string;
+  prevTurnCount?: number;
+  prevUsedTokens?: number;
+  onBackendSession?: (session: BackendSessionRef) => void;
   onPermissionDenied?: (req: RequestPermissionRequest) => void;
 };
 
@@ -220,16 +238,119 @@ function validateStructuredOutput(
   return { intent: parsePureIntent(val) };
 }
 
-async function runAcpSession(
+type AcpTurnSink = {
+  onTextChunk: (text: string) => void;
+  onPermissionDenied?: (req: RequestPermissionRequest) => void;
+  totalTextBytes: number;
+  collectedText: string;
+  streamFault: BridgeError | null;
+  aborted: boolean;
+};
+
+type PooledAcpEntry = {
+  sessionId: string;
+  agentId: string;
+  executable: string;
+  authorizedDirKey: string;
+  pappId?: string;
+  dialect: AcpDialect;
+  cwd: string;
+  cleanupWorkspace: () => Promise<void>;
+  lifeController: AbortController;
+  handle: ReturnType<typeof spawnSandboxedProcess>;
+  conn: ReturnType<ReturnType<typeof client>["connect"]>;
+  onEarlyExit: () => void;
+  activeSink: AcpTurnSink | null;
+  turnCount: number;
+  lastUsedTokens: number;
+  lastUsedAt: number;
+  busy: boolean;
+  disposed: boolean;
+  idleTimer: ReturnType<typeof setTimeout> | null;
+  dispose: () => Promise<void>;
+};
+
+const acpSessionPool = new Map<string, PooledAcpEntry>();
+
+function clearAcpEntryTimer(entry: PooledAcpEntry): void {
+  if (entry.idleTimer) {
+    clearTimeout(entry.idleTimer);
+    entry.idleTimer = null;
+  }
+}
+
+function armAcpEntryTimer(
+  entry: PooledAcpEntry,
+  ttlMs = ACP_SESSION_IDLE_TTL_MS,
+): void {
+  clearAcpEntryTimer(entry);
+  entry.idleTimer = setTimeout(() => {
+    if (acpSessionPool.get(entry.sessionId) === entry) {
+      acpSessionPool.delete(entry.sessionId);
+    }
+    void entry.dispose();
+  }, ttlMs);
+  entry.idleTimer.unref?.();
+}
+
+function pruneAcpSessionPool(): void {
+  while (acpSessionPool.size >= MAX_POOLED_ACP_SESSIONS) {
+    let oldestKey: string | null = null;
+    let oldestTs = Infinity;
+    for (const [k, entry] of acpSessionPool.entries()) {
+      if (entry.busy) continue;
+      if (entry.lastUsedAt < oldestTs) {
+        oldestTs = entry.lastUsedAt;
+        oldestKey = k;
+      }
+    }
+    if (!oldestKey) break;
+    const victim = acpSessionPool.get(oldestKey);
+    acpSessionPool.delete(oldestKey);
+    void victim?.dispose();
+  }
+}
+
+export function getAcpSessionPoolSize(): number {
+  return acpSessionPool.size;
+}
+
+export async function evictAcpSession(filter: {
+  sessionId?: string;
+  pappId?: string;
+  agentId?: string;
+  clearAll?: boolean;
+}): Promise<number> {
+  const targets: PooledAcpEntry[] = [];
+  for (const [key, entry] of acpSessionPool.entries()) {
+    const match =
+      filter.clearAll ||
+      (filter.sessionId && key === filter.sessionId) ||
+      (filter.pappId && entry.pappId === filter.pappId) ||
+      (filter.agentId && !filter.sessionId && !filter.pappId && entry.agentId === filter.agentId);
+    if (match) {
+      acpSessionPool.delete(key);
+      targets.push(entry);
+    }
+  }
+  await Promise.all(targets.map((e) => e.dispose()));
+  return targets.length;
+}
+
+export async function disposeAllAcpSessions(): Promise<void> {
+  await evictAcpSession({ clearAll: true });
+}
+
+async function openAcpConnection(
   target: Extract<ResolvedAcpTarget, { found: true }>,
-  promptText: string,
   opts: AcpRunOptions,
-  callbacks: {
-    onTextChunk: (text: string) => void;
-    onUsage?: (raw: unknown) => void;
-  },
+  effectiveAgentId: string,
+  authorizedDirKey: string,
   signal: AbortSignal,
-): Promise<{ stopReason?: string; stderrText: string }> {
+): Promise<{
+  entry: PooledAcpEntry;
+  supportsLoadSession: boolean;
+}> {
   signal.throwIfAborted();
   const dialect = getAcpDialect(target.dialectId);
   const workspace = await resolveReadOnlyWorkspaceCwd(
@@ -246,227 +367,511 @@ async function runAcpSession(
     ? dialect.prepareEnv(target.environment)
     : target.environment;
 
-  let activeSessionId: string | null = null;
-  let totalTextBytes = 0;
-  let streamFault: BridgeError | null = null;
-  let aborted = false;
+  const lifeController = new AbortController();
+  const handle = spawnSandboxedProcess({
+    executable: target.executable,
+    args: launchArgs,
+    cwd: workspace.cwd,
+    env: launchEnv,
+    signal: lifeController.signal,
+    stdinMode: "pipe",
+  });
 
-  let connRef: ReturnType<ReturnType<typeof client>["connect"]> | null = null;
+  const { writable, readable } = createChildWebStreams(handle.child);
+  const stream = ndJsonStream(writable, readable);
 
-  try {
-    const handle = spawnSandboxedProcess({
-      executable: target.executable,
-      args: launchArgs,
-      cwd: workspace.cwd,
-      env: launchEnv,
-      signal,
-      stdinMode: "pipe",
-      onAbort: async () => {
-        aborted = true;
-        const sid = activeSessionId;
-        if (sid && connRef) {
-          await connRef.agent
-            .notify(methods.agent.session.cancel, { sessionId: sid })
-            .catch(() => {});
-          await Promise.race([
-            handle.closed,
-            new Promise((r) => setTimeout(r, 150)),
-          ]);
-        }
-        connRef?.close(new Error("Aborted"));
-      },
+  const denyMethod = (methodName: string) => () => {
+    throw RequestError.methodNotFound(methodName);
+  };
+
+  let entryRef!: PooledAcpEntry;
+
+  const app = client({ name: "unapp-acp-host" })
+    .onRequest(methods.client.session.requestPermission, ({ params }) => {
+      entryRef?.activeSink?.onPermissionDenied?.(params);
+      return denyAcpPermissionRequest(params);
+    })
+    .onRequest(
+      methods.client.fs.readTextFile,
+      denyMethod(methods.client.fs.readTextFile),
+    )
+    .onRequest(
+      methods.client.fs.writeTextFile,
+      denyMethod(methods.client.fs.writeTextFile),
+    )
+    .onRequest(
+      methods.client.terminal.create,
+      denyMethod(methods.client.terminal.create),
+    )
+    .onRequest(
+      methods.client.terminal.output,
+      denyMethod(methods.client.terminal.output),
+    )
+    .onRequest(
+      methods.client.terminal.kill,
+      denyMethod(methods.client.terminal.kill),
+    )
+    .onRequest(
+      methods.client.terminal.release,
+      denyMethod(methods.client.terminal.release),
+    )
+    .onRequest(
+      methods.client.terminal.waitForExit,
+      denyMethod(methods.client.terminal.waitForExit),
+    )
+    .onRequest(
+      methods.client.elicitation.create,
+      denyMethod(methods.client.elicitation.create),
+    )
+    .onNotification(methods.client.session.update, ({ params }) => {
+      const sink = entryRef?.activeSink;
+      if (!sink || sink.aborted || sink.streamFault) return;
+      const text = dialect.extractTextChunk
+        ? dialect.extractTextChunk(params.update)
+        : null;
+      if (!text) return;
+      sink.totalTextBytes += Buffer.byteLength(text, "utf8");
+      if (sink.totalTextBytes > MAX_OUTPUT_BYTES) {
+        sink.streamFault = new BridgeError("invalid");
+        handle.kill();
+        return;
+      }
+      sink.collectedText += text;
+      try {
+        sink.onTextChunk(text);
+      } catch (err) {
+        sink.streamFault =
+          err instanceof BridgeError ? err : new BridgeError("invalid");
+        handle.kill();
+      }
     });
 
-    const { writable, readable } = createChildWebStreams(handle.child);
-    const stream = ndJsonStream(writable, readable);
-
-    const denyMethod = (methodName: string) => () => {
-      throw RequestError.methodNotFound(methodName);
-    };
-
-    const app = client({ name: "unapp-acp-host" })
-      .onRequest(methods.client.session.requestPermission, ({ params }) => {
-        opts.onPermissionDenied?.(params);
-        return denyAcpPermissionRequest(params);
-      })
-      .onRequest(
-        methods.client.fs.readTextFile,
-        denyMethod(methods.client.fs.readTextFile),
-      )
-      .onRequest(
-        methods.client.fs.writeTextFile,
-        denyMethod(methods.client.fs.writeTextFile),
-      )
-      .onRequest(
-        methods.client.terminal.create,
-        denyMethod(methods.client.terminal.create),
-      )
-      .onRequest(
-        methods.client.terminal.output,
-        denyMethod(methods.client.terminal.output),
-      )
-      .onRequest(
-        methods.client.terminal.kill,
-        denyMethod(methods.client.terminal.kill),
-      )
-      .onRequest(
-        methods.client.terminal.release,
-        denyMethod(methods.client.terminal.release),
-      )
-      .onRequest(
-        methods.client.terminal.waitForExit,
-        denyMethod(methods.client.terminal.waitForExit),
-      )
-      .onRequest(
-        methods.client.elicitation.create,
-        denyMethod(methods.client.elicitation.create),
-      )
-      .onNotification(methods.client.session.update, ({ params }) => {
-        if (aborted || streamFault) return;
-        const text = dialect.extractTextChunk
-          ? dialect.extractTextChunk(params.update)
-          : null;
-        if (!text) return;
-        totalTextBytes += Buffer.byteLength(text, "utf8");
-        if (totalTextBytes > MAX_OUTPUT_BYTES) {
-          streamFault = new BridgeError("invalid");
-          handle.kill();
-          return;
-        }
-        try {
-          callbacks.onTextChunk(text);
-        } catch (err) {
-          streamFault =
-            err instanceof BridgeError ? err : new BridgeError("invalid");
-          handle.kill();
-        }
-      });
-
-    const conn = app.connect(stream);
-    connRef = conn;
-
-    const onEarlyExit = () => {
-      conn.close(new Error("ACP agent exited unexpectedly"));
-    };
-    handle.child.once("close", onEarlyExit);
-
-    try {
-      const initRes = await Promise.race([
-        conn.agent.request(methods.agent.initialize, {
-          protocolVersion: PROTOCOL_VERSION,
-          clientCapabilities: READONLY_ACP_CLIENT_CAPABILITIES,
-          clientInfo: {
-            name: "unapp",
-            title: "UnApp Read-Only UI Planner",
-            version: "0.1.0",
-          },
-        }),
-        handle.spawnError,
-      ]);
-
-      if (signal.aborted) throw new BridgeError("timeout");
-
-      const newSessionRes = await conn.agent.request(
-        methods.agent.session.new,
-        buildAcpSessionNewParams(workspace.cwd),
-      );
-      activeSessionId = newSessionRes.sessionId;
-
-      const safeModel = normalizeModelOverride(opts.model);
-      const safeEffort = normalizeEffortOverride(opts.effort);
-      if (safeModel || safeEffort) {
-        const resolved = resolveAcpModelAndEffort({
-          requestedModel: safeModel,
-          requestedEffort: safeEffort,
-          sessionNewResult: newSessionRes,
-        });
-        const hasSessionCaps = Boolean(
-          initRes.agentCapabilities?.sessionCapabilities,
-        );
-        if (resolved.modelConfigId && resolved.configModelValue) {
-          await conn.agent
-            .request(methods.agent.session.setConfigOption, {
-              sessionId: activeSessionId,
-              configId: resolved.modelConfigId,
-              value: resolved.configModelValue,
-            })
-            .catch(() => {
-              /* optional model override not supported by all ACP agents */
-            });
-        } else if (resolved.protocolModelId) {
-          let appliedModel = false;
-          try {
-            await conn.agent.request(
-              "session/set_model" as never,
-              {
-                sessionId: activeSessionId,
-                modelId: resolved.protocolModelId,
-              } as never,
-            );
-            appliedModel = true;
-          } catch {
-            /* agent may not implement session/set_model; try set_config_option fallback */
-          }
-          if (!appliedModel && (newSessionRes.configOptions?.length || hasSessionCaps)) {
-            await conn.agent
-              .request(methods.agent.session.setConfigOption, {
-                sessionId: activeSessionId,
-                configId: "model",
-                value: resolved.protocolModelId,
-              })
-              .catch(() => {
-                /* optional model override not supported by all ACP agents */
-              });
-          }
-        }
-        if (resolved.effortConfigId && resolved.configEffortValue) {
-          await conn.agent
-            .request(methods.agent.session.setConfigOption, {
-              sessionId: activeSessionId,
-              configId: resolved.effortConfigId,
-              value: resolved.configEffortValue,
-            })
-            .catch(() => {
-              /* optional reasoning effort override not supported by all ACP agents */
-            });
-        }
+  const conn = app.connect(stream);
+  const onEarlyExit = () => {
+    if (entryRef) {
+      entryRef.disposed = true;
+      clearAcpEntryTimer(entryRef);
+      if (entryRef.sessionId && acpSessionPool.get(entryRef.sessionId) === entryRef) {
+        acpSessionPool.delete(entryRef.sessionId);
       }
-
-      if (signal.aborted) throw new BridgeError("timeout");
-
-      const promptRes = await conn.agent.request(methods.agent.session.prompt, {
-        sessionId: activeSessionId,
-        prompt: [{ type: "text", text: promptText }],
-      });
-
-      await new Promise((r) => setImmediate(r));
-
-      if (streamFault) throw streamFault;
-      const rawUsage = dialect.extractUsage
-        ? dialect.extractUsage(promptRes._meta)
-        : undefined;
-      if (rawUsage !== undefined) {
-        callbacks.onUsage?.(rawUsage);
-      }
-
-      return { stopReason: promptRes.stopReason, stderrText: handle.getStderr() };
-    } catch (err) {
-      if (streamFault) throw streamFault;
-      if (signal.aborted || aborted) throw new BridgeError("timeout");
-      if (err instanceof BridgeError) throw err;
-      const errText =
-        (err instanceof Error ? err.message : String(err ?? "")) +
-        "\n" +
-        handle.getStderr();
-      if (/ENOENT|spawn/i.test(errText)) throw new BridgeError("unavailable");
-      throw new BridgeError(classifyWithDialect(dialect, errText));
-    } finally {
-      handle.child.removeListener("close", onEarlyExit);
-      conn.close();
-      await handle.dispose();
     }
+    conn.close(new Error("ACP agent exited unexpectedly"));
+  };
+  handle.child.once("close", onEarlyExit);
+
+  const dispose = async () => {
+    clearAcpEntryTimer(entryRef);
+    if (entryRef.sessionId && acpSessionPool.get(entryRef.sessionId) === entryRef) {
+      acpSessionPool.delete(entryRef.sessionId);
+    }
+    if (entryRef.disposed) {
+      await workspace.cleanup().catch(() => {});
+      return;
+    }
+    entryRef.disposed = true;
+    handle.child.removeListener("close", onEarlyExit);
+    lifeController.abort();
+    conn.close();
+    await handle.dispose().catch(() => {});
+    await workspace.cleanup().catch(() => {});
+  };
+
+  entryRef = {
+    sessionId: "",
+    agentId: effectiveAgentId,
+    executable: target.executable,
+    authorizedDirKey,
+    pappId: opts.pappId,
+    dialect,
+    cwd: workspace.cwd,
+    cleanupWorkspace: workspace.cleanup,
+    lifeController,
+    handle,
+    conn,
+    onEarlyExit,
+    activeSink: null,
+    turnCount: 0,
+    lastUsedTokens: 0,
+    lastUsedAt: Date.now(),
+    busy: false,
+    disposed: false,
+    idleTimer: null,
+    dispose,
+  };
+
+  const onInitAbort = () => {
+    void dispose();
+  };
+  signal.addEventListener("abort", onInitAbort, { once: true });
+  try {
+    const initRes = await Promise.race([
+      conn.agent.request(methods.agent.initialize, {
+        protocolVersion: PROTOCOL_VERSION,
+        clientCapabilities: READONLY_ACP_CLIENT_CAPABILITIES,
+        clientInfo: {
+          name: "unapp",
+          title: "UnApp Read-Only UI Planner",
+          version: "0.1.0",
+        },
+      }),
+      handle.spawnError,
+    ]);
+    if (signal.aborted) throw new BridgeError("timeout");
+    const supportsLoadSession = Boolean(initRes.agentCapabilities?.loadSession);
+    return { entry: entryRef, supportsLoadSession };
+  } catch (err) {
+    await dispose();
+    if (signal.aborted) throw new BridgeError("timeout");
+    if (err instanceof BridgeError) throw err;
+    const errText =
+      (err instanceof Error ? err.message : String(err ?? "")) +
+      "\n" +
+      handle.getStderr();
+    if (/ENOENT|spawn/i.test(errText)) throw new BridgeError("unavailable");
+    throw new BridgeError(classifyWithDialect(dialect, errText));
   } finally {
-    await workspace.cleanup();
+    signal.removeEventListener("abort", onInitAbort);
+  }
+}
+
+async function configureAcpModelAndEffort(
+  entry: PooledAcpEntry,
+  sessionNewResult: Awaited<
+    ReturnType<PooledAcpEntry["conn"]["agent"]["request"]>
+  >,
+  opts: AcpRunOptions,
+): Promise<void> {
+  const safeModel = normalizeModelOverride(opts.model);
+  const safeEffort = normalizeEffortOverride(opts.effort);
+  if (!safeModel && !safeEffort) return;
+  const newRes = sessionNewResult as {
+    sessionId: string;
+    configOptions?: Array<{ id?: string; category?: string; options?: unknown[] }>;
+    models?: { availableModels?: Array<{ modelId?: string }> };
+  };
+  const resolved = resolveAcpModelAndEffort({
+    requestedModel: safeModel,
+    requestedEffort: safeEffort,
+    sessionNewResult: newRes as never,
+  });
+  if (resolved.modelConfigId && resolved.configModelValue) {
+    await entry.conn.agent
+      .request(methods.agent.session.setConfigOption, {
+        sessionId: entry.sessionId,
+        configId: resolved.modelConfigId,
+        value: resolved.configModelValue,
+      })
+      .catch(() => {});
+  } else if (resolved.protocolModelId) {
+    let appliedModel = false;
+    try {
+      await entry.conn.agent.request(
+        "session/set_model" as never,
+        {
+          sessionId: entry.sessionId,
+          modelId: resolved.protocolModelId,
+        } as never,
+      );
+      appliedModel = true;
+    } catch {
+      /* agent may not implement session/set_model */
+    }
+    if (!appliedModel && newRes.configOptions?.length) {
+      await entry.conn.agent
+        .request(methods.agent.session.setConfigOption, {
+          sessionId: entry.sessionId,
+          configId: "model",
+          value: resolved.protocolModelId,
+        })
+        .catch(() => {});
+    }
+  }
+  if (resolved.effortConfigId && resolved.configEffortValue) {
+    await entry.conn.agent
+      .request(methods.agent.session.setConfigOption, {
+        sessionId: entry.sessionId,
+        configId: resolved.effortConfigId,
+        value: resolved.configEffortValue,
+      })
+      .catch(() => {});
+  }
+}
+
+async function promptAcpEntry(
+  entry: PooledAcpEntry,
+  promptText: string,
+  opts: AcpRunOptions,
+  callbacks: {
+    onTextChunk: (text: string) => void;
+    onUsage?: (raw: unknown) => void;
+  },
+  signal: AbortSignal,
+): Promise<{
+  stopReason?: string;
+  stderrText: string;
+  collectedText: string;
+  rawUsage?: unknown;
+}> {
+  signal.throwIfAborted();
+  clearAcpEntryTimer(entry);
+  entry.busy = true;
+
+  const sink: AcpTurnSink = {
+    onTextChunk: callbacks.onTextChunk,
+    onPermissionDenied: opts.onPermissionDenied,
+    totalTextBytes: 0,
+    collectedText: "",
+    streamFault: null,
+    aborted: false,
+  };
+  entry.activeSink = sink;
+
+  const onAbort = () => {
+    sink.aborted = true;
+    void (async () => {
+      if (entry.sessionId) {
+        await entry.conn.agent
+          .notify(methods.agent.session.cancel, { sessionId: entry.sessionId })
+          .catch(() => {});
+        await Promise.race([
+          entry.handle.closed,
+          new Promise((r) => setTimeout(r, 150)),
+        ]);
+      }
+      await entry.dispose();
+    })();
+  };
+  signal.addEventListener("abort", onAbort, { once: true });
+
+  try {
+    const promptRes = await entry.conn.agent.request(
+      methods.agent.session.prompt,
+      {
+        sessionId: entry.sessionId,
+        prompt: [{ type: "text", text: promptText }],
+      },
+    );
+
+    await new Promise((r) => setImmediate(r));
+
+    if (sink.streamFault) throw sink.streamFault;
+    if (signal.aborted || sink.aborted) throw new BridgeError("timeout");
+    const rawUsage = entry.dialect.extractUsage
+      ? entry.dialect.extractUsage(promptRes._meta)
+      : undefined;
+    if (rawUsage !== undefined) {
+      callbacks.onUsage?.(rawUsage);
+    }
+
+    entry.turnCount += 1;
+    entry.lastUsedAt = Date.now();
+    return {
+      stopReason: promptRes.stopReason,
+      stderrText: entry.handle.getStderr(),
+      collectedText: sink.collectedText,
+      rawUsage,
+    };
+  } catch (err) {
+    if (sink.streamFault) throw sink.streamFault;
+    if (signal.aborted || sink.aborted) throw new BridgeError("timeout");
+    if (err instanceof BridgeError) throw err;
+    const errText =
+      (err instanceof Error ? err.message : String(err ?? "")) +
+      "\n" +
+      entry.handle.getStderr();
+    if (/ENOENT|spawn/i.test(errText)) throw new BridgeError("unavailable");
+    throw new BridgeError(classifyWithDialect(entry.dialect, errText));
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+    entry.activeSink = null;
+    entry.busy = false;
+  }
+}
+
+async function runAcpSession(
+  target: Extract<ResolvedAcpTarget, { found: true }>,
+  promptText: string,
+  opts: AcpRunOptions,
+  callbacks: {
+    onTextChunk: (text: string) => void;
+    onUsage?: (raw: unknown) => void;
+  },
+  signal: AbortSignal,
+  continuationPromptText?: string,
+): Promise<{
+  stopReason?: string;
+  stderrText: string;
+  sessionId: string;
+  reusedSession: boolean;
+  backendSession?: BackendSessionRef;
+}> {
+  signal.throwIfAborted();
+  const effectiveAgentId = opts.agentId || opts.providerId || target.agentId || "acp";
+  const authorizedDirKey = opts.authorizedDir?.trim() || "";
+  const wantsPersist = Boolean(opts.reuseSession);
+
+  const buildSessionRef = (
+    sessionId: string,
+    turnCount: number,
+    rawUsage: unknown,
+    promptChars: number,
+    responseChars: number,
+    prevUsedTokens: number,
+  ): BackendSessionRef => {
+    const extracted = extractRawUsageContextTokens(rawUsage);
+    const contextUsage = computeContextUsage({
+      usedTokens: extracted.usedTokens,
+      modelContextWindow: extracted.modelContextWindow,
+      agentId: effectiveAgentId,
+      modelId: opts.model,
+      promptChars,
+      responseChars,
+      prevUsedTokens,
+    });
+    return {
+      agentId: effectiveAgentId,
+      sessionId,
+      turnCount,
+      updatedAt: Date.now(),
+      contextUsage,
+    };
+  };
+
+  // Path 1: Warm pool hit (strict agentId + executable + authorizedDir isolation!)
+  if (wantsPersist && opts.resumeSessionId) {
+    const pooled = acpSessionPool.get(opts.resumeSessionId);
+    if (
+      pooled &&
+      !pooled.disposed &&
+      !pooled.busy &&
+      pooled.agentId === effectiveAgentId &&
+      pooled.executable === target.executable &&
+      pooled.authorizedDirKey === authorizedDirKey
+    ) {
+      const turnPrompt = continuationPromptText ?? promptText;
+      try {
+        const res = await promptAcpEntry(
+          pooled,
+          turnPrompt,
+          opts,
+          callbacks,
+          signal,
+        );
+        const sessionRef = buildSessionRef(
+          pooled.sessionId,
+          pooled.turnCount,
+          res.rawUsage,
+          turnPrompt.length,
+          res.collectedText.length,
+          pooled.lastUsedTokens || opts.prevUsedTokens || 0,
+        );
+        pooled.lastUsedTokens =
+          sessionRef.contextUsage?.usedTokens ?? pooled.lastUsedTokens;
+        armAcpEntryTimer(pooled);
+        return {
+          stopReason: res.stopReason,
+          stderrText: res.stderrText,
+          sessionId: pooled.sessionId,
+          reusedSession: true,
+          backendSession: sessionRef,
+        };
+      } catch (err) {
+        await pooled.dispose();
+        if (signal.aborted) throw new BridgeError("timeout");
+        if (
+          err instanceof BridgeError &&
+          (err.code === "invalid" || err.code === "login" || err.code === "limit")
+        ) {
+          throw err;
+        }
+        // Fall through to cold load / graceful re-hydration rebuild
+      }
+    } else if (pooled && (pooled.authorizedDirKey !== authorizedDirKey || pooled.agentId !== effectiveAgentId)) {
+      // Directory or agent changed: evict stale sandboxed session immediately
+      await pooled.dispose();
+    }
+  }
+
+  // Path 2 / 3: Open new connection (optionally trying session/load first, else fresh session/new)
+  const { entry, supportsLoadSession } = await openAcpConnection(
+    target,
+    opts,
+    effectiveAgentId,
+    authorizedDirKey,
+    signal,
+  );
+
+  let usedPrompt = promptText;
+  let reusedSession = false;
+
+  try {
+    if (wantsPersist && opts.resumeSessionId && supportsLoadSession) {
+      try {
+        await entry.conn.agent.request(methods.agent.session.load, {
+          sessionId: opts.resumeSessionId,
+          cwd: entry.cwd,
+          mcpServers: [],
+        });
+        entry.sessionId = opts.resumeSessionId;
+        entry.turnCount = Math.max(0, opts.prevTurnCount ?? 1);
+        usedPrompt = continuationPromptText ?? promptText;
+        reusedSession = true;
+      } catch {
+        // session/load failed -> Graceful Re-hydration Fallback via session/new below
+        reusedSession = false;
+      }
+    }
+
+    if (!entry.sessionId) {
+      const newSessionRes = await entry.conn.agent.request(
+        methods.agent.session.new,
+        buildAcpSessionNewParams(entry.cwd),
+      );
+      entry.sessionId = newSessionRes.sessionId;
+      await configureAcpModelAndEffort(entry, newSessionRes, opts);
+      usedPrompt = promptText;
+      reusedSession = false;
+    }
+
+    if (signal.aborted) throw new BridgeError("timeout");
+
+    const res = await promptAcpEntry(entry, usedPrompt, opts, callbacks, signal);
+
+    if (wantsPersist) {
+      if (opts.pappId) {
+        await evictAcpSession({ pappId: opts.pappId });
+      }
+      const sessionRef = buildSessionRef(
+        entry.sessionId,
+        entry.turnCount,
+        res.rawUsage,
+        usedPrompt.length,
+        res.collectedText.length,
+        reusedSession ? (opts.prevUsedTokens ?? 0) : 0,
+      );
+      entry.lastUsedTokens = sessionRef.contextUsage?.usedTokens ?? 0;
+      pruneAcpSessionPool();
+      acpSessionPool.set(entry.sessionId, entry);
+      armAcpEntryTimer(entry);
+      return {
+        stopReason: res.stopReason,
+        stderrText: res.stderrText,
+        sessionId: entry.sessionId,
+        reusedSession,
+        backendSession: sessionRef,
+      };
+    }
+
+    await entry.dispose();
+    return {
+      stopReason: res.stopReason,
+      stderrText: res.stderrText,
+      sessionId: entry.sessionId,
+      reusedSession: false,
+    };
+  } catch (err) {
+    await entry.dispose();
+    throw err;
   }
 }
 
@@ -503,6 +908,8 @@ export function buildClaudeCliArgs(opts: {
   model?: string;
   effort?: ReasoningEffort;
   authorizedDir?: string;
+  sessionId?: string;
+  resume?: boolean;
 }): string[] {
   const authorizedDir = opts.authorizedDir?.trim();
   const args = [
@@ -517,6 +924,13 @@ export function buildClaudeCliArgs(opts: {
     "--json-schema",
     opts.schemaJson,
   ];
+  if (opts.sessionId) {
+    if (opts.resume) {
+      args.push("--resume", opts.sessionId);
+    } else {
+      args.push("--session-id", opts.sessionId);
+    }
+  }
   const model = normalizeModelOverride(opts.model);
   if (model && SAFE_MODEL_RE.test(model)) {
     args.push("--model", model);
@@ -526,6 +940,77 @@ export function buildClaudeCliArgs(opts: {
     args.push("--effort", effort);
   }
   return args;
+}
+
+async function runClaudeCliProcess(opts: {
+  executable: string;
+  environment: AcpEnvironment;
+  cwd: string;
+  authorizedDir?: string;
+  prompt: string;
+  schemaJson: string;
+  model?: string;
+  effort?: ReasoningEffort;
+  sessionId?: string;
+  resume?: boolean;
+  signal: AbortSignal;
+  onLine: (parsed: NonNullable<ReturnType<typeof parseAgyStreamJsonLine>>) => void;
+}): Promise<{
+  code: number | null;
+  stderr: string;
+  overflowed: boolean;
+}> {
+  const argv = buildClaudeCliArgs({
+    prompt: opts.prompt,
+    schemaJson: opts.schemaJson,
+    model: opts.model,
+    effort: opts.effort,
+    authorizedDir: opts.authorizedDir,
+    sessionId: opts.sessionId,
+    resume: opts.resume,
+  });
+  const handle = spawnSandboxedProcess({
+    executable: opts.executable,
+    args: argv,
+    cwd: opts.cwd,
+    env: opts.environment,
+    signal: opts.signal,
+    stdinMode: "close",
+  });
+
+  let buffer = "";
+  let totalBytes = 0;
+  let overflowed = false;
+
+  const consumeLine = (line: string) => {
+    const parsed = parseAgyStreamJsonLine(line);
+    if (parsed) opts.onLine(parsed);
+  };
+
+  handle.child.stdout.setEncoding("utf8");
+  handle.child.stdout.on("data", (chunk: string) => {
+    totalBytes += Buffer.byteLength(chunk, "utf8");
+    if (totalBytes > MAX_OUTPUT_BYTES) {
+      overflowed = true;
+      handle.kill();
+      return;
+    }
+    buffer += chunk;
+    for (
+      let nl = buffer.indexOf("\n");
+      nl !== -1;
+      nl = buffer.indexOf("\n")
+    ) {
+      const line = buffer.slice(0, nl);
+      buffer = buffer.slice(nl + 1);
+      consumeLine(line);
+    }
+  });
+
+  const code = await handle.closed;
+  await handle.dispose();
+  if (buffer.trim()) consumeLine(buffer);
+  return { code, stderr: handle.getStderr(), overflowed };
 }
 
 async function executeClaudeCli(
@@ -540,111 +1025,159 @@ async function executeClaudeCli(
   const batch = !pappReq && "evidence" in data ? data : undefined;
   const delegating = !pappReq && "brief" in data;
   const dialect = getAcpDialect("claude");
+  const isCommand = shouldReuseBackendSession(data);
+  const cmdData = isCommand ? data : undefined;
+  const wantsPersist = opts.reuseSession ?? isCommand;
+  const resumeId =
+    wantsPersist
+      ? (opts.resumeSessionId ??
+          (cmdData?.backendSession?.agentId === "claude"
+            ? cmdData.backendSession.sessionId
+            : undefined))
+      : undefined;
 
   const workspace = await resolveReadOnlyWorkspaceCwd(
     opts.authorizedDir,
     "unapp-claude-run-",
   );
   try {
-    const argv = buildClaudeCliArgs({
-      prompt: buildPromptForData(data),
-      schemaJson: buildIntentSchemaJson(data),
-      model: opts.model,
-      effort: opts.effort,
-      authorizedDir: workspace.isAuthorizedDir ? workspace.cwd : undefined,
-    });
-    const handle = spawnSandboxedProcess({
-      executable: target.executable,
-      args: argv,
-      cwd: workspace.cwd,
-      env: target.environment,
-      signal,
-      stdinMode: "close",
-    });
+    const schemaJson = buildIntentSchemaJson(data);
+    const fullPrompt = buildPromptForData(data);
+    const continuationPrompt = cmdData
+      ? buildContinuationPrompt(cmdData, { mode: "intent" })
+      : fullPrompt;
+
     reportUsage?.("unknown");
 
-    let buffer = "";
-    let totalBytes = 0;
-    let overflowed = false;
-    let deltaText = "";
-    let lastAssistantText = "";
-    let structuredOutput: unknown;
-    let resultText: string | undefined;
-    let streamError: string | undefined;
-    let measuredUsage: string | undefined;
+    const attempt = async (sessionId: string | undefined, resume: boolean, promptText: string) => {
+      let deltaText = "";
+      let lastAssistantText = "";
+      let structuredOutput: unknown;
+      let resultText: string | undefined;
+      let streamError: string | undefined;
+      let measuredUsage: string | undefined;
+      let latestRawUsage: unknown;
 
-    const handleLine = (line: string) => {
-      const parsed = parseAgyStreamJsonLine(line);
-      if (!parsed) return;
-      const u = normalizeUsage(parsed.usage);
-      if (u) {
-        measuredUsage = u;
-        reportUsage?.(u);
-      }
-      if (parsed.errorMessage) {
-        streamError = parsed.errorMessage;
-        return;
-      }
-      if (parsed.textDelta) deltaText += parsed.textDelta;
-      if (parsed.assistantText) lastAssistantText = parsed.assistantText;
-      if (parsed.structuredOutput !== undefined)
-        structuredOutput = parsed.structuredOutput;
-      if (parsed.resultText !== undefined) resultText = parsed.resultText;
+      const proc = await runClaudeCliProcess({
+        executable: target.executable,
+        environment: target.environment,
+        cwd: workspace.cwd,
+        authorizedDir: workspace.isAuthorizedDir ? workspace.cwd : undefined,
+        prompt: promptText,
+        schemaJson,
+        model: opts.model,
+        effort: opts.effort,
+        sessionId,
+        resume,
+        signal,
+        onLine: (parsed) => {
+          if (parsed.usage) {
+            latestRawUsage = parsed.usage;
+            const u = normalizeUsage(parsed.usage);
+            if (u) {
+              measuredUsage = u;
+              reportUsage?.(u);
+            }
+          }
+          if (parsed.errorMessage) {
+            streamError = parsed.errorMessage;
+            return;
+          }
+          if (parsed.textDelta) deltaText += parsed.textDelta;
+          if (parsed.assistantText) lastAssistantText = parsed.assistantText;
+          if (parsed.structuredOutput !== undefined)
+            structuredOutput = parsed.structuredOutput;
+          if (parsed.resultText !== undefined) resultText = parsed.resultText;
+        },
+      });
+      return {
+        ...proc,
+        deltaText,
+        lastAssistantText,
+        structuredOutput,
+        resultText,
+        streamError,
+        measuredUsage,
+        latestRawUsage,
+        promptChars: promptText.length,
+      };
     };
 
-    handle.child.stdout.setEncoding("utf8");
-    handle.child.stdout.on("data", (chunk: string) => {
-      totalBytes += Buffer.byteLength(chunk, "utf8");
-      if (totalBytes > MAX_OUTPUT_BYTES) {
-        overflowed = true;
-        handle.kill();
-        return;
-      }
-      buffer += chunk;
-      for (
-        let nl = buffer.indexOf("\n");
-        nl !== -1;
-        nl = buffer.indexOf("\n")
-      ) {
-        const line = buffer.slice(0, nl);
-        buffer = buffer.slice(nl + 1);
-        handleLine(line);
-      }
-    });
+    let usedSessionId = wantsPersist ? (resumeId || randomUUID()) : undefined;
+    let usedResume = Boolean(wantsPersist && resumeId);
+    let res = await attempt(
+      usedSessionId,
+      usedResume,
+      usedResume ? continuationPrompt : fullPrompt,
+    );
 
-    const code = await handle.closed;
-    await handle.dispose();
-    if (buffer.trim()) handleLine(buffer);
-    if (measuredUsage) reportUsage?.(measuredUsage);
+    // Graceful Re-hydration Fallback if `--resume` fails
+    if (
+      usedResume &&
+      !signal.aborted &&
+      (res.code !== 0 || Boolean(res.streamError))
+    ) {
+      usedSessionId = randomUUID();
+      usedResume = false;
+      res = await attempt(usedSessionId, false, fullPrompt);
+    }
+
+    if (res.measuredUsage) reportUsage?.(res.measuredUsage);
     if (signal.aborted) throw new BridgeError("timeout");
-    if (overflowed) throw new BridgeError("invalid");
-    if (streamError)
-      throw new BridgeError(classifyWithDialect(dialect, streamError));
-    if (code !== 0)
-      throw new BridgeError(classifyWithDialect(dialect, handle.getStderr()));
+    if (res.overflowed) throw new BridgeError("invalid");
+    if (res.streamError)
+      throw new BridgeError(classifyWithDialect(dialect, res.streamError));
+    if (res.code !== 0)
+      throw new BridgeError(classifyWithDialect(dialect, res.stderr));
 
-    if (structuredOutput !== undefined) {
+    const candidateText = res.resultText || res.lastAssistantText || res.deltaText;
+    let out: unknown;
+    if (res.structuredOutput !== undefined) {
       try {
-        return validateStructuredOutput(data, structuredOutput);
+        out = validateStructuredOutput(data, res.structuredOutput);
       } catch {
         throw new BridgeError("invalid");
       }
+    } else {
+      if (!candidateText.trim()) throw new BridgeError("invalid");
+      const cleaned = stripCodeFences(candidateText);
+      try {
+        out = validateStructuredOutput(data, JSON.parse(cleaned));
+      } catch {
+        if (!pappReq && !collaboration && !delegating && !batch) {
+          out = coerceModelTextToIntent(candidateText, {
+            lang: "lang" in data && data.lang === "zh" ? "zh" : "en",
+            fallbackTitle: "surfaceContext" in data ? data.surfaceContext?.title : undefined,
+            fallbackQuery: "text" in data ? data.text : undefined,
+          });
+        } else {
+          throw new BridgeError("invalid");
+        }
+      }
     }
 
-    const candidateText = resultText || lastAssistantText || deltaText;
-    if (!candidateText.trim()) throw new BridgeError("invalid");
-    const cleaned = stripCodeFences(candidateText);
-    try {
-      return validateStructuredOutput(data, JSON.parse(cleaned));
-    } catch {
-      if (!pappReq && !collaboration && !delegating && !batch) {
-        return parseIntentOrOpsText(
-          cleaned,
-          "lang" in data && data.lang === "zh" ? "zh" : "en",
-        );
-      }
-      throw new BridgeError("invalid");
+    if (wantsPersist && usedSessionId) {
+      const extracted = extractRawUsageContextTokens(res.latestRawUsage);
+      const contextUsage = computeContextUsage({
+        usedTokens: extracted.usedTokens,
+        modelContextWindow: extracted.modelContextWindow,
+        agentId: "claude",
+        modelId: opts.model,
+        promptChars: res.promptChars,
+        responseChars: candidateText.length,
+        prevUsedTokens: usedResume ? (opts.prevUsedTokens ?? cmdData?.backendSession?.usedTokens ?? 0) : 0,
+      });
+      const sessionRef: BackendSessionRef = {
+        agentId: "claude",
+        sessionId: usedSessionId,
+        turnCount: usedResume ? (opts.prevTurnCount ?? cmdData?.backendSession?.turnCount ?? 1) + 1 : 1,
+        updatedAt: Date.now(),
+        contextUsage,
+      };
+      opts.onBackendSession?.(sessionRef);
+      attachResultBackendSession(out, sessionRef);
     }
+    return out;
   } finally {
     await workspace.cleanup();
   }
@@ -660,109 +1193,146 @@ async function streamClaudeCli(
   reportUsage?: (header: string) => void,
 ): Promise<void> {
   const dialect = getAcpDialect("claude");
+  const wantsPersist = opts.reuseSession ?? shouldReuseBackendSession(data);
+  const resumeId = wantsPersist
+    ? (opts.resumeSessionId ??
+        (data.backendSession?.agentId === "claude"
+          ? data.backendSession.sessionId
+          : undefined))
+    : undefined;
+
   const workspace = await resolveReadOnlyWorkspaceCwd(
     opts.authorizedDir,
     "unapp-claude-stream-",
   );
   try {
-    const argv = buildClaudeCliArgs({
-      prompt: buildStreamPrompt(data),
-      schemaJson: buildIntentSchemaJson(data),
-      model: opts.model,
-      effort: opts.effort,
-      authorizedDir: workspace.isAuthorizedDir ? workspace.cwd : undefined,
-    });
-    const handle = spawnSandboxedProcess({
-      executable: target.executable,
-      args: argv,
-      cwd: workspace.cwd,
-      env: target.environment,
-      signal,
-      stdinMode: "close",
-    });
+    const schemaJson = buildIntentSchemaJson(data);
+    const fullPrompt = buildStreamPrompt(data);
+    const continuationPrompt = buildContinuationPrompt(data, { mode: "stream" });
     reportUsage?.("unknown");
 
-    const collector = new StreamOpCollector(
-      opts.providerId ?? "acp",
-      data,
-      ctx,
-      emit,
-    );
-    let buffer = "";
-    let totalBytes = 0;
-    let overflowed = false;
-    let structuredOutput: unknown;
-    let resultText: string | undefined;
-    let lastAssistantText = "";
-    let streamError: string | undefined;
-    let invalidError: BridgeError | undefined;
+    const runAttempt = async (sessionId: string | undefined, resume: boolean, promptText: string) => {
+      const collector = new StreamOpCollector(
+        opts.providerId ?? "acp",
+        data,
+        ctx,
+        emit,
+      );
+      let structuredOutput: unknown;
+      let resultText: string | undefined;
+      let lastAssistantText = "";
+      let streamError: string | undefined;
+      let invalidError: BridgeError | undefined;
+      let latestRawUsage: unknown;
 
-    const handleLine = (line: string) => {
-      if (invalidError || signal.aborted) return;
-      const parsed = parseAgyStreamJsonLine(line);
-      if (!parsed) return;
-      if (parsed.usage) collector.setUsage(parsed.usage, reportUsage);
-      if (parsed.errorMessage) {
-        streamError = parsed.errorMessage;
-        return;
-      }
-      try {
-        if (parsed.textDelta) {
-          collector.pushText(parsed.textDelta);
-        }
-        if (parsed.assistantText) {
-          lastAssistantText = parsed.assistantText;
-          if (!collector.text) {
-            collector.pushText(parsed.assistantText + "\n");
+      const proc = await runClaudeCliProcess({
+        executable: target.executable,
+        environment: target.environment,
+        cwd: workspace.cwd,
+        authorizedDir: workspace.isAuthorizedDir ? workspace.cwd : undefined,
+        prompt: promptText,
+        schemaJson,
+        model: opts.model,
+        effort: opts.effort,
+        sessionId,
+        resume,
+        signal,
+        onLine: (parsed) => {
+          if (invalidError || signal.aborted) return;
+          if (parsed.usage) {
+            latestRawUsage = parsed.usage;
+            collector.setUsage(parsed.usage, reportUsage);
           }
-        }
-      } catch (err) {
-        invalidError =
-          err instanceof BridgeError ? err : new BridgeError("invalid");
-        handle.kill();
-        return;
-      }
-      if (parsed.structuredOutput !== undefined)
-        structuredOutput = parsed.structuredOutput;
-      if (parsed.resultText !== undefined) resultText = parsed.resultText;
+          if (parsed.errorMessage) {
+            streamError = parsed.errorMessage;
+            return;
+          }
+          try {
+            if (parsed.textDelta) {
+              collector.pushText(parsed.textDelta);
+            }
+            if (parsed.assistantText) {
+              lastAssistantText = parsed.assistantText;
+              if (!collector.text) {
+                collector.pushText(parsed.assistantText + "\n");
+              }
+            }
+          } catch (err) {
+            invalidError =
+              err instanceof BridgeError ? err : new BridgeError("invalid");
+            return;
+          }
+          if (parsed.structuredOutput !== undefined)
+            structuredOutput = parsed.structuredOutput;
+          if (parsed.resultText !== undefined) resultText = parsed.resultText;
+        },
+      });
+      return {
+        ...proc,
+        collector,
+        structuredOutput,
+        resultText,
+        lastAssistantText,
+        streamError,
+        invalidError,
+        latestRawUsage,
+        promptChars: promptText.length,
+      };
     };
 
-    handle.child.stdout.setEncoding("utf8");
-    handle.child.stdout.on("data", (chunk: string) => {
-      totalBytes += Buffer.byteLength(chunk, "utf8");
-      if (totalBytes > MAX_OUTPUT_BYTES) {
-        overflowed = true;
-        handle.kill();
-        return;
-      }
-      buffer += chunk;
-      for (
-        let nl = buffer.indexOf("\n");
-        nl !== -1;
-        nl = buffer.indexOf("\n")
-      ) {
-        const line = buffer.slice(0, nl);
-        buffer = buffer.slice(nl + 1);
-        handleLine(line);
-      }
-    });
+    let usedSessionId = wantsPersist ? (resumeId || randomUUID()) : undefined;
+    let usedResume = Boolean(wantsPersist && resumeId);
+    let res = await runAttempt(
+      usedSessionId,
+      usedResume,
+      usedResume ? continuationPrompt : fullPrompt,
+    );
 
-    const code = await handle.closed;
-    await handle.dispose();
+    if (
+      usedResume &&
+      !signal.aborted &&
+      res.collector.opCount === 0 &&
+      (res.code !== 0 || Boolean(res.streamError))
+    ) {
+      usedSessionId = randomUUID();
+      usedResume = false;
+      res = await runAttempt(usedSessionId, false, fullPrompt);
+    }
 
     if (signal.aborted) return;
-    if (invalidError) throw invalidError;
-    if (overflowed) throw new BridgeError("invalid");
-    if (buffer.trim()) handleLine(buffer);
-    if (invalidError) throw invalidError;
-    if (streamError)
-      throw new BridgeError(classifyWithDialect(dialect, streamError));
-    if (code !== 0)
-      throw new BridgeError(classifyWithDialect(dialect, handle.getStderr()));
+    if (res.invalidError) throw res.invalidError;
+    if (res.overflowed) throw new BridgeError("invalid");
+    if (res.streamError)
+      throw new BridgeError(classifyWithDialect(dialect, res.streamError));
+    if (res.code !== 0)
+      throw new BridgeError(classifyWithDialect(dialect, res.stderr));
 
-    collector.finish({
-      structuredResult: structuredOutput,
-      fallbackText: resultText || lastAssistantText || collector.text,
+    const finalText = res.resultText || res.lastAssistantText || res.collector.text;
+    if (wantsPersist && usedSessionId) {
+      const extracted = extractRawUsageContextTokens(res.latestRawUsage);
+      const contextUsage = computeContextUsage({
+        usedTokens: extracted.usedTokens,
+        modelContextWindow: extracted.modelContextWindow,
+        agentId: "claude",
+        modelId: opts.model,
+        promptChars: res.promptChars,
+        responseChars: finalText.length,
+        prevUsedTokens: usedResume ? (opts.prevUsedTokens ?? data.backendSession?.usedTokens ?? 0) : 0,
+      });
+      const sessionRef: BackendSessionRef = {
+        agentId: "claude",
+        sessionId: usedSessionId,
+        turnCount: usedResume ? (opts.prevTurnCount ?? data.backendSession?.turnCount ?? 1) + 1 : 1,
+        updatedAt: Date.now(),
+        contextUsage,
+      };
+      opts.onBackendSession?.(sessionRef);
+      ctx.onBackendSession?.(sessionRef);
+    }
+
+    res.collector.finish({
+      structuredResult: res.structuredOutput,
+      fallbackText: finalText,
       signal,
     });
   } finally {
@@ -794,12 +1364,30 @@ export async function executeAcp(
     );
   }
 
+  const isCommand = shouldReuseBackendSession(data);
+  const cmdData = isCommand ? data : undefined;
+  const effectiveAgentId = opts.agentId || opts.providerId || target.agentId || "acp";
+  const reuseSession = opts.reuseSession ?? isCommand;
+  const resumeSessionId =
+    opts.resumeSessionId ??
+    (cmdData?.backendSession?.agentId === effectiveAgentId
+      ? cmdData.backendSession.sessionId
+      : undefined);
+
   reportUsage?.("unknown");
   let collected = "";
-  await runAcpSession(
+  const sessionRes = await runAcpSession(
     target,
     buildPromptForData(data),
-    opts,
+    {
+      ...opts,
+      agentId: effectiveAgentId,
+      reuseSession,
+      pappId: opts.pappId ?? cmdData?.pappId,
+      resumeSessionId,
+      prevTurnCount: opts.prevTurnCount ?? cmdData?.backendSession?.turnCount,
+      prevUsedTokens: opts.prevUsedTokens ?? cmdData?.backendSession?.usedTokens,
+    },
     {
       onTextChunk: (text) => {
         collected += text;
@@ -810,7 +1398,12 @@ export async function executeAcp(
       },
     },
     signal,
+    cmdData ? buildContinuationPrompt(cmdData, { mode: "intent" }) : undefined,
   );
+
+  if (sessionRes.backendSession) {
+    opts.onBackendSession?.(sessionRes.backendSession);
+  }
 
   const cleaned = stripCodeFences(collected);
   if (!cleaned) throw new BridgeError("invalid");
@@ -819,17 +1412,24 @@ export async function executeAcp(
   const batch = !pappReq && "evidence" in data ? data : undefined;
   const delegating = !pappReq && "brief" in data;
 
+  let out: unknown;
   try {
-    return validateStructuredOutput(data, JSON.parse(cleaned));
+    out = validateStructuredOutput(data, JSON.parse(cleaned));
   } catch {
     if (!pappReq && !collaboration && !delegating && !batch) {
-      return parseIntentOrOpsText(
-        cleaned,
-        "lang" in data && data.lang === "zh" ? "zh" : "en",
-      );
+      out = coerceModelTextToIntent(collected, {
+        lang: "lang" in data && data.lang === "zh" ? "zh" : "en",
+        fallbackTitle: "surfaceContext" in data ? data.surfaceContext?.title : undefined,
+        fallbackQuery: "text" in data ? data.text : undefined,
+      });
+    } else {
+      throw new BridgeError("invalid");
     }
-    throw new BridgeError("invalid");
   }
+  if (sessionRes.backendSession) {
+    attachResultBackendSession(out, sessionRes.backendSession);
+  }
+  return out;
 }
 
 export async function streamAcp(
@@ -860,6 +1460,14 @@ export async function streamAcp(
     );
   }
 
+  const effectiveAgentId = opts.agentId || opts.providerId || target.agentId || "acp";
+  const reuseSession = opts.reuseSession ?? shouldReuseBackendSession(data);
+  const resumeSessionId =
+    opts.resumeSessionId ??
+    (data.backendSession?.agentId === effectiveAgentId
+      ? data.backendSession.sessionId
+      : undefined);
+
   reportUsage?.("unknown");
   const collector = new StreamOpCollector(
     opts.providerId ?? "acp",
@@ -867,11 +1475,20 @@ export async function streamAcp(
     ctx,
     emit,
   );
+  let backendSession: BackendSessionRef | undefined;
   try {
-    await runAcpSession(
+    const sessionRes = await runAcpSession(
       target,
       buildStreamPrompt(data),
-      opts,
+      {
+        ...opts,
+        agentId: effectiveAgentId,
+        reuseSession,
+        pappId: opts.pappId ?? data.pappId,
+        resumeSessionId,
+        prevTurnCount: opts.prevTurnCount ?? data.backendSession?.turnCount,
+        prevUsedTokens: opts.prevUsedTokens ?? data.backendSession?.usedTokens,
+      },
       {
         onTextChunk: (text) => {
           collector.pushText(text);
@@ -881,13 +1498,19 @@ export async function streamAcp(
         },
       },
       signal,
+      buildContinuationPrompt(data, { mode: "stream" }),
     );
+    backendSession = sessionRes.backendSession;
   } catch (err) {
     if (signal.aborted) return;
     throw err;
   }
 
   if (signal.aborted) return;
+  if (backendSession) {
+    opts.onBackendSession?.(backendSession);
+    ctx.onBackendSession?.(backendSession);
+  }
   collector.finish({
     fallbackText: collector.text,
     signal,

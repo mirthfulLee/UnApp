@@ -246,6 +246,8 @@ export type RuntimeSettingsPanelProps = {
   onSelectPolicy: (p: Policy) => void;
   defaultPinRefresh: PinRefreshInterval;
   onSelectDefaultPinRefresh: (interval: PinRefreshInterval) => void;
+  showContextUsage?: boolean;
+  onToggleShowContextUsage?: (next: boolean) => void;
   busy: boolean;
   saved: boolean;
   hasReview: boolean;
@@ -287,6 +289,8 @@ export function RuntimeSettingsPanel({
   onSelectPolicy,
   defaultPinRefresh,
   onSelectDefaultPinRefresh,
+  showContextUsage = false,
+  onToggleShowContextUsage,
   busy,
   saved,
   hasReview,
@@ -785,6 +789,37 @@ export function RuntimeSettingsPanel({
                     </option>
                   </select>
                 </label>
+                {onToggleShowContextUsage && (
+                  <label className="settingsPrefRow settingsToggleRow">
+                    <span className="settingsPrefLabelBlock">
+                      <span>
+                        {local(
+                          "Show context usage in input bar",
+                          "在输入栏显示上下文占用比例",
+                        )}
+                      </span>
+                      <small className="rtHint">
+                        {local(
+                          "Display a compact ring gauge for the current assistant session context usage",
+                          "在轻应用输入栏以圆环展示当前助手会话的上下文已用比例",
+                        )}
+                      </small>
+                    </span>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      aria-label={local(
+                        "Show context usage in input bar",
+                        "在输入栏显示上下文占用比例",
+                      )}
+                      data-settings-show-context-usage=""
+                      checked={showContextUsage}
+                      onChange={(e) =>
+                        onToggleShowContextUsage(e.target.checked)
+                      }
+                    />
+                  </label>
+                )}
               </div>
 
               <div className="rtSection">

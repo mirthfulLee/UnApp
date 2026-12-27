@@ -319,6 +319,41 @@ const minutes = z.number().int().min(1).max(1439);
 const slot = z.strictObject({ date: day, start: time, end: time });
 const items = z.array(text).min(1).max(20);
 
+export const backendContextUsageSchema = z.strictObject({
+  usedTokens: z.number().int().nonnegative().max(10_000_000),
+  maxTokens: z.number().int().positive().max(10_000_000),
+  ratio: z.number().min(0).max(1),
+  estimated: z.boolean().optional(),
+});
+export type BackendContextUsage = z.infer<typeof backendContextUsageSchema>;
+
+export const backendSessionSchema = z.strictObject({
+  agentId: z.string().trim().min(1).max(48),
+  sessionId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(128)
+    .regex(/^[a-zA-Z0-9._:/-]+$/),
+  turnCount: z.number().int().nonnegative().max(10_000).optional(),
+  updatedAt: z.number().int().nonnegative().optional(),
+  contextUsage: backendContextUsageSchema.optional(),
+});
+export type BackendSessionRef = z.infer<typeof backendSessionSchema>;
+
+export const backendSessionHintSchema = z.strictObject({
+  agentId: z.string().trim().min(1).max(48),
+  sessionId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(128)
+    .regex(/^[a-zA-Z0-9._:/-]+$/),
+  turnCount: z.number().int().nonnegative().max(10_000).optional(),
+  usedTokens: z.number().int().nonnegative().max(10_000_000).optional(),
+});
+export type BackendSessionHint = z.infer<typeof backendSessionHintSchema>;
+
 export const command = z.strictObject({
   lang: z.enum(["en", "zh"]).default("en"),
   viewport: viewportClassSchema.optional(),
@@ -332,6 +367,14 @@ export const command = z.strictObject({
     })
     .optional(),
   provider: z.enum(providers),
+  pappId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/)
+    .optional(),
+  backendSession: backendSessionHintSchema.optional(),
   agentId: z.string().trim().max(48).optional(),
   modelId: z
     .string()
@@ -598,6 +641,31 @@ export async function fetchAgentsUsage(
   }
   if (!response.ok) throw Error(messages.failed);
   return (await response.json()) as AgentsUsageSnapshot;
+}
+
+export async function evictBackendSessions(
+  payload: {
+    pappId?: string;
+    agentId?: string;
+    sessionId?: string;
+    clearAll?: boolean;
+  },
+): Promise<void> {
+  try {
+    await apiFetch("/api/sessions/evict", {
+      method: "POST",
+      credentials: "same-origin",
+      redirect: "error",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Personal-Agent": "1",
+        "X-UnApp-Language": lang,
+      },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    /* best-effort background session cleanup */
+  }
 }
 
 export type StreamPostResult =

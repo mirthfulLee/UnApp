@@ -26,9 +26,14 @@ import {
   STREAM_SYSTEM_PROMPT,
   StreamOpCollector,
   buildOptimizedStreamPrompt,
-  parseIntentOrOpsText,
+  coerceModelTextToIntent,
   stripCodeFences,
 } from "./streamOps.ts";
+import {
+  attachResultBackendSession,
+  computeContextUsage,
+  shouldReuseBackendSession,
+} from "../sessionContext.ts";
 import type {
   ModelProvider,
   ModelProviderId,
@@ -166,19 +171,44 @@ function mapAgUiError(
   return new BridgeError("failed");
 }
 
-function buildAgUiMessages(systemPrompt: string, userContent: string): Message[] {
-  return [
+function buildAgUiMessages(
+  systemPrompt: string,
+  userContent: string,
+  surfaceContext?: Command["surfaceContext"],
+): Message[] {
+  const msgs: Message[] = [
     {
       id: `sys-${randomUUID()}`,
       role: "system",
       content: systemPrompt,
     },
-    {
+  ];
+  const turns = surfaceContext?.recentTurns ?? [];
+  for (const turn of turns) {
+    msgs.push({
       id: `usr-${randomUUID()}`,
       role: "user",
-      content: userContent,
-    },
-  ];
+      content: turn.user,
+    });
+    msgs.push({
+      id: `ast-${randomUUID()}`,
+      role: "assistant",
+      content: turn.answer,
+    });
+  }
+  if (!turns.length && surfaceContext?.answerSummary) {
+    msgs.push({
+      id: `ast-${randomUUID()}`,
+      role: "assistant",
+      content: `[${surfaceContext.title}] ${surfaceContext.answerSummary}`,
+    });
+  }
+  msgs.push({
+    id: `usr-${randomUUID()}`,
+    role: "user",
+    content: userContent,
+  });
+  return msgs;
 }
 
 function applyStateSnapshotToCollector(
@@ -241,7 +271,11 @@ export async function runAgUiStream(
   const optimized = buildOptimizedStreamPrompt(data);
   const agent = createScopedAgUiAgent(
     cfg,
-    buildAgUiMessages(optimized.staticPrefix, optimized.dynamicSuffix),
+    buildAgUiMessages(
+      optimized.staticPrefix,
+      optimized.dynamicSuffix,
+      data.surfaceContext,
+    ),
     (status) => {
       httpStatus = status;
     },
@@ -355,6 +389,29 @@ export async function runAgUiStream(
     throw new BridgeError(code);
   }
 
+  if (shouldReuseBackendSession(data)) {
+    const contextUsage = computeContextUsage({
+      agentId: providerId,
+      modelId: effModel,
+      promptChars: optimized.fullPrompt.length,
+      responseChars: collector.text.length,
+      prevUsedTokens: data.backendSession?.usedTokens ?? 0,
+    });
+    ctx.onBackendSession?.({
+      agentId: providerId,
+      sessionId:
+        data.backendSession?.agentId === providerId
+          ? data.backendSession.sessionId
+          : `agui-${randomUUID()}`,
+      turnCount:
+        data.backendSession?.agentId === providerId
+          ? (data.backendSession.turnCount ?? 1) + 1
+          : 1,
+      updatedAt: Date.now(),
+      contextUsage,
+    });
+  }
+
   collector.finish({
     structuredResult: structuredCandidate,
     fallbackText: collector.text,
@@ -391,7 +448,11 @@ export async function runAgUiInfer(
 
   const agent = createScopedAgUiAgent(
     cfg,
-    buildAgUiMessages(systemText, userText),
+    buildAgUiMessages(
+      systemText,
+      userText,
+      "surfaceContext" in data ? data.surfaceContext : undefined,
+    ),
     (status) => {
       httpStatus = status;
     },
@@ -476,9 +537,35 @@ export async function runAgUiInfer(
     return { intent: parsePureIntent(val) };
   };
 
+  const attachSession = (out: unknown) => {
+    if (shouldReuseBackendSession(data)) {
+      const contextUsage = computeContextUsage({
+        agentId: "ag-ui",
+        modelId: effModel,
+        promptChars: promptText.length,
+        responseChars: fullText.length,
+        prevUsedTokens: data.backendSession?.usedTokens ?? 0,
+      });
+      attachResultBackendSession(out, {
+        agentId: "ag-ui",
+        sessionId:
+          data.backendSession?.agentId === "ag-ui"
+            ? data.backendSession.sessionId
+            : `agui-${randomUUID()}`,
+        turnCount:
+          data.backendSession?.agentId === "ag-ui"
+            ? (data.backendSession.turnCount ?? 1) + 1
+            : 1,
+        updatedAt: Date.now(),
+        contextUsage,
+      });
+    }
+    return out;
+  };
+
   if (structuredCandidate !== undefined) {
     try {
-      return validateStructured(structuredCandidate);
+      return attachSession(validateStructured(structuredCandidate));
     } catch {
       throw new BridgeError("invalid");
     }
@@ -487,12 +574,16 @@ export async function runAgUiInfer(
   const cleaned = stripCodeFences(fullText);
   if (!cleaned) throw new BridgeError("invalid");
   try {
-    return validateStructured(JSON.parse(cleaned));
+    return attachSession(validateStructured(JSON.parse(cleaned)));
   } catch {
     if (!pappReq && !collaboration && !delegating && !batch) {
-      return parseIntentOrOpsText(
-        cleaned,
-        "lang" in data && data.lang === "zh" ? "zh" : "en",
+      return attachSession(
+        coerceModelTextToIntent(fullText, {
+          lang: "lang" in data && data.lang === "zh" ? "zh" : "en",
+          fallbackTitle:
+            "surfaceContext" in data ? data.surfaceContext?.title : undefined,
+          fallbackQuery: "text" in data ? data.text : undefined,
+        }),
       );
     }
     throw new BridgeError("invalid");

@@ -60,8 +60,10 @@ export function recordTurn(
   // Opening an existing task can carry its previous note across unchanged.
   const note =
     resolved.note !== before?.note && resolved.note?.trim()
-      ? resolved.note
-      : "";
+      ? resolved.note.slice(0, 600)
+      : resolved.kind === "decision"
+        ? (resolved.summary?.answer ?? resolved.plan.answer ?? "").slice(0, 600)
+        : "";
   const turn: Turn = {
     id: job.id,
     user: job.text,
