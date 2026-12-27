@@ -1,5 +1,4 @@
 import { recordMiniHarnessTrace } from "./harness/trace";
-import { UiChoices } from "./UiChoices.tsx";
 import { mapFields } from "./progressive";
 import { lang, tr, locale, local } from "./i18n.ts";
 import {
@@ -570,6 +569,25 @@ export function Studio({
     select(row);
     set(kind);
   }
+  const visibleMetrics = useMemo(
+    () =>
+      s.metrics.filter((m) => {
+        if (archetypeId === "budget" || m.op === "count") return true;
+        if (!m.field) return true;
+        const mf = s.fields.find((f) => f.id === m.field);
+        if (mf?.type === "money" && !rows.some((r) => Boolean(r.values[m.field!]))) {
+          return false;
+        }
+        return true;
+      }),
+    [s.metrics, s.fields, rows, archetypeId],
+  );
+  const isCuratedGuideView = Boolean(
+    t.research ||
+      (archetypeId === "explore" &&
+        allRows.length > 0 &&
+        !["本地演示", "本地模板", "Demo", "Local template"].includes(t.source)),
+  );
   const filtered = !!(t.search || Object.values(t.filter).some(Boolean));
   const inspected =
     archetypeId === "inbox"
@@ -1053,21 +1071,34 @@ export function Studio({
           {renderFilterControls(false)}
         </div>
       ),
-    metrics: () => (
-      <div className="stMetrics">
-        {s.metrics.map((m) => {
-          const n = measure(m, rows);
-          return (
-            <div key={m.id}>
-              <span>{m.label}</span>
-              <strong className={n < 0 ? "error" : ""}>{amount(m, n)}</strong>
-            </div>
-          );
-        })}
-      </div>
-    ),
+    metrics: () =>
+      visibleMetrics.length > 0 ? (
+        <div className="stMetrics">
+          {visibleMetrics.map((m) => {
+            const n = measure(m, rows);
+            return (
+              <div key={m.id}>
+                <span>{m.label}</span>
+                <strong className={n < 0 ? "error" : ""}>{amount(m, n)}</strong>
+              </div>
+            );
+          })}
+        </div>
+      ) : null,
     limit: () => {
       if (!s.limit || (s.month && !t.month)) return null;
+      if (threshold <= 0) return null;
+      if (
+        archetypeId !== "budget" &&
+        !rows.some((r) => {
+          const lmField = metric(s.limit!.metric).field;
+          return lmField ? Boolean(r.values[lmField]) : false;
+        }) &&
+        s.limit.initial === 1000 &&
+        Number(t.limit) === 1000
+      ) {
+        return null;
+      }
       const lm = metric(s.limit.metric);
       return (
         <div className={"stLimit" + (over ? " over" : "")}>
@@ -1612,10 +1643,6 @@ export function Studio({
                     <Undo2 />
                   </IconButton>
                 )}
-                <button className="primary" onClick={() => open("row")}>
-                  <Plus />
-                  {tr("新增记录")}{" "}
-                </button>
               </div>
               {nodes.map((n) => {
                 if (!reports && ["metrics", "limit", "chart"].includes(n.component))
@@ -1700,10 +1727,12 @@ export function Studio({
               <Undo2 />
             </IconButton>
           )}
-          <button className="primary" onClick={() => open("row")}>
-            <Plus />
-            {tr("新增记录")}{" "}
-          </button>
+          {!isCuratedGuideView && (
+            <button className="primary" onClick={() => open("row")}>
+              <Plus />
+              {tr("新增记录")}{" "}
+            </button>
+          )}
         </div>
         {t.mcpConnector && (
           <Suspense fallback={null}>
@@ -1716,37 +1745,39 @@ export function Studio({
             />
           </Suspense>
         )}
-        <div className="habitBar">
-          <UiChoices task={t} update={update} viewport={viewport} />
-          {presentation.filters !== "drawer-trigger" && sortControl}
-          {workspaceTargets && workspaceTargets.length > 0 && onOpenWorkspaceTask && (
-            <label className="stCrossJumpWrap">
-              <ExternalLink size={14} />
-              <select
-                className="field stCrossJump"
-                aria-label={local("Jump to workspace app", "跨应用跳转")}
-                value=""
-                onChange={(e) => {
-                  const targetId = e.target.value;
-                  if (!targetId) return;
-                  executeUiAction({
-                    type: "openWorkspaceTask",
-                    targetTaskId: targetId,
-                    params: t.search ? { search: t.search } : undefined,
-                  });
-                }}
-              >
-                <option value="">{local("Jump to app…", "跳转到其他应用…")}</option>
-                {workspaceTargets.map((wt) => (
-                  <option key={wt.id} value={wt.id}>
-                    {wt.title}
-                    {wt.pinned ? (lang === "zh" ? "（已固定）" : " (Pinned)") : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-        </div>
+        {(presentation.filters !== "drawer-trigger" ||
+          (workspaceTargets && workspaceTargets.length > 0 && onOpenWorkspaceTask)) && (
+          <div className="habitBar">
+            {presentation.filters !== "drawer-trigger" && sortControl}
+            {workspaceTargets && workspaceTargets.length > 0 && onOpenWorkspaceTask && (
+              <label className="stCrossJumpWrap">
+                <ExternalLink size={14} />
+                <select
+                  className="field stCrossJump"
+                  aria-label={local("Jump to workspace app", "跨应用跳转")}
+                  value=""
+                  onChange={(e) => {
+                    const targetId = e.target.value;
+                    if (!targetId) return;
+                    executeUiAction({
+                      type: "openWorkspaceTask",
+                      targetTaskId: targetId,
+                      params: t.search ? { search: t.search } : undefined,
+                    });
+                  }}
+                >
+                  <option value="">{local("Jump to app…", "跳转到其他应用…")}</option>
+                  {workspaceTargets.map((wt) => (
+                    <option key={wt.id} value={wt.id}>
+                      {wt.title}
+                      {wt.pinned ? (lang === "zh" ? "（已固定）" : " (Pinned)") : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+        )}
         {t.earlyFields && (
           <section className="earlyRecord">
             <h2>{local("Record draft", "记录草稿")}</h2>

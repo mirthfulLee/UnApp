@@ -2,6 +2,7 @@ import {
   BridgeError,
   checkCodexAppServerSupport,
   execute,
+  extractValidatedIntentEnvelope,
 } from "../codex.ts";
 import {
   executeCodexAppServer,
@@ -144,12 +145,16 @@ export function createCodexProvider(
       if (!raw || typeof raw !== "object" || !("intent" in raw)) {
         throw new BridgeError("invalid");
       }
-      const intent = parsePureIntent(raw);
+      const envObj = extractValidatedIntentEnvelope(raw, ctx.lang);
       const events = intentToStreamEvents(
-        intent,
+        envObj.intent,
         ctx,
         "codex",
         measuredUsage && measuredUsage !== "none" ? measuredUsage : undefined,
+        {
+          ...(envObj.initialRows?.length ? { initialRows: envObj.initialRows } : {}),
+          ...(envObj.paQuestions?.length ? { paQuestions: envObj.paQuestions } : {}),
+        },
       );
       for (const ev of events) {
         if (signal.aborted) return;

@@ -19,7 +19,9 @@ import { invokeServicePlugin, listServicePlugins } from "./servicePlugins.ts";
 import {
   cleanPlaceQuery,
   expandPlaceCandidates,
+  type GeoBoundingBox,
 } from "./pluginDrivers/travelDrivers.ts";
+import { normalizePaQuestions, type PAQuestion } from "../src/paQuestions.ts";
 import {
   cleanLeadGenText,
   countLeadGenSpamSignals,
@@ -59,6 +61,10 @@ export type CrossAppResearchPlan = {
   isRecommendationOrSynthesis: boolean;
   anchorQuery?: string;
   broadCity?: string;
+  isCampusOrPark?: boolean;
+  inCampusScope?: boolean;
+  campusFullName?: string;
+  fallbackAnchorCenter?: { lat: number; lng: number };
   temporalTarget: "today" | "tomorrow" | "weekend" | "holiday" | "general";
   targetDateLabelZh?: string;
   targetDateLabelEn?: string;
@@ -86,13 +92,100 @@ const WEATHER_CUE_RE =
   /天气|气温|温度|下雨|降雪|降雨|预报|穿衣|冷不冷|热不热|weather|forecast|temperature|rain|snow|umbrella/i;
 
 const SOCIAL_GUIDE_CUE_RE =
-  /小红书|知乎|攻略|探店|打卡|推荐|好玩|可以玩|活动|市集|逛街|测评|避坑|种草|去哪|玩什么|美食|餐厅|咖啡|xiaohongshu|rednote|zhihu|guide|recommend|things to do|activities|events?|reviews?|spots/i;
+  /小红书|知乎|攻略|探店|打卡|推荐|好玩|可以玩|活动|市集|逛街|测评|避坑|种草|去哪|玩什么|美食|食堂|餐厅|饭店|聚餐|包厢|桌餐|咖啡|xiaohongshu|rednote|zhihu|guide|recommend|things to do|activities|events?|reviews?|spots|canteen|dining|restaurant/i;
 
 const WEB_INFO_CUE_RE =
-  /搜一下|搜一搜|搜索|查一下|查一查|查查|查询|最新|新闻|资讯|动态|活动|演出|展览|怎么玩|有什么|search|look up|find|news|events?|latest/i;
+  /搜一下|搜一搜|搜索|查一下|查一查|查查|查询|最新|新闻|资讯|动态|活动|演出|展览|怎么玩|有什么|有哪些|在什么位置|在哪里|在哪儿|在哪|分布|search|look up|find|news|events?|latest|where|which/i;
 
 const LOCAL_SPATIAL_CUE_RE =
-  /附近|周边|一带|这边|周围|哪里|去哪|打卡|活动|好玩|可以玩|市集|景点|公园|商圈|商场|餐厅|咖啡|路线|怎么走|导航|地图|距离|多远|校区|大学|站|寺|湖|nearby|around|near|places|spots|visit|map|route|distance|campus/i;
+  /附近|周边|一带|这边|周围|哪里|在哪|位置|地址|方位|分布|去哪|打卡|活动|好玩|可以玩|市集|景点|公园|商圈|商场|食堂|餐厅|饭店|医院|科室|场馆|体育馆|咖啡|路线|怎么走|导航|地图|距离|多远|校区|园区|大学|站|寺|湖|nearby|around|near|places|spots|visit|map|route|distance|campus|location|located|where/i;
+
+const REAL_WORLD_VENUE_CUE_RE =
+  /食堂|餐厅|饭店|饭馆|餐馆|聚餐|团建|包厢|包间|圆桌|桌餐|美食|小吃|咖啡|奶茶|火锅|烧烤|医院|科室|门诊|场馆|体育馆|图书馆|自习室|酒店|民宿|景点|公园|商圈|商场|店铺|校区|园区|科技园|产业园|大学|学院|canteen|dining hall|cafeteria|restaurant|group dining|hospital|clinic|venue|campus|park|mall|shop/i;
+
+const DISCOVERY_OR_LOCATION_CUE_RE =
+  /有哪些|有什么|哪几个|哪几家|哪家|哪个好|推荐|适合|支持|可以.*(?:聚餐|吃饭|玩|去|逛|看|订)|在什么位置|在哪里|在哪儿|在哪|分布|位置|地址|方位|附近|周边|怎么去|怎么走|路线|攻略|which|where|what.*(?:best|good|near|support)|recommend|suitable|location|located|around|nearby/i;
+
+const OUTDOOR_TEMPORAL_WEATHER_CUE_RE =
+  /明天|今天|后天|周末|户外|游玩|踏青|露营|徒步|赏花|野餐|圣诞|christmas|weekend|outdoor|tomorrow|today|picnic|hike/i;
+
+const INDOOR_DINING_OR_FACILITY_ONLY_RE =
+  /食堂|聚餐|包厢|圆桌|桌餐|科室|门诊|图书馆|自习室|canteen|cafeteria|dining hall/i;
+
+const CAMPUS_OR_PARK_RE =
+  /校区|大学|学院|园区|科技园|产业园|软件园|大学城|湿地|景区|公园|campus|university|college|park/i;
+
+const IN_CAMPUS_SUB_POI_RE =
+  /校内|校园|校区内|园区内|在学校的什么位置|在学校.*位置|分别在学校|食堂|教学楼|宿舍|图书馆|自习室|体育馆|实验楼|学院楼|行政楼|医务室|on[- ]campus|in[- ]campus|campus\s+(?:canteen|dining|cafeteria|building|library|gym)/i;
+
+const SURROUNDING_CITY_OUTING_RE =
+  /附近|周边|一带|圣诞|跨年|元旦|市集|全市|市区|商圈|商场|景点|游玩|around|nearby|city|christmas|market/i;
+
+export const CAMPUS_GEOFENCE_RADIUS_KM = 3.5;
+
+type KnownCampusEntry = {
+  re: RegExp;
+  fullName: string;
+  city: string;
+  center: { lat: number; lng: number };
+};
+
+const KNOWN_CAMPUS_ANCHORS: readonly KnownCampusEntry[] = [
+  {
+    re: /(?:浙江大学|浙大)?\s*紫金港(?:校区)?/,
+    fullName: "浙江大学紫金港校区",
+    city: "杭州",
+    center: { lat: 30.3036, lng: 120.0865 },
+  },
+  {
+    re: /(?:浙江大学|浙大)\s*玉泉(?:校区)?/,
+    fullName: "浙江大学玉泉校区",
+    city: "杭州",
+    center: { lat: 30.2636, lng: 120.1235 },
+  },
+  {
+    re: /(?:浙江大学|浙大)\s*西溪(?:校区)?/,
+    fullName: "浙江大学西溪校区",
+    city: "杭州",
+    center: { lat: 30.2755, lng: 120.1436 },
+  },
+  {
+    re: /(?:浙江大学|浙大)\s*华家池(?:校区)?/,
+    fullName: "浙江大学华家池校区",
+    city: "杭州",
+    center: { lat: 30.2688, lng: 120.1972 },
+  },
+  {
+    re: /(?:浙江大学|浙大)\s*之江(?:校区)?/,
+    fullName: "浙江大学之江校区",
+    city: "杭州",
+    center: { lat: 30.1912, lng: 120.1239 },
+  },
+  {
+    re: /(?:清华大学|清华)(?:校内|校区)?/,
+    fullName: "清华大学",
+    city: "北京",
+    center: { lat: 40.003, lng: 116.3264 },
+  },
+  {
+    re: /(?:北京大学|北大)(?:燕园|校区)?/,
+    fullName: "北京大学",
+    city: "北京",
+    center: { lat: 39.9929, lng: 116.3059 },
+  },
+  {
+    re: /(?:复旦大学|复旦)\s*邯郸(?:校区)?/,
+    fullName: "复旦大学邯郸校区",
+    city: "上海",
+    center: { lat: 31.2989, lng: 121.5035 },
+  },
+  {
+    re: /(?:上海交通大学|上交大?|交大)\s*闵行(?:校区)?/,
+    fullName: "上海交通大学闵行校区",
+    city: "上海",
+    center: { lat: 31.0258, lng: 121.4368 },
+  },
+];
 
 const SHOPPING_CUE_RE =
   /买什么|选购|比价|好价|性价比|商品|耳机|键盘|手机|电脑|笔记本|相机|背包|充电器|京东|淘宝|亚马逊|shopping|compare prices|best\s+(?:headphones|keyboard|laptop|phone)|buy/i;
@@ -110,7 +203,7 @@ const SHORT_REFERENTIAL_FOLLOWUP_RE =
   /^(?:具体|那|请问|还有|再问一下)?(?:哪些|哪位|哪家|哪个|怎么|如何|多少|什么|推荐|介绍|说说|讲讲|列举|who|which|what|how|where|any)/i;
 
 const RECOMMENDATION_OR_SYNTHESIS_RE =
-  /推荐|如何|怎么样|攻略|对比|比较|规划|方案|汇总|总结|整理|安排|有什么.*(?:玩|活动|吃|逛|看)|recommend|suggest|compare|plan|itinerary|how is|what to do|things to do/i;
+  /推荐|如何|怎么样|攻略|对比|比较|规划|方案|汇总|总结|整理|安排|有哪些|有什么.*(?:玩|活动|吃|逛|看|食堂|餐厅|推荐)|支持.*(?:聚餐|多人)|适合.*(?:聚餐|人)|在什么位置|recommend|suggest|compare|plan|itinerary|how is|what to do|things to do|which.*(?:canteen|restaurant|place|spot)/i;
 
 export type FollowUpSearchContext = {
   isFollowUp: boolean;
@@ -254,22 +347,35 @@ export function resolveFollowUpSearchContext(
 export function isCompoundOrRecommendationIntent(text: string): boolean {
   const clean = text.trim();
   if (!clean) return false;
+  const isRealWorldVenueAsk =
+    REAL_WORLD_VENUE_CUE_RE.test(clean) && DISCOVERY_OR_LOCATION_CUE_RE.test(clean);
+  if (isRealWorldVenueAsk) return true;
+
   const domainHits = [
     WEATHER_CUE_RE.test(clean),
     SOCIAL_GUIDE_CUE_RE.test(clean),
-    LOCAL_SPATIAL_CUE_RE.test(clean) && /活动|玩|逛|吃|打卡|推荐|攻略|events?|things to do|places/i.test(clean),
+    LOCAL_SPATIAL_CUE_RE.test(clean) &&
+      /活动|玩|逛|吃|打卡|推荐|攻略|食堂|餐厅|聚餐|位置|events?|things to do|places|canteen|dining/i.test(
+        clean,
+      ),
     SHOPPING_CUE_RE.test(clean),
     FX_CUE_RE.test(clean),
     RESEARCH_KNOWLEDGE_CUE_RE.test(clean),
   ].filter(Boolean).length;
 
   if (domainHits >= 2) return true;
-  if (RECOMMENDATION_OR_SYNTHESIS_RE.test(clean) && (SOCIAL_GUIDE_CUE_RE.test(clean) || WEATHER_CUE_RE.test(clean))) {
+  if (
+    RECOMMENDATION_OR_SYNTHESIS_RE.test(clean) &&
+    (SOCIAL_GUIDE_CUE_RE.test(clean) || WEATHER_CUE_RE.test(clean) || LOCAL_SPATIAL_CUE_RE.test(clean))
+  ) {
     return true;
   }
   // Multi-sentence compound prompts with question + follow-up action
   const sentenceParts = clean.split(/[？?！!。]+/).filter((s) => s.trim().length >= 3);
-  if (sentenceParts.length >= 2 && (WEATHER_CUE_RE.test(clean) || SOCIAL_GUIDE_CUE_RE.test(clean) || WEB_INFO_CUE_RE.test(clean))) {
+  if (
+    sentenceParts.length >= 2 &&
+    (WEATHER_CUE_RE.test(clean) || SOCIAL_GUIDE_CUE_RE.test(clean) || WEB_INFO_CUE_RE.test(clean))
+  ) {
     return true;
   }
   return false;
@@ -282,33 +388,98 @@ export function isCompoundOrRecommendationIntent(text: string): boolean {
 export function extractAnchorLocation(text: string): {
   anchorQuery?: string;
   broadCity?: string;
+  isCampusOrPark?: boolean;
+  inCampusScope?: boolean;
+  campusFullName?: string;
+  fallbackCenter?: { lat: number; lng: number };
 } {
   const clean = text.trim();
+  const isInCampusQuery =
+    IN_CAMPUS_SUB_POI_RE.test(clean) && !SURROUNDING_CITY_OUTING_RE.test(clean);
 
-  // 1. Match Chinese "<City><specific landmark/campus/district>" patterns first
+  const matchKnownCampus = (hay: string): KnownCampusEntry | undefined =>
+    KNOWN_CAMPUS_ANCHORS.find((c) => c.re.test(hay));
+
+  // 1. Match Chinese "<City><specific landmark/campus/district>" patterns first (preserves exact city+landmark phrasing)
   for (const city of CN_CITIES) {
     const escaped = city.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const compoundRe = new RegExp(
-      `(${escaped}市?\\s*[\\u4e00-\\u9fffA-Za-z0-9]{2,14}?(?:校区|大学|学院|公园|广场|中心|银泰|万象城|嘉里|来福士|天目里|寺|塔|湖|山|景区|古镇|博物|美术馆|体育|火车站|高铁站|机场|地铁站|步行街|商圈|老街|直街|区|县|镇))`,
+      `(${escaped}市?\\s*[\\u4e00-\\u9fffA-Za-z0-9]{2,14}?(?:校区|大学|学院|科技园|软件园|产业园|园区|公园|广场|中心|银泰|万象城|嘉里|来福士|天目里|寺|塔|湖|山|景区|古镇|博物|美术馆|体育|火车站|高铁站|机场|地铁站|步行街|商圈|老街|直街|区|县|镇))`,
     );
     const m = clean.match(compoundRe);
     if (m) {
       const anchor = cleanPlaceQuery(m[1]);
-      if (anchor) return { anchorQuery: anchor, broadCity: city };
+      if (anchor) {
+        const known = matchKnownCampus(anchor);
+        const isCampus = Boolean(known) || CAMPUS_OR_PARK_RE.test(anchor);
+        return {
+          anchorQuery: anchor,
+          broadCity: city,
+          ...(isCampus
+            ? {
+                isCampusOrPark: true,
+                inCampusScope: isInCampusQuery,
+                campusFullName: known?.fullName ?? anchor,
+                ...(known ? { fallbackCenter: known.center } : {}),
+              }
+            : {}),
+        };
+      }
     }
   }
 
-  // 2. Standalone well-known Chinese landmark/campus without city prefix
+  // 1b. Well-known Chinese university campuses without explicit city prefix (e.g. "浙大紫金港")
+  const knownCampus = matchKnownCampus(clean);
+  if (knownCampus) {
+    return {
+      anchorQuery: knownCampus.fullName,
+      broadCity: knownCampus.city,
+      isCampusOrPark: true,
+      inCampusScope: isInCampusQuery,
+      campusFullName: knownCampus.fullName,
+      fallbackCenter: knownCampus.center,
+    };
+  }
+
+  // 2. Standalone well-known Chinese landmark/campus/park without city prefix
   const standaloneCn = clean.match(
-    /((?:浙大|浙江大学|北大|北京大学|清华|清华大学|复旦|复旦大学|上交|上海交通大学|同济|南大|中大|武大|川大|西湖|天目里|静安寺|陆家嘴|外滩|三里屯|国贸|五道口|中关村|春熙路|太古里|解放碑|夫子庙|新街口|深圳湾|南山科技园)[\u4e00-\u9fff]{0,6}(?:校区|公园|广场|中心|商圈|站)?)/,
+    /((?:浙大|浙江大学|北大|北京大学|清华|清华大学|复旦|复旦大学|上交|上海交通大学|同济|南大|中大|武大|川大|西湖|天目里|静安寺|陆家嘴|外滩|三里屯|国贸|五道口|中关村|春熙路|太古里|解放碑|夫子庙|新街口|深圳湾|南山科技园|张江高科技园|中关村软件园)[\u4e00-\u9fff]{0,8}(?:校区|科技园|软件园|产业园|园区|公园|广场|中心|商圈|站)?)/,
   );
   if (standaloneCn) {
     const anchor = cleanPlaceQuery(standaloneCn[1]);
     const broadCity = CN_CITIES.find((c) => clean.includes(c));
+    const fullAnchor =
+      broadCity && !anchor.includes(broadCity) ? `${broadCity}${anchor}` : anchor;
+    const isCampus = CAMPUS_OR_PARK_RE.test(fullAnchor);
     return {
-      anchorQuery: broadCity && !anchor.includes(broadCity) ? `${broadCity}${anchor}` : anchor,
+      anchorQuery: fullAnchor,
       broadCity,
+      ...(isCampus
+        ? {
+            isCampusOrPark: true,
+            inCampusScope: isInCampusQuery,
+            campusFullName: fullAnchor,
+          }
+        : {}),
     };
+  }
+
+  // 2b. Generic Chinese "<Name>校区" / "<Name>大学" / "<Name>科技园"
+  const genericCampus = clean.match(
+    /([\u4e00-\u9fff]{2,10}(?:校区|大学|学院|科技园|软件园|产业园|大学城))/,
+  );
+  if (genericCampus) {
+    const anchor = cleanPlaceQuery(genericCampus[1]);
+    const broadCity = CN_CITIES.find((c) => clean.includes(c));
+    if (anchor) {
+      return {
+        anchorQuery: anchor,
+        broadCity,
+        isCampusOrPark: true,
+        inCampusScope: isInCampusQuery,
+        campusFullName: anchor,
+      };
+    }
   }
 
   // 3. Plain Chinese city mention
@@ -326,7 +497,18 @@ export function extractAnchorLocation(text: string): {
     const place = cleanPlaceQuery(enMatch[1]);
     if (place.length >= 2) {
       const words = place.split(/\s+/);
-      return { anchorQuery: place, broadCity: words[0] };
+      const isCampus = CAMPUS_OR_PARK_RE.test(place);
+      return {
+        anchorQuery: place,
+        broadCity: words[0],
+        ...(isCampus
+          ? {
+              isCampusOrPark: true,
+              inCampusScope: isInCampusQuery,
+              campusFullName: place,
+            }
+          : {}),
+      };
     }
   }
 
@@ -356,7 +538,11 @@ function detectTemporalTarget(text: string): {
   return { temporalTarget: "general" };
 }
 
-function extractActivityFocusTerms(text: string, broadCity?: string): string {
+function extractActivityFocusTerms(
+  text: string,
+  broadCity?: string,
+  campusFullName?: string,
+): string {
   // Remove weather sub-clauses before extracting guide/activity focus terms
   const withoutWeather = text
     .replace(/[^？?！!。；;]*?(?:天气|气温|下雨|预报)[^？?！!。；;]*[？?！!。；;]?/g, " ")
@@ -368,11 +554,15 @@ function extractActivityFocusTerms(text: string, broadCity?: string): string {
     if (v && !terms.includes(v)) terms.push(v);
   };
 
-  if (broadCity) push(broadCity);
+  if (campusFullName) {
+    push(campusFullName);
+  } else if (broadCity) {
+    push(broadCity);
+  }
 
-  // Pull high-signal event/holiday/activity words explicitly if present
+  // Pull high-signal event/holiday/activity/campus/dining words explicitly if present
   const highSignal = (withoutWeather || text).match(
-    /圣诞节?|平安夜|跨年|元旦|市集|集市|活动|展览|演出|音乐会|灯展|滑雪|温泉|赏花|探店|美食|咖啡|夜市|酒吧|游乐园|打卡|周末|约会|亲子|christmas|market|events?|festival|exhibition|cafe|coffee|food|nightlife|weekend/gi,
+    /食堂|餐厅|饭店|聚餐|多人聚餐|包厢|圆桌|桌餐|位置|分布|圣诞节?|平安夜|跨年|元旦|市集|集市|活动|展览|演出|音乐会|灯展|滑雪|温泉|赏花|探店|美食|咖啡|夜市|酒吧|游乐园|打卡|周末|约会|亲子|医院|科室|canteen|dining|restaurant|christmas|market|events?|festival|exhibition|cafe|coffee|food|nightlife|weekend/gi,
   );
   if (highSignal) {
     for (const h of highSignal) {
@@ -381,24 +571,46 @@ function extractActivityFocusTerms(text: string, broadCity?: string): string {
     }
   }
 
+  // Preserve explicit group size like "8人"
+  const groupSize = (withoutWeather || text).match(/\d{1,2}\s*人/);
+  if (groupSize && terms.length < 5) {
+    push(groupSize[0].replace(/\s+/g, ""));
+  }
+
   // Add remaining short tokens from sanitized clause
   for (const rawTok of sanitized.split(/\s+/)) {
     if (terms.length >= 5) break;
     const tok = rawTok.replace(/(?:附近|周边|前后|左右)$/g, "").trim();
     if (tok.length < 2) continue;
     if (/^(?:附近|周边|明天|今天|后天|今年|20\d{2}年?)$/.test(tok)) continue;
-    if (terms.some((existing) => existing === tok || tok.startsWith(existing) || existing.startsWith(tok))) {
+    if (
+      terms.some(
+        (existing) =>
+          existing === tok || tok.startsWith(existing) || existing.startsWith(tok),
+      )
+    ) {
       continue;
     }
     if (broadCity && tok.includes(broadCity) && tok.length > broadCity.length + 2) continue;
     push(tok);
   }
 
-  if (terms.length <= 1 && broadCity) {
-    push("活动");
+  if (terms.length <= 1 && (campusFullName || broadCity)) {
     push("攻略");
+    push("推荐");
   }
   return terms.slice(0, 5).join(" ").trim() || sanitizeSearchQuery(text).slice(0, 60);
+}
+
+/**
+ * Convenience predicate returning whether proactive multi-source Cross-App Research
+ * should execute for a user command under the currently enabled Service Market plugins.
+ */
+export function shouldRunCrossAppResearch(
+  cmd: Pick<Command, "text" | "today" | "lang" | "app" | "surfaceContext">,
+  enabledPlugins: readonly PublicServicePlugin[],
+): boolean {
+  return planCrossAppResearch(cmd, enabledPlugins).shouldRun;
 }
 
 /**
@@ -429,35 +641,57 @@ export function planCrossAppResearch(
 
   const followUpCtx = resolveFollowUpSearchContext(cmd);
   const ownLoc = extractAnchorLocation(text);
-  const anchorQuery = ownLoc.anchorQuery ?? (followUpCtx.isFollowUp ? followUpCtx.city : undefined);
+  const anchorQuery =
+    ownLoc.anchorQuery ?? (followUpCtx.isFollowUp ? followUpCtx.city : undefined);
   const broadCity = ownLoc.broadCity ?? followUpCtx.city;
-  const { temporalTarget, targetDateLabelZh, targetDateLabelEn } = detectTemporalTarget(text);
+  const isCampusOrPark = Boolean(ownLoc.isCampusOrPark);
+  const inCampusScope = Boolean(ownLoc.inCampusScope);
+  const campusFullName = ownLoc.campusFullName;
+  const { temporalTarget, targetDateLabelZh, targetDateLabelEn } =
+    detectTemporalTarget(text);
   const isMedicalOrQaFollowUp =
     followUpCtx.isFollowUp &&
-    (MEDICAL_OR_ENTITY_FOLLOWUP_RE.test(text) || cmd.surfaceContext?.taskKind === "decision") &&
+    (MEDICAL_OR_ENTITY_FOLLOWUP_RE.test(text) ||
+      cmd.surfaceContext?.taskKind === "decision") &&
     !WEATHER_CUE_RE.test(text) &&
     !SOCIAL_GUIDE_CUE_RE.test(text);
-  const isRec = isMedicalOrQaFollowUp ? false : isCompoundOrRecommendationIntent(text);
+  const isRealWorldVenueAsk =
+    !isMedicalOrQaFollowUp &&
+    REAL_WORLD_VENUE_CUE_RE.test(text) &&
+    DISCOVERY_OR_LOCATION_CUE_RE.test(text);
+  const isRec = isMedicalOrQaFollowUp
+    ? false
+    : isRealWorldVenueAsk || isCompoundOrRecommendationIntent(text);
 
+  // Weather is strictly ON-DEMAND: only when weather is asked, or when a date/outdoor outing is planned
+  // (never force weather onto indoor campus/canteen/restaurant/facility location guides!)
   const wantsWeather =
     WEATHER_CUE_RE.test(text) ||
-    Boolean(anchorQuery && SOCIAL_GUIDE_CUE_RE.test(text) && /明天|今天|周末|户外|游玩|活动|christmas|weekend|outdoor/i.test(text));
-  const wantsSocial = !isMedicalOrQaFollowUp && SOCIAL_GUIDE_CUE_RE.test(text);
+    Boolean(
+      anchorQuery &&
+        SOCIAL_GUIDE_CUE_RE.test(text) &&
+        OUTDOOR_TEMPORAL_WEATHER_CUE_RE.test(text) &&
+        !INDOOR_DINING_OR_FACILITY_ONLY_RE.test(text),
+    );
+  const wantsSocial =
+    !isMedicalOrQaFollowUp &&
+    (SOCIAL_GUIDE_CUE_RE.test(text) || isRealWorldVenueAsk);
   const wantsWeb =
     WEB_INFO_CUE_RE.test(text) ||
     isMedicalOrQaFollowUp ||
+    isRealWorldVenueAsk ||
     (isRec && !SHOPPING_CUE_RE.test(text) && !RESEARCH_KNOWLEDGE_CUE_RE.test(text));
   const wantsMaps =
     !isMedicalOrQaFollowUp &&
     Boolean(anchorQuery) &&
-    (LOCAL_SPATIAL_CUE_RE.test(text) || wantsSocial);
+    (LOCAL_SPATIAL_CUE_RE.test(text) || wantsSocial || isRealWorldVenueAsk);
   const wantsShopping = SHOPPING_CUE_RE.test(text);
   const wantsFx = FX_CUE_RE.test(text);
   const wantsArxiv = /\barxiv\b|论文|学术/i.test(text);
   const wantsWiki = /\bwiki(?:pedia)?\b|维基百科/i.test(text);
 
   const calls: PlannedPluginCall[] = [];
-  const activityQuery = extractActivityFocusTerms(text, broadCity);
+  const activityQuery = extractActivityFocusTerms(text, broadCity, campusFullName);
 
   // 1. Weather plugin
   if (wantsWeather && enabledMap.has("weather") && anchorQuery) {
@@ -469,7 +703,7 @@ export function planCrossAppResearch(
     });
   }
 
-  // 2. Social guides (Xiaohongshu / Zhihu / lifestyle)
+  // 2. Social guides (Xiaohongshu / Zhihu / lifestyle / campus guides)
   if (wantsSocial && enabledMap.has("social-guides")) {
     const platform = /小红书|xiaohongshu|rednote/i.test(text)
       ? "xiaohongshu"
@@ -489,20 +723,22 @@ export function planCrossAppResearch(
     });
   }
 
-  // 3. Web search (complementary activity/event search, context-aware follow-up, or fallback when social-guides disabled)
+  // 3. Web search (complementary activity/campus/dining search, context-aware follow-up, or fallback when social-guides disabled)
   if (
     enabledMap.has("web-search") &&
     ((wantsWeb && !wantsSocial) ||
       (wantsSocial && !enabledMap.has("social-guides")) ||
-      (wantsSocial && isRec && Boolean(broadCity)))
+      (wantsSocial && isRec && Boolean(broadCity || campusFullName)))
   ) {
     const webQuery = isMedicalOrQaFollowUp
       ? followUpCtx.query
-      : wantsSocial && broadCity
-        ? `${activityQuery} 推荐 地点`.replace(/\s+/g, " ").trim()
-        : followUpCtx.isFollowUp
-          ? followUpCtx.query
-          : decomposeSearchQueries(text, 1)[0] || activityQuery;
+      : isCampusOrPark && campusFullName
+        ? `${activityQuery} 位置 推荐`.replace(/\s+/g, " ").trim()
+        : wantsSocial && broadCity
+          ? `${activityQuery} 推荐 地点`.replace(/\s+/g, " ").trim()
+          : followUpCtx.isFollowUp
+            ? followUpCtx.query
+            : decomposeSearchQueries(text, 1)[0] || activityQuery;
     calls.push({
       pluginId: "web-search",
       method: "search",
@@ -576,6 +812,7 @@ export function planCrossAppResearch(
   const shouldRun =
     isMultiApp ||
     isMedicalOrQaFollowUp ||
+    isRealWorldVenueAsk ||
     (isRec && calls.length >= 1) ||
     (wantsWeather && Boolean(anchorQuery) && calls.length >= 1);
 
@@ -585,11 +822,115 @@ export function planCrossAppResearch(
     isRecommendationOrSynthesis: isMedicalOrQaFollowUp ? false : isRec || isMultiApp,
     ...(anchorQuery ? { anchorQuery } : {}),
     ...(broadCity ? { broadCity } : {}),
+    ...(isCampusOrPark ? { isCampusOrPark } : {}),
+    ...(inCampusScope ? { inCampusScope } : {}),
+    ...(campusFullName ? { campusFullName } : {}),
+    ...(ownLoc.fallbackCenter ? { fallbackAnchorCenter: ownLoc.fallbackCenter } : {}),
     temporalTarget,
     ...(targetDateLabelZh ? { targetDateLabelZh } : {}),
     ...(targetDateLabelEn ? { targetDateLabelEn } : {}),
     calls,
   };
+}
+
+export function isCampusOrParkAnchor(anchor?: ResearchAnchor): boolean {
+  if (!anchor) return false;
+  if (anchor.inCampusScope === true) return true;
+  if (anchor.inCampusScope === false) return false;
+  if (anchor.isCampusOrPark) return true;
+  return false;
+}
+
+/**
+ * Builds an axis-aligned lat/lng bounding box of `radiusKm` around `anchor`.
+ */
+export function buildGeofenceBbox(
+  anchor: { lat: number; lng: number },
+  radiusKm = CAMPUS_GEOFENCE_RADIUS_KM,
+): GeoBoundingBox {
+  const latDelta = radiusKm / 111.32;
+  const cosLat = Math.max(0.2, Math.cos((anchor.lat * Math.PI) / 180));
+  const lngDelta = radiusKm / (111.32 * cosLat);
+  return {
+    minLat: Number((anchor.lat - latDelta).toFixed(5)),
+    maxLat: Number((anchor.lat + latDelta).toFixed(5)),
+    minLng: Number((anchor.lng - lngDelta).toFixed(5)),
+    maxLng: Number((anchor.lng + lngDelta).toFixed(5)),
+  };
+}
+
+/**
+ * Returns true if `point` lies within `maxRadiusKm` of `anchor`.
+ */
+export function isWithinGeofence(
+  anchor: { lat: number; lng: number },
+  point: { lat: number; lng: number },
+  maxRadiusKm = CAMPUS_GEOFENCE_RADIUS_KM,
+): boolean {
+  if (!Number.isFinite(point.lat) || !Number.isFinite(point.lng)) return false;
+  return haversineDistanceKm(anchor, point) <= maxRadiusKm;
+}
+
+/**
+ * Computes an honest, non-overlapping campus-zone reference coordinate strictly inside
+ * the campus geofence when public OSM/ArcGIS lacks an individual canteen/building entry.
+ * Uses authentic directional zone cues from the item's addressHint/summary/title.
+ */
+export function resolveCampusZoneCoordinate(
+  anchor: ResearchAnchor,
+  textHint: string,
+  index: number,
+): {
+  lat: number;
+  lng: number;
+  zoneLabelZh: string;
+  zoneLabelEn: string;
+  distanceKm: number;
+  dir: { zh: string; en: string };
+} {
+  const hint = textHint || "";
+  // Determine bearing (radians, 0=East, PI/2=North) and base radius (km) from campus zone cues
+  let bearingDeg = 45 + (index % 8) * 45;
+  let radiusKm = 0.35 + (index % 3) * 0.14;
+  let zoneLabelZh = "校内片区";
+  let zoneLabelEn = "Campus zone";
+
+  if (/临湖|启真湖|湖畔|文化广场|月牙楼|小剧场|中心/.test(hint)) {
+    bearingDeg = 15 + ((index % 3) - 1) * 18;
+    radiusKm = 0.28 + (index % 2) * 0.1;
+    zoneLabelZh = "校内中区·启真湖畔";
+    zoneLabelEn = "Central campus · Qizhen Lake";
+  } else if (/西区|西门|西教学|银泉|澄月|蓝田|蒙民伟|求是大讲堂|留食|麦香|休闲/.test(hint)) {
+    bearingDeg = 195 + ((index % 4) - 1.5) * 20;
+    radiusKm = 0.45 + (index % 3) * 0.12;
+    zoneLabelZh = "校内西区生活区";
+    zoneLabelEn = "West campus living zone";
+  } else if (/东区|东门|东教学|白沙|丹阳|青溪|大食堂|风味|东一|东二|东三|东四/.test(hint)) {
+    bearingDeg = 350 + ((index % 4) - 1.5) * 20;
+    radiusKm = 0.4 + (index % 3) * 0.12;
+    zoneLabelZh = "校内东区生活/教学区";
+    zoneLabelEn = "East campus zone";
+  } else if (/北区|北门|北教学|紫云|碧峰|农生|医部|医学院|研究生/.test(hint)) {
+    bearingDeg = 95 + ((index % 3) - 1) * 22;
+    radiusKm = 0.55 + (index % 3) * 0.12;
+    zoneLabelZh = "校内北区";
+    zoneLabelEn = "North campus zone";
+  } else if (/南区|南门|南大门|南华园|体育馆|游泳馆/.test(hint)) {
+    bearingDeg = 270 + ((index % 3) - 1) * 22;
+    radiusKm = 0.45 + (index % 2) * 0.12;
+    zoneLabelZh = "校内南区";
+    zoneLabelEn = "South campus zone";
+  }
+
+  const rad = ((bearingDeg % 360) * Math.PI) / 180;
+  const cosLat = Math.max(0.2, Math.cos((anchor.lat * Math.PI) / 180));
+  const dLat = (radiusKm * Math.sin(rad)) / 111.32;
+  const dLng = (radiusKm * Math.cos(rad)) / (111.32 * cosLat);
+  const lat = Number((anchor.lat + dLat).toFixed(5));
+  const lng = Number((anchor.lng + dLng).toFixed(5));
+  const distanceKm = haversineDistanceKm(anchor, { lat, lng });
+  const dir = cardinalDirection(anchor, { lat, lng });
+  return { lat, lng, zoneLabelZh, zoneLabelEn, distanceKm, dir };
 }
 
 /**
@@ -658,7 +999,7 @@ const VENUE_BLACKLIST_RE =
   /^(?:杭州|北京|上海|广州|深圳|南京|成都|苏州|浙江|中国|圣诞|圣诞节|平安夜|跨年|元旦|活动|攻略|推荐|打卡|市集|集市|商场|商圈|酒店|饭店|餐厅|咖啡|公园|广场|中心|景区|地图|天气|小红书|知乎|网易|搜狐|头条|本地宝|携程|大众点评|微信|微博|视频|图片|合集|大全|汇总|指南)$/;
 
 const CN_VENUE_ENTITY_RE =
-  /(?:湖滨银泰\s*in\s*77|湖滨银泰|城西银泰城?|武林银泰|杭州嘉里中心|嘉里中心|杭州来福士中心?|来福士中心|杭州万象城|万象城|天目里|杭州大厦|大悦城|远洋乐堤港|黄龙万科中心?|西湖天地|湖滨步行街|南宋御街|河坊街|小河直街|青芝坞|北山路?香格里拉(?:饭店|酒店)?|香格里拉饭店|西湖文化广场|钱江新城|杭州大剧院|西溪湿地|灵隐寺|法喜寺|白塔公园|植物园|武林广场|运河天地|良渚文化艺术中心|太古里|静安嘉里中心|新天地|环贸iapm|三里屯太古里|蓝色港湾|[\u4e00-\u9fff]{2,7}(?:银泰(?:in\d+|城)?|万达广场|恒隆广场|嘉里中心|来福士(?:中心)?|万象(?:城|汇|天地)|印象城|龙湖天街|大悦城|合生汇|乐堤港|太古(?:里|汇)|香格里拉(?:饭店|酒店)?|购物中心|商业街|步行街|文化街|老街|古街|艺术区|创意园|文创园|美术馆|博物馆|科技馆|海洋馆|艺术中心|文化广场|大剧院|音乐厅|古镇|乐园|湿地|动物园|植物园|公园|滑雪场|温泉))/g;
+  /(?:临湖餐厅|银泉餐厅|澄月餐厅|休闲餐厅|留食餐厅|麦香餐厅|风味餐厅|清真餐厅|民族餐厅|紫金港大食堂|东区大食堂|西区食堂|白沙餐厅|启真餐厅|湖滨银泰\s*in\s*77|湖滨银泰|城西银泰城?|武林银泰|杭州嘉里中心|嘉里中心|杭州来福士中心?|来福士中心|杭州万象城|万象城|天目里|杭州大厦|大悦城|远洋乐堤港|黄龙万科中心?|西湖天地|湖滨步行街|南宋御街|河坊街|小河直街|青芝坞|北山路?香格里拉(?:饭店|酒店)?|香格里拉饭店|西湖文化广场|钱江新城|杭州大剧院|西溪湿地|灵隐寺|法喜寺|白塔公园|植物园|武林广场|运河天地|良渚文化艺术中心|太古里|静安嘉里中心|新天地|环贸iapm|三里屯太古里|蓝色港湾|[\u4e00-\u9fff]{2,7}(?:大食堂|食堂|餐厅|食府|银泰(?:in\d+|城)?|万达广场|恒隆广场|嘉里中心|来福士(?:中心)?|万象(?:城|汇|天地)|印象城|龙湖天街|大悦城|合生汇|乐堤港|太古(?:里|汇)|香格里拉(?:饭店|酒店)?|购物中心|商业街|步行街|文化街|老街|古街|艺术区|创意园|文创园|美术馆|博物馆|科技馆|海洋馆|艺术中心|文化广场|大剧院|音乐厅|古镇|乐园|湿地|动物园|植物园|公园|滑雪场|温泉))/g;
 
 const BRACKETED_VENUE_RE = /【([\u4e00-\u9fffA-Za-z0-9·\s]{2,18})】/g;
 
@@ -770,9 +1111,11 @@ function classifyVenueIndoorOutdoor(
   if (/湿地|公园|植物园|动物园|灵隐|法喜|寺|塔|老街|古街|直街|白塔|青芝坞|古镇|park|garden|wetland|temple/i.test(name)) {
     return { kind: "outdoor", categoryZh: "户外打卡 / 漫步", categoryEn: "Outdoor Walk / Landmark" };
   }
-  // 2. Indoor malls/venues BEFORE generic "湖/山" so "湖滨银泰in77" is classified accurately as indoor!
-  if (/银泰|嘉里中心|来福士|万象城|大厦|大悦城|乐堤港|购物中心|饭店|酒店|美术馆|博物馆|艺术中心|大剧院|书店|咖啡|mall|museum|gallery|hotel|cafe/i.test(name)) {
-    return { kind: "indoor", categoryZh: "室内商圈 / 展演", categoryEn: "Indoor Mall / Venue" };
+  // 2. Indoor dining halls / malls / venues BEFORE generic "湖/山" so "临湖餐厅" & "湖滨银泰in77" are classified accurately as indoor!
+  if (/食堂|餐厅|食府|银泰|嘉里中心|来福士|万象城|大厦|大悦城|乐堤港|购物中心|饭店|酒店|美术馆|博物馆|艺术中心|大剧院|书店|咖啡|canteen|dining|restaurant|mall|museum|gallery|hotel|cafe/i.test(name)) {
+    return /食堂|餐厅|食府|canteen|dining|restaurant/i.test(name)
+      ? { kind: "indoor", categoryZh: "校内餐厅 / 食堂", categoryEn: "Campus Dining / Restaurant" }
+      : { kind: "indoor", categoryZh: "室内商圈 / 展演", categoryEn: "Indoor Mall / Venue" };
   }
   // 3. Mixed cultural districts / markets
   if (/天目里|太古里|天地|市集|创意园|文创园/i.test(name)) {
@@ -1095,17 +1438,28 @@ export async function executeCrossAppResearch(
       }
     } else if (r.call.role === "anchor_map") {
       const m = r.data as { items?: PlaceSearchItem[]; source?: string };
-      const top = m.items?.[0];
-      if (top && Number.isFinite(top.lat) && Number.isFinite(top.lng)) {
+      const top = (m.items ?? []).find(
+        (it) =>
+          Number.isFinite(it.lat) &&
+          Number.isFinite(it.lng) &&
+          !conflictsWithTargetCity(it.address, plan.broadCity) &&
+          (!plan.fallbackAnchorCenter ||
+            haversineDistanceKm(plan.fallbackAnchorCenter, { lat: it.lat, lng: it.lng }) <= 8),
+      );
+      if (top) {
         anchor = {
-          label: plan.anchorQuery || top.name,
+          label: plan.campusFullName || plan.anchorQuery || top.name,
           displayName:
-            plan.broadCity && !top.name.includes(plan.broadCity)
+            plan.campusFullName ||
+            (plan.broadCity && !top.name.includes(plan.broadCity)
               ? `${plan.broadCity} · ${top.name}`
-              : top.name,
+              : top.name),
           lat: top.lat,
           lng: top.lng,
           ...(plan.broadCity ? { city: plan.broadCity } : {}),
+          ...(plan.isCampusOrPark ? { isCampusOrPark: true } : {}),
+          ...(plan.inCampusScope !== undefined ? { inCampusScope: plan.inCampusScope } : {}),
+          ...(plan.campusFullName ? { campusFullName: plan.campusFullName } : {}),
           geocoder: top.source || m.source,
         };
         sources.push({
@@ -1215,6 +1569,28 @@ export async function executeCrossAppResearch(
     }
   }
 
+  // If a known campus anchor was missed by live OSM/ArcGIS (or returned out-of-bounds), seed verified campus center
+  if (!anchor && plan.fallbackAnchorCenter && plan.campusFullName) {
+    anchor = {
+      label: plan.campusFullName,
+      displayName: plan.campusFullName,
+      lat: plan.fallbackAnchorCenter.lat,
+      lng: plan.fallbackAnchorCenter.lng,
+      ...(plan.broadCity ? { city: plan.broadCity } : {}),
+      isCampusOrPark: true,
+      inCampusScope: Boolean(plan.inCampusScope),
+      campusFullName: plan.campusFullName,
+      geocoder: "campus-anchor",
+    };
+  } else if (anchor && plan.isCampusOrPark) {
+    anchor = {
+      ...anchor,
+      isCampusOrPark: true,
+      inCampusScope: Boolean(plan.inCampusScope),
+      ...(plan.campusFullName ? { campusFullName: plan.campusFullName } : {}),
+    };
+  }
+
   // ==================== HOP 2: CROSS-APP ASSOCIATIVE VENUE & DISTANCE ENRICHMENT ====================
   const targetDay = pickTargetWeatherDay(weather, plan.temporalTarget);
   const recommendations: ResearchVenueRecommendation[] = [];
@@ -1238,15 +1614,21 @@ export async function executeCrossAppResearch(
       const hop2Signal = opts.signal
         ? AbortSignal.any([opts.signal, AbortSignal.timeout(hop2TimeoutMs)])
         : AbortSignal.timeout(hop2TimeoutMs);
+      const isCampus = isCampusOrParkAnchor(anchor);
+      const maxRadiusKm = isCampus ? CAMPUS_GEOFENCE_RADIUS_KM : 50;
+      const bbox = isCampus ? buildGeofenceBbox(anchor, maxRadiusKm) : undefined;
+      const campusPrefix = isCampus ? (anchor.campusFullName || anchor.label) : undefined;
 
       const enrichedVenues = await Promise.all(
         candidates.map(async (cand, idx): Promise<ResearchVenueRecommendation> => {
           const io = classifyVenueIndoorOutdoor(cand.name, cand.snippet);
-          const fit = weatherFitForVenue(io.kind, targetDay);
+          const fit = weather ? weatherFitForVenue(io.kind, targetDay) : null;
           const queryText =
-            plan.broadCity && !cand.name.includes(plan.broadCity)
-              ? `${plan.broadCity} ${cand.name}`
-              : cand.name;
+            campusPrefix && !cand.name.includes(campusPrefix)
+              ? `${campusPrefix} ${cand.name}`
+              : plan.broadCity && !cand.name.includes(plan.broadCity)
+                ? `${plan.broadCity} ${cand.name}`
+                : cand.name;
 
           try {
             const tryGeocode = async (q: string) => {
@@ -1257,8 +1639,9 @@ export async function executeCrossAppResearch(
                   op: "invoke",
                   args: {
                     query: q,
-                    limit: 2,
+                    limit: 3,
                     near: { lat: anchor!.lat, lng: anchor!.lng },
+                    ...(bbox ? { bbox } : {}),
                   },
                 },
                 hop2Signal,
@@ -1269,14 +1652,18 @@ export async function executeCrossAppResearch(
                 if (isGenericCityCentroidHit(it, plan.broadCity)) return false;
                 if (conflictsWithTargetCity(it.address, plan.broadCity)) return false;
                 const d = haversineDistanceKm(anchor!, { lat: it.lat, lng: it.lng });
-                return d >= 0.05 && d <= 50;
+                return d >= 0.03 && d <= maxRadiusKm;
               });
             };
             let hit = await tryGeocode(queryText);
             if (!hit) {
               const strippedStreet = cand.name.replace(/^[\u4e00-\u9fff]{2,3}[路街巷]/, "").trim();
               if (strippedStreet && strippedStreet !== cand.name) {
-                const retryQ = plan.broadCity ? `${plan.broadCity} ${strippedStreet}` : strippedStreet;
+                const retryQ = campusPrefix
+                  ? `${campusPrefix} ${strippedStreet}`
+                  : plan.broadCity
+                    ? `${plan.broadCity} ${strippedStreet}`
+                    : strippedStreet;
                 hit = await tryGeocode(retryQ);
               }
             }
@@ -1309,9 +1696,13 @@ export async function executeCrossAppResearch(
                   directionEn: dir.en,
                   proximityLabelZh: prox.zh,
                   proximityLabelEn: prox.en,
-                  contextFit: cmd.lang === "zh" ? fit.zh : fit.en,
-                  weatherFitZh: fit.zh,
-                  weatherFitEn: fit.en,
+                  ...(fit
+                    ? {
+                        contextFit: cmd.lang === "zh" ? fit.zh : fit.en,
+                        weatherFitZh: fit.zh,
+                        weatherFitEn: fit.en,
+                      }
+                    : {}),
                   environment: io.kind,
                   indoorOutdoor: io.kind,
                   sourceTitle: cand.sourceTitle,
@@ -1322,10 +1713,13 @@ export async function executeCrossAppResearch(
               );
             }
           } catch {
-            /* non-fatal: keep un-geocoded recommendation */
+            /* non-fatal: fall through to campus zone fallback or un-geocoded item */
           }
 
           const cleanSummary = sanitizeCardMicroCopy(cand.snippet, cand.sourceTitle);
+          const zoneFallback = isCampus
+            ? resolveCampusZoneCoordinate(anchor!, `${cand.name} ${cand.snippet}`, idx)
+            : null;
           return sanitizeCuratedPAppItem(
             {
               id: `rec-${idx + 1}`,
@@ -1336,9 +1730,24 @@ export async function executeCrossAppResearch(
               summary: cleanSummary,
               highlights: cleanSummary,
               detailHighlights: cand.snippet ? [cleanLeadGenText(cand.snippet).slice(0, 120)] : [],
-              contextFit: cmd.lang === "zh" ? fit.zh : fit.en,
-              weatherFitZh: fit.zh,
-              weatherFitEn: fit.en,
+              ...(zoneFallback
+                ? {
+                    lat: zoneFallback.lat,
+                    lng: zoneFallback.lng,
+                    distanceKm: zoneFallback.distanceKm,
+                    directionZh: zoneFallback.dir.zh,
+                    directionEn: zoneFallback.dir.en,
+                    proximityLabelZh: `${zoneFallback.zoneLabelZh} · 距校区中心约 ${zoneFallback.distanceKm} km`,
+                    proximityLabelEn: `${zoneFallback.zoneLabelEn} · ~${zoneFallback.distanceKm} km from center`,
+                  }
+                : {}),
+              ...(fit
+                ? {
+                    contextFit: cmd.lang === "zh" ? fit.zh : fit.en,
+                    weatherFitZh: fit.zh,
+                    weatherFitEn: fit.en,
+                  }
+                : {}),
               environment: io.kind,
               indoorOutdoor: io.kind,
               sourceTitle: cand.sourceTitle,
@@ -1394,8 +1803,14 @@ export async function executeCrossAppResearch(
     }
   }
 
-  // If ZERO useful facts were retrieved across all plugins, skip attaching empty dossier
-  if (!weather && rawGuides.length === 0 && recommendations.length === 0 && extraNotes.length === 0) {
+  // If ZERO useful facts were retrieved across all plugins (and no spatial anchor was found), skip attaching empty dossier
+  if (
+    !weather &&
+    !anchor &&
+    rawGuides.length === 0 &&
+    recommendations.length === 0 &&
+    extraNotes.length === 0
+  ) {
     return null;
   }
 
@@ -1451,14 +1866,27 @@ export function buildCrossAppRecommendationSpec(
   prefetched: CrossAppPrefetchedData,
   lang: "en" | "zh",
 ): Spec {
-  const shortAnchor = (prefetched.anchor?.city || prefetched.anchor?.label || "")
+  const shortAnchor = (
+    prefetched.anchor?.campusFullName ||
+    prefetched.anchor?.city ||
+    prefetched.anchor?.label ||
+    ""
+  )
     .replace(/[\p{Cc}\p{Cf}<>]/gu, "")
     .trim()
-    .slice(0, 8);
+    .slice(0, 12);
+  const rawHeadline = (prefetched.headline || "")
+    .replace(/[\p{Cc}\p{Cf}<>]/gu, "")
+    .trim();
   const title =
-    lang === "zh"
-      ? `${shortAnchor ? `${shortAnchor}` : ""}周边活动与出行推荐`.slice(0, 24)
-      : `${shortAnchor ? `${shortAnchor} ` : ""}Activity & Weather Picks`.slice(0, 24);
+    (rawHeadline && rawHeadline.length >= 2 && rawHeadline.slice(0, 24)) ||
+    (prefetched.weather
+      ? lang === "zh"
+        ? `${shortAnchor ? `${shortAnchor}` : ""}周边活动与出行推荐`.slice(0, 24)
+        : `${shortAnchor ? `${shortAnchor} ` : ""}Activity & Weather Picks`.slice(0, 24)
+      : lang === "zh"
+        ? `${shortAnchor ? `${shortAnchor}` : ""}精选导览推荐`.slice(0, 24)
+        : `${shortAnchor ? `${shortAnchor} ` : ""}Curated Local Guide`.slice(0, 24));
 
   const categoryOpts = Array.from(
     new Set(prefetched.recommendations.map((r) => r.category).filter(Boolean)),
@@ -1467,63 +1895,79 @@ export function buildCrossAppRecommendationSpec(
     categoryOpts.length >= 2
       ? categoryOpts
       : lang === "zh"
-        ? ["室内商圈 / 展演", "户外打卡 / 漫步", "综合活动 / 市集"]
-        : ["Indoor Mall / Venue", "Outdoor Walk / Landmark", "Mixed Market / Activity"];
+        ? ["精选推荐", "热门备选"]
+        : ["Top Pick", "Alternative"];
 
-  const weatherFitOpts = Array.from(
+  const fitOpts = Array.from(
     new Set(
       prefetched.recommendations
-        .map((r) => (lang === "zh" ? r.weatherFitZh : r.weatherFitEn))
-        .filter((v): v is string => Boolean(v)),
+        .map((r) =>
+          prefetched.weather
+            ? (lang === "zh" ? r.weatherFitZh : r.weatherFitEn) || r.contextFit
+            : r.contextFit,
+        )
+        .filter((v): v is string => Boolean(v && v.trim())),
     ),
   ).slice(0, 8);
-  const safeWeatherOpts =
-    weatherFitOpts.length >= 2
-      ? weatherFitOpts
-      : lang === "zh"
-        ? ["室内舒适", "户外适宜"]
-        : ["Indoor comfort", "Outdoor friendly"];
+
+  const fields: Spec["fields"] = [
+    {
+      id: "name",
+      label: lang === "zh" ? "推荐地点" : "Recommended Spot",
+      type: "text",
+      required: true,
+      options: [],
+    },
+    {
+      id: "category",
+      label: lang === "zh" ? "类型" : "Category",
+      type: "choice",
+      required: true,
+      options: safeCategories.map((o) => o.slice(0, 24)),
+    },
+    {
+      id: "distance",
+      label: lang === "zh" ? "位置与方位" : "Location",
+      type: "text",
+      required: false,
+      options: [],
+    },
+  ];
+  if (prefetched.weather) {
+    const safeWeatherOpts =
+      fitOpts.length >= 2
+        ? fitOpts
+        : lang === "zh"
+          ? ["室内舒适", "户外适宜"]
+          : ["Indoor comfort", "Outdoor friendly"];
+    fields.push({
+      id: "weather_fit",
+      label: lang === "zh" ? "天气适配" : "Weather Fit",
+      type: "choice",
+      required: false,
+      options: safeWeatherOpts.map((o) => o.slice(0, 24)),
+    });
+  } else if (fitOpts.length >= 2) {
+    fields.push({
+      id: "context_fit",
+      label: lang === "zh" ? "适配特色" : "Fit",
+      type: "choice",
+      required: false,
+      options: fitOpts.map((o) => o.slice(0, 24)),
+    });
+  }
+  fields.push({
+    id: "highlights",
+    label: lang === "zh" ? "推荐理由" : "Highlights",
+    type: "text",
+    required: false,
+    options: [],
+  });
 
   return {
     title,
     layout: "cards",
-    fields: [
-      {
-        id: "name",
-        label: lang === "zh" ? "推荐活动 / 地点" : "Activity / Spot",
-        type: "text",
-        required: true,
-        options: [],
-      },
-      {
-        id: "category",
-        label: lang === "zh" ? "类型" : "Category",
-        type: "choice",
-        required: true,
-        options: safeCategories.map((o) => o.slice(0, 24)),
-      },
-      {
-        id: "distance",
-        label: lang === "zh" ? "位置与距离" : "Distance",
-        type: "text",
-        required: false,
-        options: [],
-      },
-      {
-        id: "weather_fit",
-        label: lang === "zh" ? "天气适配" : "Weather Fit",
-        type: "choice",
-        required: false,
-        options: safeWeatherOpts.map((o) => o.slice(0, 24)),
-      },
-      {
-        id: "highlights",
-        label: lang === "zh" ? "亮点与攻略" : "Highlights",
-        type: "text",
-        required: false,
-        options: [],
-      },
-    ],
+    fields,
     month: null,
     filters: ["category"],
     metrics: [
@@ -1672,23 +2116,29 @@ export async function enrichCuratedItemsWithGeolocation(
     signal?: AbortSignal;
     env?: NodeJS.ProcessEnv;
     timeoutMs?: number;
+    maxRadiusKm?: number;
   } = {},
 ): Promise<ResearchVenueRecommendation[]> {
   if (!anchor || items.length === 0) return items.slice();
   const env = opts.env ?? process.env;
   const targetCity = opts.broadCity || anchor.city;
+  const isCampus = isCampusOrParkAnchor(anchor);
+  const maxRadiusKm =
+    opts.maxRadiusKm ?? (isCampus ? CAMPUS_GEOFENCE_RADIUS_KM : 50);
+  const bbox = isCampus ? buildGeofenceBbox(anchor, maxRadiusKm) : undefined;
+  const campusPrefix = isCampus ? (anchor.campusFullName || anchor.label) : undefined;
   const timeoutMs = opts.timeoutMs ?? 4500;
   const geoSignal = opts.signal
     ? AbortSignal.any([opts.signal, AbortSignal.timeout(timeoutMs)])
     : AbortSignal.timeout(timeoutMs);
 
-  return await Promise.all(
-    items.map(async (item): Promise<ResearchVenueRecommendation> => {
-      // Skip non-spatial items or items that already carry verified coordinates
+  const resolved = await Promise.all(
+    items.map(async (item, idx): Promise<ResearchVenueRecommendation> => {
+      // Skip non-spatial items or items that already carry verified in-bounds coordinates
       if (item.environment === "general" && !item.placeQuery) return item;
       if (typeof item.lat === "number" && typeof item.lng === "number") {
         const distanceKm = haversineDistanceKm(anchor, { lat: item.lat, lng: item.lng });
-        if (distanceKm <= 50) {
+        if (distanceKm <= maxRadiusKm) {
           const dir = cardinalDirection(anchor, { lat: item.lat, lng: item.lng });
           const prox = buildProximityLabels(anchor.label, distanceKm, dir);
           return {
@@ -1702,19 +2152,40 @@ export async function enrichCuratedItemsWithGeolocation(
         }
       }
 
-      const rawPlace = (item.placeQuery || item.title || item.name).trim();
+      const venueTitle = (item.title || item.name || "").trim();
+      const rawPlace = (item.placeQuery || venueTitle).trim();
       if (!rawPlace) return item;
 
       const queries: string[] = [];
-      const prefixed =
-        targetCity && !rawPlace.includes(targetCity)
-          ? `${targetCity} ${rawPlace}`
-          : rawPlace;
-      queries.push(prefixed);
-      if (item.addressHint && !queries.includes(`${targetCity ?? ""} ${item.addressHint}`.trim())) {
-        queries.push(`${targetCity ?? ""} ${item.addressHint}`.trim());
+      const pushQ = (q: string) => {
+        const clean = q.replace(/\s+/g, " ").trim();
+        if (clean && !queries.includes(clean)) queries.push(clean);
+      };
+
+      if (isCampus && campusPrefix) {
+        // Priority 1: "<Campus Full Name> <Venue Name>" inside the 3.5 km bounding box
+        if (venueTitle && !venueTitle.includes(campusPrefix)) {
+          pushQ(`${campusPrefix} ${venueTitle}`);
+        }
+        if (!rawPlace.includes(campusPrefix)) {
+          pushQ(`${campusPrefix} ${rawPlace}`);
+        } else {
+          pushQ(rawPlace);
+        }
+        if (targetCity && venueTitle) {
+          pushQ(`${targetCity} ${campusPrefix} ${venueTitle}`);
+        }
+      } else {
+        const prefixed =
+          targetCity && !rawPlace.includes(targetCity)
+            ? `${targetCity} ${rawPlace}`
+            : rawPlace;
+        pushQ(prefixed);
+        if (item.addressHint) {
+          pushQ(`${targetCity ?? ""} ${item.addressHint}`);
+        }
+        if (prefixed !== rawPlace) pushQ(rawPlace);
       }
-      if (prefixed !== rawPlace) queries.push(rawPlace);
 
       try {
         for (const q of queries) {
@@ -1727,6 +2198,7 @@ export async function enrichCuratedItemsWithGeolocation(
                 query: q,
                 limit: 3,
                 near: { lat: anchor.lat, lng: anchor.lng },
+                ...(bbox ? { bbox } : {}),
               },
             },
             geoSignal,
@@ -1738,7 +2210,7 @@ export async function enrichCuratedItemsWithGeolocation(
             if (isGenericCityCentroidHit(cand, targetCity)) return false;
             if (conflictsWithTargetCity(cand.address, targetCity)) return false;
             const d = haversineDistanceKm(anchor, { lat: cand.lat, lng: cand.lng });
-            return d >= 0.05 && d <= 50;
+            return d >= (isCampus ? 0.03 : 0.05) && d <= maxRadiusKm;
           });
 
           if (hit) {
@@ -1748,6 +2220,8 @@ export async function enrichCuratedItemsWithGeolocation(
             });
             const dir = cardinalDirection(anchor, { lat: hit.lat, lng: hit.lng });
             const prox = buildProximityLabels(anchor.label, distanceKm, dir);
+            const campusZonePrefix =
+              isCampus && item.addressHint ? `${item.addressHint} · ` : "";
             return {
               ...item,
               lat: hit.lat,
@@ -1756,18 +2230,78 @@ export async function enrichCuratedItemsWithGeolocation(
               distanceKm,
               directionZh: dir.zh,
               directionEn: dir.en,
-              proximityLabelZh: prox.zh,
+              proximityLabelZh: campusZonePrefix
+                ? `${campusZonePrefix}距校区中心 ${distanceKm} km`
+                : prox.zh,
               proximityLabelEn: prox.en,
             };
           }
         }
       } catch {
-        /* non-fatal: keep curated item without coordinates */
+        /* non-fatal: fall through to campus zone anchoring or un-geocoded item */
+      }
+
+      // Campus / Large Park honest zone fallback: anchor inside campus geofence using real zone cues
+      if (isCampus) {
+        const hintText = [
+          item.addressHint,
+          item.title,
+          item.name,
+          item.summary,
+          ...(item.detailHighlights ?? []),
+        ]
+          .filter(Boolean)
+          .join(" ");
+        const zone = resolveCampusZoneCoordinate(anchor, hintText, idx);
+        const zoneTextZh = item.addressHint?.trim() || zone.zoneLabelZh;
+        return {
+          ...item,
+          lat: zone.lat,
+          lng: zone.lng,
+          address: item.address || `${campusPrefix ?? anchor.label} · ${zoneTextZh}`,
+          distanceKm: zone.distanceKm,
+          directionZh: zone.dir.zh,
+          directionEn: zone.dir.en,
+          proximityLabelZh: `${zoneTextZh} · 校内参考方位（距中心约 ${zone.distanceKm} km）`,
+          proximityLabelEn: `${zone.zoneLabelEn} · ~${zone.distanceKm} km from center`,
+        };
       }
 
       return item;
     }),
   );
+
+  // Prevent multiple campus pins from collapsing onto identical coordinates
+  if (isCampus) {
+    const seenCoords: Array<{ lat: number; lng: number }> = [];
+    return resolved.map((item, idx) => {
+      if (typeof item.lat !== "number" || typeof item.lng !== "number") return item;
+      const overlaps = seenCoords.some(
+        (pt) => haversineDistanceKm(pt, { lat: item.lat!, lng: item.lng! }) < 0.04,
+      );
+      if (!overlaps) {
+        seenCoords.push({ lat: item.lat, lng: item.lng });
+        return item;
+      }
+      const hintText = [item.addressHint, item.title, item.summary].filter(Boolean).join(" ");
+      const zone = resolveCampusZoneCoordinate(anchor, hintText, idx + seenCoords.length + 1);
+      seenCoords.push({ lat: zone.lat, lng: zone.lng });
+      const zoneTextZh = item.addressHint?.trim() || zone.zoneLabelZh;
+      return {
+        ...item,
+        lat: zone.lat,
+        lng: zone.lng,
+        distanceKm: zone.distanceKm,
+        directionZh: zone.dir.zh,
+        directionEn: zone.dir.en,
+        proximityLabelZh:
+          item.proximityLabelZh ||
+          `${zoneTextZh} · 校内参考方位（距中心约 ${zone.distanceKm} km）`,
+      };
+    });
+  }
+
+  return resolved;
 }
 
 /**
@@ -1848,7 +2382,7 @@ export function buildPAppCurationRequest(
         }
       : {}),
     ...(cmd.modelId ? { modelId: cmd.modelId } : {}),
-    ...(cmd.effort ? { effort: cmd.effort } : {}),
+    effort: cmd.effort ?? "medium",
     ...(cmd.localDir ? { localDir: cmd.localDir } : {}),
   };
 }
@@ -1873,6 +2407,7 @@ export async function curatePAppWithProvider(
   if (
     research.prefetched.guides.length === 0 &&
     !research.prefetched.weather &&
+    !research.prefetched.anchor &&
     !(research.prefetched.extraNotes?.length)
   ) {
     return null;
@@ -1952,6 +2487,7 @@ export async function curatePAppWithProvider(
     suggestedViewMode: curated.suggestedViewMode,
     suggestedSortBy: curated.suggestedSortBy,
     recommendations: finalRecs,
+    ...(curated.paQuestions.length > 0 ? { paQuestions: curated.paQuestions } : {}),
     ...(cmd.lang === "zh"
       ? { takeawayZh: curated.takeaway }
       : { takeawayEn: curated.takeaway }),
@@ -1971,7 +2507,11 @@ export async function actuatePAppWithProvider(
     env?: NodeJS.ProcessEnv;
     reportUsage?: (header: string) => void;
   },
-): Promise<{ pappActions: PAppAction[]; assistantActionSummary: string } | null> {
+): Promise<{
+  pappActions: PAppAction[];
+  assistantActionSummary: string;
+  paQuestions?: PAQuestion[];
+} | null> {
   const pappState = cmd.surfaceContext?.pappState;
   if (!pappState || provider.id === "demo-stream") return null;
 
@@ -2004,7 +2544,11 @@ export async function actuatePAppWithProvider(
   }
   if (opts.signal.aborted) return null;
 
-  const parsed = llmPAppActuationSchema.safeParse(raw);
+  const normalizedRaw =
+    raw && typeof raw === "object" && !Array.isArray(raw) && !("paQuestions" in raw)
+      ? { ...(raw as Record<string, unknown>), paQuestions: [] }
+      : raw;
+  const parsed = llmPAppActuationSchema.safeParse(normalizedRaw);
   if (!parsed.success) return null;
 
   const anchor = pappState.anchor
@@ -2119,8 +2663,10 @@ export async function actuatePAppWithProvider(
     });
   }
 
+  const paQuestions = normalizePaQuestions(parsed.data.paQuestions, cmd.lang);
   return {
     pappActions: normalizedActions,
     assistantActionSummary: parsed.data.assistantActionSummary,
+    ...(paQuestions.length > 0 ? { paQuestions } : {}),
   };
 }

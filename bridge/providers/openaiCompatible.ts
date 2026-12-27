@@ -4,6 +4,7 @@ import {
   BridgeError,
   PAPP_ACTUATE_RULES,
   PAPP_CURATE_RULES,
+  extractValidatedIntentEnvelope,
   isPAppBridgeRequest,
   validatePAppBridgeOutput,
 } from "../codex.ts";
@@ -273,7 +274,10 @@ export function createOpenAICompatibleProvider(
       }
       let out: unknown;
       try {
-        out = { intent: parsePureIntent(JSON.parse(cleaned)) };
+        out = extractValidatedIntentEnvelope(
+          JSON.parse(cleaned),
+          "lang" in data && data.lang === "zh" ? "zh" : "en",
+        );
       } catch {
         out = coerceModelTextToIntent(content, {
           lang: "lang" in data && data.lang === "zh" ? "zh" : "en",

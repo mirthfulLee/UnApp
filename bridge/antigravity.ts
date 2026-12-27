@@ -17,6 +17,7 @@ import {
   BridgeError,
   buildIntentSchemaJson,
   buildPromptForData,
+  extractValidatedIntentEnvelope,
   isPAppBridgeRequest,
   validatePAppBridgeOutput,
   type BridgeInferData,
@@ -510,7 +511,10 @@ export async function executeAgy(
       if (collaboration) return checked(collaboration, val);
       if (delegating) return draftSchema.parse(val);
       if (batch) return checkedChanges(batch, val);
-      return { intent: parsePureIntent(val) };
+      return extractValidatedIntentEnvelope(
+        val,
+        "lang" in data && data.lang === "zh" ? "zh" : "en",
+      );
     };
 
     if (structuredOutput !== undefined) {

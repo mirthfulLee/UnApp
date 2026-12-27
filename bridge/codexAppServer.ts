@@ -19,6 +19,7 @@ import {
   buildPromptForData,
   client,
   detectCodexPlatform,
+  extractValidatedIntentEnvelope,
   isPAppBridgeRequest,
   restrictions,
   validatePAppBridgeOutput,
@@ -297,7 +298,10 @@ function validateStructuredOutput(
   if ("phase" in data) return checked(data, val);
   if ("brief" in data) return draftSchema.parse(val);
   if ("evidence" in data) return checkedChanges(data, val);
-  return { intent: parsePureIntent(val) };
+  return extractValidatedIntentEnvelope(
+    val,
+    "lang" in data && data.lang === "zh" ? "zh" : "en",
+  );
 }
 
 function buildStreamPrompt(data: Command): string {

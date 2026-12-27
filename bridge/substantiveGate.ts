@@ -1,0 +1,261 @@
+import type { CrossAppPrefetchedData, ResearchVenueRecommendation } from "../src/crossAppResearchTypes.ts";
+import {
+  normalizePaQuestions,
+  sanitizeInitialRows,
+  type InitialDatasetRow,
+  type PAQuestion,
+} from "../src/paQuestions.ts";
+import type { Intent } from "../src/protocol.ts";
+import { sanitizeCardMicroCopy, sanitizeCuratedPAppItem } from "../src/pappContract.ts";
+import { compileArchetype } from "../src/ui/archetypes.ts";
+import type { StudioSpec } from "../src/ui/protocol.ts";
+
+const CLASS_A_QUERY_RE =
+  /有哪些|有什么|哪几个|哪几家|哪家|哪个好|哪个更|推荐|适合|支持.*(?:聚餐|多人)|在什么位置|在哪里|在哪儿|在哪|分布|攻略|怎么去|怎么走|怎么安排|为什么|科普|介绍一下|说说|讲讲|列举|对比.*(?:和|与|哪个)|what\s+are|which\s+(?:ones?|canteens?|restaurants?|places?|spots?|tools?|models?)|where\s+(?:is|are)|recommend|suggest|suitable\s+for|how\s+to|why\s+/i;
+
+const EXPLICIT_BLANK_LOGBOOK_RE =
+  /(?:空白|空的|空表|自己(?:录入|填|记|添加|逐条)|手动(?:录入|填|记)|让我自己|新建(?:一个|一份)?(?:空白|个人)?(?:记账|账本|预算|收支|待办|进度|表格|清单|看板|记录本|追踪|工单|日志)|(?:创建|建|做|制作)(?:一个|一份)?(?:新的|独立的|空白|个人)?(?:家庭|旅行|旅游|活动|个人|阅读|课程|项目|学习|任务|工单|Issue|GitHub)?(?:记账|账本|收支|预算|进度|待办|任务|工单|通知|笔记|记录|看板|打卡|排期)(?:表|本|工具|应用|看板|清单|追踪器|记录器|收件箱|模板)|(?:create|build|make|start)\s+(?:a\s+|an\s+)?(?:new\s+|blank\s+|empty\s+|personal\s+)?(?:home\s+|travel\s+|event\s+|reading\s+|course\s+|project\s+|daily\s+|weekly\s+|sprint\s+|issue\s+|task\s+|github\s+|mail\s+|support\s+)?(?:budget|expense|spending|reading|course|project|habit|task|issue|todo|inbox|schedule|doc|chart|kpi)\s*(?:tracker|logbook|table|board|sheet|app|list|template|dashboard|view|reader|queue|triage))/i;
+
+const EXPLICIT_BUDGET_INTENT_RE =
+  /预算|上限|封顶|控制在|不超过|花销|记账|收支|支出|开销|费用|账本|\bbudget\b|\bspending\b|\bexpense\b|\bceiling\b|\bcap\b|under\s*\$|below\s*\$|\bmax\s*\$/i;
+
+/**
+ * Returns true ONLY when the user explicitly asks to create a blank personal
+ * tracker / logbook / template for manual entry (Class B), and is NOT asking a
+ * Class A recommendation/discovery/location/Q&A question.
+ */
+export function isExplicitBlankLogbookRequest(text: string): boolean {
+  const clean = text.trim();
+  if (!clean) return false;
+  if (CLASS_A_QUERY_RE.test(clean) && !/空白|空的|自己(?:录入|填|逐条)|blank|empty/i.test(clean)) {
+    return false;
+  }
+  return EXPLICIT_BLANK_LOGBOOK_RE.test(clean);
+}
+
+/**
+ * Returns true when the user explicitly mentions a budget, expense tracker, or price ceiling.
+ */
+export function hasExplicitBudgetIntent(text: string): boolean {
+  return EXPLICIT_BUDGET_INTENT_RE.test(text.trim());
+}
+
+export type SubstantiveGateInput = {
+  text: string;
+  lang: "en" | "zh";
+  intent: Intent;
+  initialRows?: InitialDatasetRow[];
+  research?: CrossAppPrefetchedData;
+  paQuestions?: PAQuestion[];
+  fallbackText?: string;
+};
+
+export type SubstantiveGateResult = {
+  intent: Intent;
+  initialRows?: InitialDatasetRow[];
+  research?: CrossAppPrefetchedData;
+  paQuestions?: PAQuestion[];
+  repairedEmptyShell: boolean;
+  strippedFakeBudget: boolean;
+};
+
+function resolveSpecFromIntent(
+  intent: Intent,
+  lang: "en" | "zh",
+): StudioSpec | undefined {
+  if (intent.action === "design") return intent.spec;
+  if (intent.action === "archetype") {
+    try {
+      return compileArchetype(intent.archetype, lang).spec;
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+function buildRecoveredRecommendationsFromResearch(
+  research: CrossAppPrefetchedData,
+  lang: "en" | "zh",
+): ResearchVenueRecommendation[] {
+  const recs: ResearchVenueRecommendation[] = [];
+  for (let i = 0; i < Math.min(6, research.guides.length); i += 1) {
+    const g = research.guides[i];
+    const summary = sanitizeCardMicroCopy(g.contentExcerpt || g.snippet, g.title);
+    recs.push(
+      sanitizeCuratedPAppItem(
+        {
+          id: `rec-recovered-${i + 1}`,
+          title: g.title.slice(0, 44),
+          name: g.title.slice(0, 44),
+          category: lang === "zh" ? "精选推荐" : "Curated Pick",
+          summary,
+          highlights: summary,
+          detailHighlights: g.contentExcerpt ? [g.contentExcerpt.slice(0, 130)] : [],
+          environment: "general",
+          sourceTitle: g.title,
+          sourceUrl: g.url,
+          sources: [{ title: g.title.slice(0, 60), url: g.url, source: g.source }],
+        },
+        i,
+        lang,
+      ),
+    );
+  }
+  if (recs.length === 0 && research.extraNotes?.length) {
+    for (let i = 0; i < Math.min(4, research.extraNotes.length); i += 1) {
+      const note = research.extraNotes[i];
+      recs.push(
+        sanitizeCuratedPAppItem(
+          {
+            id: `rec-note-${i + 1}`,
+            title: note.slice(0, 36),
+            name: note.slice(0, 36),
+            category: lang === "zh" ? "实况信息" : "Live Fact",
+            summary: note.slice(0, 90),
+            highlights: note.slice(0, 90),
+            environment: "general",
+          },
+          i,
+          lang,
+        ),
+      );
+    }
+  }
+  return recs;
+}
+
+/**
+ * Zero-Empty-Shell Hard Gate (`validateSubstantivePApp`):
+ * 1. Strips unsolicited fake budget limits (e.g., default ¥1,000 Target Budget) when the
+ *    user never asked for a budget or spending cap.
+ * 2. Prevents 0-row empty `design`/`archetype` shells from reaching the user on Class A
+ *    requests (recommendations, places, comparisons, Q&A) — automatically recovering from
+ *    research evidence or substantive fallback prose while allowing explicit Class B blank
+ *    personal logbooks through untouched.
+ * 3. Normalizes any attached `paQuestions`.
+ */
+export function validateSubstantivePApp(
+  input: SubstantiveGateInput,
+): SubstantiveGateResult {
+  const normalizedQuestions = normalizePaQuestions(
+    input.paQuestions ?? input.research?.paQuestions,
+    input.lang,
+  );
+  let nextIntent: Intent = input.intent;
+  let nextResearch = input.research;
+  let strippedFakeBudget = false;
+  let repairedEmptyShell = false;
+
+  const budgetRequested = hasExplicitBudgetIntent(input.text);
+  const blankAllowed = isExplicitBlankLogbookRequest(input.text);
+
+  // 1. Scrub unsolicited default budget/limit bars on non-budget intents
+  if (!budgetRequested) {
+    if (nextIntent.action === "design" && nextIntent.spec.limit !== null) {
+      nextIntent = {
+        action: "design",
+        spec: { ...nextIntent.spec, limit: null },
+      };
+      strippedFakeBudget = true;
+    } else if (
+      nextIntent.action === "archetype" &&
+      nextIntent.archetype.id !== "budget" &&
+      nextIntent.archetype.params.ceiling !== null
+    ) {
+      nextIntent = {
+        action: "archetype",
+        archetype: {
+          ...nextIntent.archetype,
+          params: { ...nextIntent.archetype.params, ceiling: null },
+        },
+      };
+      strippedFakeBudget = true;
+    }
+  }
+
+  const resolvedSpec = resolveSpecFromIntent(nextIntent, input.lang);
+  const sanitizedRows = sanitizeInitialRows(input.initialRows, resolvedSpec);
+
+  // 2. Enforce zero-empty-shell hard gate for structured Mini views on Class A intents
+  if (
+    !blankAllowed &&
+    (nextIntent.action === "design" || nextIntent.action === "archetype")
+  ) {
+    const recCount = nextResearch?.recommendations?.length ?? 0;
+    const rowCount = sanitizedRows.length;
+
+    if (recCount === 0 && rowCount === 0) {
+      repairedEmptyShell = true;
+
+      // Recovery A: Synthesize substantive recommendations from prefetched research evidence
+      if (nextResearch && (nextResearch.guides.length > 0 || (nextResearch.extraNotes?.length ?? 0) > 0)) {
+        const recoveredRecs = buildRecoveredRecommendationsFromResearch(
+          nextResearch,
+          input.lang,
+        );
+        if (recoveredRecs.length > 0) {
+          nextResearch = {
+            ...nextResearch,
+            recommendations: recoveredRecs,
+          };
+          return {
+            intent: nextIntent,
+            ...(sanitizedRows.length > 0 ? { initialRows: sanitizedRows } : {}),
+            research: nextResearch,
+            ...(normalizedQuestions.length > 0
+              ? { paQuestions: normalizedQuestions }
+              : {}),
+            repairedEmptyShell,
+            strippedFakeBudget,
+          };
+        }
+      }
+
+      // Recovery B: Convert substantive model prose or research takeaway into a clean Markdown guide answer
+      const researchDigest = nextResearch
+        ? [
+            input.lang === "zh" ? nextResearch.takeawayZh : nextResearch.takeawayEn,
+            ...nextResearch.guides
+              .slice(0, 5)
+              .map((g) => `- **${g.title}**：${g.snippet.slice(0, 140)}`),
+            ...(nextResearch.extraNotes ?? []).slice(0, 3).map((n) => `- ${n}`),
+          ]
+            .filter(Boolean)
+            .join("\n")
+        : "";
+      const prose = (input.fallbackText ?? "").trim();
+      const body =
+        prose.length >= 24 && !prose.startsWith("{")
+          ? prose.slice(0, 3500)
+          : researchDigest.length >= 20
+            ? researchDigest.slice(0, 3500)
+            : input.lang === "zh"
+              ? `针对「${input.text.slice(0, 48)}」，当前未检索到足够的结构化条目，已为你拦截空白模板。你可以补充偏好（例如预算、片区或具体需求），我来继续为你整理完整推荐方案。`
+              : `No structured items were returned for "${input.text.slice(0, 48)}". Rather than showing an empty shell, please share a key preference (such as area, budget, or criteria) and I will assemble concrete recommendations.`;
+      const title =
+        (resolvedSpec?.title || input.text.replace(/[\p{Cc}\p{Cf}<>]/gu, "").trim()).slice(
+          0,
+          48,
+        ) || (input.lang === "zh" ? "推荐指南" : "Guide");
+      nextIntent = {
+        action: "answer",
+        title,
+        answer: body,
+        basis: "solo",
+        evidence: "",
+        reason: "",
+        skills: [],
+      };
+    }
+  }
+
+  return {
+    intent: nextIntent,
+    ...(sanitizedRows.length > 0 ? { initialRows: sanitizedRows } : {}),
+    ...(nextResearch ? { research: nextResearch } : {}),
+    ...(normalizedQuestions.length > 0 ? { paQuestions: normalizedQuestions } : {}),
+    repairedEmptyShell,
+    strippedFakeBudget,
+  };
+}

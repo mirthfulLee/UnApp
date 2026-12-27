@@ -29,7 +29,9 @@ import {
   savedStreamParams,
   type BackendSessionRef,
   type Failure,
+  type InitialDatasetRow,
   type Intent,
+  type PAQuestion,
   type ReasoningEffort,
   type StreamCommand,
   type StreamMode,
@@ -62,9 +64,11 @@ import type { LiveSurfaceState } from "./surfaceContext.ts";
 import { stripControlMarkup } from "./ui/guards.ts";
 import {
   beginDiscoverDataset,
+  ensureMiniDatasets,
   failDiscoverDataset,
   readMiniBinding,
   resolveDiscoverDataset,
+  syncMiniRowsDataset,
   type DiscoverDatasetSlot,
 } from "./data/store.ts";
 import {
@@ -135,6 +139,55 @@ export type PendingTemplateCache = {
   intent: Intent;
   taskId: string;
 };
+
+const loadPaQuestions = () => import("./paQuestions.ts");
+
+async function parseResponseMeta(value: unknown): Promise<{
+  research?: CrossAppPrefetchedData;
+  pappActions: PAppAction[];
+  initialRows?: InitialDatasetRow[];
+  paQuestions?: PAQuestion[];
+  evolutionMeta?: EvolutionMeta;
+  backendSession?: BackendSessionRef;
+}> {
+  let research: CrossAppPrefetchedData | undefined;
+  let pappActions: PAppAction[] = [];
+  let initialRows: InitialDatasetRow[] | undefined;
+  let paQuestions: PAQuestion[] | undefined;
+  let evolutionMeta: EvolutionMeta | undefined;
+  let backendSession: BackendSessionRef | undefined;
+  if (value && typeof value === "object") {
+    const r = value as Record<string, unknown>;
+    if (r.research !== undefined) {
+      research = (await import("./crossAppHydrate.ts")).parseCrossAppResearchData(r.research);
+    }
+    if (r.pappActions !== undefined) {
+      pappActions = (await import("./pappContract.ts")).parsePAppActions(r.pappActions);
+    }
+    if (r.initialRows !== undefined || r.paQuestions !== undefined || research?.paQuestions !== undefined) {
+      const pa = await loadPaQuestions();
+      if (r.initialRows !== undefined) {
+        const rows = pa.sanitizeInitialRows(r.initialRows);
+        if (rows.length) initialRows = rows;
+      }
+      const q = pa.normalizePaQuestions(r.paQuestions ?? research?.paQuestions, lang);
+      if (q.length) paQuestions = q;
+    }
+    if (r.evolutionMode === "morph" || r.evolutionMode === "refine") {
+      evolutionMeta = {
+        mode: r.evolutionMode,
+        ...(typeof r.proactiveSnapshotTitle === "string" && r.proactiveSnapshotTitle.trim()
+          ? { proactiveSnapshotTitle: r.proactiveSnapshotTitle.trim() }
+          : {}),
+      };
+    }
+    if (r.backendSession !== undefined) {
+      const s = backendSessionSchema.safeParse(r.backendSession);
+      if (s.success) backendSession = s.data;
+    }
+  }
+  return { research, pappActions, initialRows, paQuestions, evolutionMeta, backendSession };
+}
 
 function applyStreamFinalization(
   target: Mini,
@@ -464,54 +517,23 @@ export class LocalAgent extends AbstractAgent {
           const value = await post(
             "intent",
             data,
-            AbortSignal.any([controller.signal, AbortSignal.timeout(65000)]),
+            AbortSignal.any([controller.signal, AbortSignal.timeout(95000)]),
             this.flight?.id,
           );
           if (controller.signal.aborted) return { aborted: true as const };
-          let rawResearch: CrossAppPrefetchedData | undefined;
-          let rawPAppActions: PAppAction[] = [];
-          let rawEvolution: EvolutionMeta | undefined;
-          let rawBackendSession: BackendSessionRef | undefined;
-          if (value && typeof value === "object") {
-            const vRec = value as {
-              research?: unknown;
-              pappActions?: unknown;
-              evolutionMode?: unknown;
-              proactiveSnapshotTitle?: unknown;
-              backendSession?: unknown;
-            };
-            if (vRec.research !== undefined) {
-              const { parseCrossAppResearchData } = await import("./crossAppHydrate.ts");
-              rawResearch = parseCrossAppResearchData(vRec.research);
-            }
-            if (vRec.pappActions !== undefined) {
-              const { parsePAppActions } = await import("./pappContract.ts");
-              rawPAppActions = parsePAppActions(vRec.pappActions);
-            }
-            if (vRec.evolutionMode === "morph" || vRec.evolutionMode === "refine") {
-              rawEvolution = {
-                mode: vRec.evolutionMode,
-                ...(typeof vRec.proactiveSnapshotTitle === "string" &&
-                vRec.proactiveSnapshotTitle.trim()
-                  ? { proactiveSnapshotTitle: vRec.proactiveSnapshotTitle.trim() }
-                  : {}),
-              };
-            }
-            if (vRec.backendSession !== undefined) {
-              const parsedSess = backendSessionSchema.safeParse(vRec.backendSession);
-              if (parsedSess.success) rawBackendSession = parsedSess.data;
-            }
-          }
+          const meta = await parseResponseMeta(value);
           if (
-            rawPAppActions.length > 0 &&
+            meta.pappActions.length > 0 &&
             !(value && typeof value === "object" && "intent" in value)
           ) {
             return {
               intent: undefined as Intent | undefined,
-              pappActions: rawPAppActions,
-              research: rawResearch,
-              evolutionMeta: rawEvolution,
-              ...(rawBackendSession ? { backendSession: rawBackendSession } : {}),
+              pappActions: meta.pappActions,
+              research: meta.research,
+              initialRows: undefined as InitialDatasetRow[] | undefined,
+              ...(meta.paQuestions ? { paQuestions: meta.paQuestions } : {}),
+              evolutionMeta: meta.evolutionMeta,
+              ...(meta.backendSession ? { backendSession: meta.backendSession } : {}),
             };
           }
           const intentPayload =
@@ -524,10 +546,12 @@ export class LocalAgent extends AbstractAgent {
           if (!fresh && intent.action === "patch") this.modelPatch = intent;
           return {
             intent,
-            research: rawResearch,
-            ...(rawPAppActions.length ? { pappActions: rawPAppActions } : {}),
-            ...(rawEvolution ? { evolutionMeta: rawEvolution } : {}),
-            ...(rawBackendSession ? { backendSession: rawBackendSession } : {}),
+            research: meta.research,
+            ...(meta.initialRows ? { initialRows: meta.initialRows } : {}),
+            ...(meta.paQuestions ? { paQuestions: meta.paQuestions } : {}),
+            ...(meta.pappActions.length ? { pappActions: meta.pappActions } : {}),
+            ...(meta.evolutionMeta ? { evolutionMeta: meta.evolutionMeta } : {}),
+            ...(meta.backendSession ? { backendSession: meta.backendSession } : {}),
           };
         };
 
@@ -542,6 +566,8 @@ export class LocalAgent extends AbstractAgent {
               intent?: Intent;
               research?: CrossAppPrefetchedData;
               pappActions?: PAppAction[];
+              initialRows?: InitialDatasetRow[];
+              paQuestions?: PAQuestion[];
               evolutionMeta?: EvolutionMeta;
               backendSession?: BackendSessionRef;
               surfaceId?: string;
@@ -636,7 +662,7 @@ export class LocalAgent extends AbstractAgent {
                 ...(session.progressLabel ? { progressLabel: session.progressLabel } : {}),
               });
             },
-            AbortSignal.any([controller.signal, AbortSignal.timeout(65000)]),
+            AbortSignal.any([controller.signal, AbortSignal.timeout(95000)]),
             metricId,
             streamQuery,
           );
@@ -650,50 +676,18 @@ export class LocalAgent extends AbstractAgent {
             return failStream({ cancelled: true });
           if (streamRes.json !== undefined) {
             const rawRes = streamRes.json;
-            let jsonResearch: CrossAppPrefetchedData | undefined;
-            let jsonPAppActions: PAppAction[] = [];
-            let jsonEvolution: EvolutionMeta | undefined;
-            let jsonBackendSession: BackendSessionRef | undefined;
-            if (rawRes && typeof rawRes === "object") {
-              const rRec = rawRes as {
-                research?: unknown;
-                pappActions?: unknown;
-                evolutionMode?: unknown;
-                proactiveSnapshotTitle?: unknown;
-                backendSession?: unknown;
-              };
-              if (rRec.research !== undefined) {
-                const { parseCrossAppResearchData } = await import("./crossAppHydrate.ts");
-                jsonResearch = parseCrossAppResearchData(rRec.research);
-              }
-              if (rRec.pappActions !== undefined) {
-                const { parsePAppActions } = await import("./pappContract.ts");
-                jsonPAppActions = parsePAppActions(rRec.pappActions);
-              }
-              if (rRec.evolutionMode === "morph" || rRec.evolutionMode === "refine") {
-                jsonEvolution = {
-                  mode: rRec.evolutionMode,
-                  ...(typeof rRec.proactiveSnapshotTitle === "string" &&
-                  rRec.proactiveSnapshotTitle.trim()
-                    ? { proactiveSnapshotTitle: rRec.proactiveSnapshotTitle.trim() }
-                    : {}),
-                };
-              }
-              if (rRec.backendSession !== undefined) {
-                const parsedSess = backendSessionSchema.safeParse(rRec.backendSession);
-                if (parsedSess.success) jsonBackendSession = parsedSess.data;
-              }
-            }
+            const meta = await parseResponseMeta(rawRes);
             if (
-              jsonPAppActions.length > 0 &&
+              meta.pappActions.length > 0 &&
               !(rawRes && typeof rawRes === "object" && "intent" in rawRes)
             ) {
               return {
                 fallback: false,
-                pappActions: jsonPAppActions,
-                research: jsonResearch,
-                ...(jsonEvolution ? { evolutionMeta: jsonEvolution } : {}),
-                ...(jsonBackendSession ? { backendSession: jsonBackendSession } : {}),
+                pappActions: meta.pappActions,
+                research: meta.research,
+                ...(meta.paQuestions ? { paQuestions: meta.paQuestions } : {}),
+                ...(meta.evolutionMeta ? { evolutionMeta: meta.evolutionMeta } : {}),
+                ...(meta.backendSession ? { backendSession: meta.backendSession } : {}),
                 surfaceId,
               };
             }
@@ -706,10 +700,12 @@ export class LocalAgent extends AbstractAgent {
               ? {
                   fallback: false,
                   intent: parsed.data.intent,
-                  research: jsonResearch,
-                  ...(jsonPAppActions.length ? { pappActions: jsonPAppActions } : {}),
-                  ...(jsonEvolution ? { evolutionMeta: jsonEvolution } : {}),
-                  ...(jsonBackendSession ? { backendSession: jsonBackendSession } : {}),
+                  research: meta.research,
+                  ...(meta.initialRows ? { initialRows: meta.initialRows } : {}),
+                  ...(meta.paQuestions ? { paQuestions: meta.paQuestions } : {}),
+                  ...(meta.pappActions.length ? { pappActions: meta.pappActions } : {}),
+                  ...(meta.evolutionMeta ? { evolutionMeta: meta.evolutionMeta } : {}),
+                  ...(meta.backendSession ? { backendSession: meta.backendSession } : {}),
                   surfaceId,
                 }
               : failStream({ error: messages.invalid });
@@ -751,11 +747,25 @@ export class LocalAgent extends AbstractAgent {
             );
             if (parsedSess.success) committedBackendSession = parsedSess.data;
           }
+          const rawCommitQ =
+            session.committedPaQuestions ??
+            session.draft.paQuestions ??
+            committedResearch?.paQuestions;
+          const committedQuestions = rawCommitQ
+            ? (await loadPaQuestions()).normalizePaQuestions(rawCommitQ, lang)
+            : [];
+          const committedInitialRows =
+            session.committedInitialRows?.length
+              ? session.committedInitialRows
+              : session.draft.initialRows;
           if (committedPAppActions.length > 0 && session.committedIntent === undefined) {
             return {
               fallback: false,
               pappActions: committedPAppActions,
               research: committedResearch,
+              ...(committedQuestions.length > 0
+                ? { paQuestions: committedQuestions }
+                : {}),
               ...(committedEvolution ? { evolutionMeta: committedEvolution } : {}),
               ...(committedBackendSession
                 ? { backendSession: committedBackendSession }
@@ -769,6 +779,12 @@ export class LocalAgent extends AbstractAgent {
               fallback: false,
               intent: parsePureIntent({ intent: session.committedIntent }),
               research: committedResearch,
+              ...(committedInitialRows?.length
+                ? { initialRows: committedInitialRows }
+                : {}),
+              ...(committedQuestions.length > 0
+                ? { paQuestions: committedQuestions }
+                : {}),
               ...(committedPAppActions.length ? { pappActions: committedPAppActions } : {}),
               ...(committedEvolution ? { evolutionMeta: committedEvolution } : {}),
               ...(committedBackendSession
@@ -779,10 +795,19 @@ export class LocalAgent extends AbstractAgent {
             };
           }
           const finalized = finalizeStreamSpec(session);
+          const finalRows = committedInitialRows?.length
+            ? committedInitialRows
+            : finalized.initialRows;
+          const finalQuestions =
+            committedQuestions.length > 0
+              ? committedQuestions
+              : finalized.paQuestions;
           return {
             fallback: false,
             intent: { action: "design", spec: finalized.spec },
             research: committedResearch,
+            ...(finalRows?.length ? { initialRows: finalRows } : {}),
+            ...(finalQuestions?.length ? { paQuestions: finalQuestions } : {}),
             ...(committedPAppActions.length ? { pappActions: committedPAppActions } : {}),
             ...(committedEvolution ? { evolutionMeta: committedEvolution } : {}),
             ...(committedBackendSession
@@ -930,6 +955,8 @@ export class LocalAgent extends AbstractAgent {
         let intent: Intent | undefined;
         let researchData: CrossAppPrefetchedData | undefined;
         let pappActionsData: PAppAction[] | undefined;
+        let initialRowsData: InitialDatasetRow[] | undefined;
+        let paQuestionsData: PAQuestion[] | undefined;
         let returnedBackendSession: BackendSessionRef | undefined;
         let streamedSurfaceId: string | undefined;
         let streamedFinalized: StreamFinalized | undefined;
@@ -949,6 +976,8 @@ export class LocalAgent extends AbstractAgent {
             intent = fetched.intent;
             researchData = fetched.research;
             pappActionsData = fetched.pappActions;
+            initialRowsData = fetched.initialRows;
+            paQuestionsData = fetched.paQuestions;
             returnedBackendSession = fetched.backendSession;
             this.evolutionMeta = fetched.evolutionMeta;
           } else {
@@ -959,6 +988,8 @@ export class LocalAgent extends AbstractAgent {
             intent = res.intent;
             researchData = res.research;
             pappActionsData = res.pappActions;
+            initialRowsData = res.initialRows;
+            paQuestionsData = res.paQuestions;
             returnedBackendSession = res.backendSession;
             this.evolutionMeta = res.evolutionMeta;
             streamedSurfaceId = res.surfaceId;
@@ -974,6 +1005,8 @@ export class LocalAgent extends AbstractAgent {
           intent = fetched.intent;
           researchData = fetched.research;
           pappActionsData = fetched.pappActions;
+          initialRowsData = fetched.initialRows;
+          paQuestionsData = fetched.paQuestions;
           returnedBackendSession = fetched.backendSession;
           this.evolutionMeta = fetched.evolutionMeta;
         }
@@ -994,6 +1027,7 @@ export class LocalAgent extends AbstractAgent {
           ) {
             const { applyPAppActionsToTask } = await import("./crossAppHydrate.ts");
             applyPAppActionsToTask(target, pappActionsData, lang);
+            if (paQuestionsData?.length) target.paQuestions = paQuestionsData;
             if (returnedBackendSession) target.backendSession = returnedBackendSession;
             if (target.kind === "mini") target.input = "";
             next.question = "";
@@ -1048,6 +1082,7 @@ export class LocalAgent extends AbstractAgent {
               target.calls = (target.calls ?? 1) + 1;
               target.note = intent.answer;
               target.input = "";
+              if (paQuestionsData?.length) target.paQuestions = paQuestionsData;
               if (returnedBackendSession) target.backendSession = returnedBackendSession;
               if (researchData) {
                 const { hydrateDecisionWithResearch } = await import("./crossAppHydrate.ts");
@@ -1064,6 +1099,7 @@ export class LocalAgent extends AbstractAgent {
             if (target.kind === "mini") {
               target.note = intent.answer;
               target.input = "";
+              if (paQuestionsData?.length) target.paQuestions = paQuestionsData;
               if (returnedBackendSession) target.backendSession = returnedBackendSession;
               next.question = "";
               return finish({}, next);
@@ -1083,6 +1119,7 @@ export class LocalAgent extends AbstractAgent {
             ...(windowModelId ? { modelId: windowModelId } : {}),
             ...(windowEffort ? { effort: windowEffort } : {}),
             ...(windowLocalDir ? { localDir: windowLocalDir } : {}),
+            ...(paQuestionsData?.length ? { paQuestions: paQuestionsData } : {}),
             ...(returnedBackendSession
               ? { backendSession: returnedBackendSession }
               : {}),
@@ -1122,12 +1159,30 @@ export class LocalAgent extends AbstractAgent {
           const target = active(draft.next);
           if (target) target.backendSession = returnedBackendSession;
         }
+        if (initialRowsData?.length) {
+          const target = active(draft.next);
+          if (target?.kind === "mini" && target.rows.length === 0) {
+            const targetSpec = tree(target).spec;
+            const hydratedRows = (await loadPaQuestions()).sanitizeInitialRows(
+              initialRowsData,
+              targetSpec,
+            );
+            if (hydratedRows.length > 0) {
+              ensureMiniDatasets(target, targetSpec);
+              syncMiniRowsDataset(target, hydratedRows, targetSpec);
+            }
+          }
+        }
         if (researchData) {
           const target = active(draft.next);
           if (target.kind === "mini") {
             const { hydrateMiniWithResearch } = await import("./crossAppHydrate.ts");
             hydrateMiniWithResearch(target, researchData, lang);
           }
+        }
+        if (paQuestionsData?.length) {
+          const target = active(draft.next);
+          if (target) target.paQuestions = paQuestionsData;
         }
         if (draft.review) return finish({ pending: draft });
         finish({}, draft.next);

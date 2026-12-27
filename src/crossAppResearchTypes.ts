@@ -19,6 +19,10 @@ export type ResearchAnchor = {
   lng: number;
   city?: string;
   geocoder?: string;
+  isCampusOrPark?: boolean;
+  campusFullName?: string;
+  /** True when the user is querying sub-POIs INSIDE the campus/park (triggers 3.5 km geofence). */
+  inCampusScope?: boolean;
 };
 
 export type ResearchGuideItem = {
@@ -122,6 +126,8 @@ export type CrossAppPrefetchedData = {
   extraNotes?: string[];
   /** Live interactive state synced between User and PA. */
   interactionState?: PAppInteractionState;
+  /** Non-blocking proactive PA follow-up questions attached to this PApp. */
+  paQuestions?: import("./paQuestions.ts").PAQuestion[];
 };
 
 export const RESEARCH_BUNDLE_DATASET_ID = "research:bundle" as const;

@@ -41,7 +41,7 @@ const BROWSER_SERP_HEADERS: Record<string, string> = {
 const CJK_RE = /[\u4e00-\u9fff]/;
 
 const FILLER_PHRASES_RE =
-  /(?:请|麻烦|帮我|给我|能不能|可以|想要|我想|我要|搜一下|搜一搜|查一下|查一查|找一下|搜索一下|看一下|了解一下|问一下|有什么可以玩的|有什么好玩的|可以玩的|好玩的|有什么|怎么玩|怎么去|如何|怎么样|好不好|推荐几个|推荐一些|推荐下|推荐一下|给几个推荐|整理几个|告诉我|谢谢|吧|呢|吗|呀|啊)/g;
+  /(?:请|麻烦|帮我|给我|能不能|可以|想要|我想|我要|搜一下|搜一搜|查一下|查一查|找一下|搜索一下|看一下|了解一下|问一下|有什么可以玩的|有什么好玩的|可以玩的|好玩的|有什么|有哪些|分别在学校的什么|在学校的什么|大概|怎么玩|怎么去|如何|怎么样|好不好|推荐几个|推荐一些|推荐下|推荐一下|给几个推荐|整理几个|告诉我|谢谢|吧|呢|吗|呀|啊)/g;
 
 const EN_FILLER_RE =
   /\b(?:please|can you|could you|help me|search for|look up|find me|recommend some|recommend a few|what is the|what are some|things to do|how is the)\b/gi;
@@ -56,10 +56,10 @@ const GENERIC_CN_CITIES = new Set([
 ]);
 
 const ACTIVITY_OR_GUIDE_INTENT_RE =
-  /活动|攻略|打卡|推荐|好玩|市集|展览|演出|探店|美食|咖啡|夜市|圣诞|跨年|元旦|周末|游玩|景点|逛街|酒吧|音乐|派对|滑雪|温泉|赏花|看展|小红书|知乎|测评|避坑|guide|recommend|things to do|events?|christmas|market|activities|places|spots|reviews?/i;
+  /活动|攻略|打卡|推荐|好玩|市集|展览|演出|探店|美食|咖啡|夜市|圣诞|跨年|元旦|周末|游玩|景点|逛街|酒吧|音乐|派对|滑雪|温泉|赏花|看展|小红书|知乎|测评|避坑|食堂|餐厅|饭店|聚餐|包厢|圆桌|桌餐|紫金港|玉泉|校区|医院|科室|场馆|位置|分布|guide|recommend|things to do|events?|christmas|market|activities|places|spots|reviews?|canteen|dining|restaurant|campus/i;
 
 const GUIDE_SIGNAL_RE =
-  /攻略|打卡|活动|市集|圣诞|跨年|推荐|好玩|盘点|合集|汇总|探店|指南|路线|小红书|知乎|展览|演出|乐园|商圈|商场|步行街|西湖|天目里|银泰|嘉里|来福士|guide|event|christmas|market|festival|top\s*\d|best/i;
+  /攻略|打卡|活动|市集|圣诞|跨年|推荐|好玩|盘点|合集|汇总|探店|指南|路线|小红书|知乎|展览|演出|乐园|商圈|商场|步行街|西湖|天目里|银泰|嘉里|来福士|食堂|餐厅|聚餐|包厢|圆桌|紫金港|东区|西区|临湖|银泉|澄月|留食|麦香|风味|guide|event|christmas|market|festival|top\s*\d|best|canteen|dining/i;
 
 const NOISE_TITLE_RE =
   /(?:^.{1,8}(?:市|省|区|县)?[_—\-\s]*百度百科$|人民政府(?:门户网站|网|办公厅)|政务服务网|高清地图.*行政区划图|行政区划图.*实时交通路况|电子地图.*公交查询|小红书\s*[-—]\s*(?:你的生活指南|标记我的生活)$|^登录\s*[-—]|^404\b|页面不存在|ICP备案|企业信用信息)/i;
@@ -199,7 +199,7 @@ function extractIntentAndLocationTokens(query: string): {
       }
       // Also surface embedded high-signal Chinese keywords (2-4 chars) inside longer strings
       const embedded = sp.match(
-        /圣诞节?|平安夜|跨年|元旦|市集|活动|攻略|打卡|展览|演出|探店|美食|咖啡|夜市|西湖|玉泉|浙大|天目里|银泰|嘉里|周末|滑雪|温泉|音乐|派对|小红书|知乎|附近|周边/g,
+        /圣诞节?|平安夜|跨年|元旦|市集|活动|攻略|打卡|展览|演出|探店|美食|咖啡|夜市|西湖|玉泉|紫金港|浙大|食堂|餐厅|聚餐|包厢|圆桌|位置|天目里|银泰|嘉里|周末|滑雪|温泉|音乐|派对|小红书|知乎|附近|周边/g,
       );
       if (embedded) {
         for (const e of embedded) pushUnique(intentTokens, e);

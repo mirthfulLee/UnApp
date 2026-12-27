@@ -5,6 +5,11 @@ import type {
   ResearchVenueRecommendation,
 } from "../src/crossAppResearchTypes.ts";
 import {
+  normalizePaQuestions,
+  type PAQuestion,
+} from "../src/paQuestions.ts";
+import { creationResult } from "../src/protocol.ts";
+import {
   MAX_TAKEAWAY_EN_CHARS,
   MAX_TAKEAWAY_ZH_CHARS,
   isSafeHttpUrl,
@@ -34,12 +39,43 @@ export const curatedPAppItemSchema = z.strictObject({
 });
 export type CuratedPAppItemInput = z.infer<typeof curatedPAppItemSchema>;
 
+export const llmPaQuestionOptionSchema = z.strictObject({
+  id: z.string().trim().min(1).max(32),
+  label: z.string().trim().min(1).max(40),
+  description: z.string().max(80).nullable(),
+});
+
+export const llmPaQuestionSchema = z.strictObject({
+  id: z.string().trim().min(1).max(32),
+  prompt: z.string().trim().min(1).max(120),
+  options: z.array(llmPaQuestionOptionSchema).min(2).max(5),
+  recommendedOptionId: z.string().trim().min(1).max(32),
+  multiSelect: z.boolean(),
+});
+
+export const strictInitialRowCellSchema = z.strictObject({
+  field: z.string().trim().min(1).max(40),
+  value: z.string().max(1600),
+});
+
+export const strictInitialRowSchema = z.strictObject({
+  id: z.string().trim().min(1).max(40),
+  cells: z.array(strictInitialRowCellSchema).min(1).max(16),
+});
+
+export const codexCreationOutputSchema = z.strictObject({
+  intent: creationResult.shape.intent,
+  initialRows: z.array(strictInitialRowSchema).max(30),
+  paQuestions: z.array(llmPaQuestionSchema).max(3),
+});
+
 export const curatedPAppPayloadSchema = z.strictObject({
   headline: z.string().trim().min(1).max(48),
   takeaway: z.string().trim().min(1).max(220),
   suggestedViewMode: z.enum(["cards", "map"]),
   suggestedSortBy: z.enum(["recommended", "distance"]),
   items: z.array(curatedPAppItemSchema).min(1).max(8),
+  paQuestions: z.array(llmPaQuestionSchema).max(3),
 });
 export type CuratedPAppPayload = z.infer<typeof curatedPAppPayloadSchema>;
 
@@ -57,8 +93,13 @@ export function parseLlmCurationOutput(
   suggestedViewMode: "cards" | "map";
   suggestedSortBy: "recommended" | "distance";
   recommendations: ResearchVenueRecommendation[];
+  paQuestions: PAQuestion[];
 } | null {
-  const parsed = curatedPAppPayloadSchema.safeParse(raw);
+  const normalizedRaw =
+    raw && typeof raw === "object" && !Array.isArray(raw) && !("paQuestions" in raw)
+      ? { ...(raw as Record<string, unknown>), paQuestions: [] }
+      : raw;
+  const parsed = curatedPAppPayloadSchema.safeParse(normalizedRaw);
   if (!parsed.success) return null;
   const data = parsed.data;
 
@@ -118,12 +159,14 @@ export function parseLlmCurationOutput(
   }
 
   if (recommendations.length === 0) return null;
+  const paQuestions = normalizePaQuestions(data.paQuestions, lang);
   return {
     headline: headline || (lang === "zh" ? "精选互动推荐" : "Curated Picks"),
     takeaway,
     suggestedViewMode: data.suggestedViewMode,
     suggestedSortBy: data.suggestedSortBy,
     recommendations,
+    paQuestions,
   };
 }
 
@@ -144,6 +187,7 @@ export const llmPAppUpsertItemStrictSchema = z.strictObject({
 
 export const llmPAppActuationSchema = z.strictObject({
   assistantActionSummary: z.string().trim().min(1).max(120),
+  paQuestions: z.array(llmPaQuestionSchema).max(3),
   actions: z
     .array(
       z.union([

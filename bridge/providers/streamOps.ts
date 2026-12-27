@@ -5,7 +5,17 @@ import {
   buildPrefixStablePrompt,
   type PrefixStablePromptResult,
 } from "../promptOptimizer.ts";
-import { parsePureIntent, type Command, type Intent } from "../../src/protocol.ts";
+import {
+  parsePureIntent,
+  type Command,
+  type InitialDatasetRow,
+  type Intent,
+  type PAQuestion,
+} from "../../src/protocol.ts";
+import {
+  normalizePaQuestions,
+  sanitizeInitialRows,
+} from "../../src/paQuestions.ts";
 import {
   applyStreamEvent,
   createStreamSession,
@@ -111,15 +121,43 @@ function sanitizeMarkdownAnswer(raw: string): string {
     .trim();
 }
 
-function tryParseIntentCandidate(val: unknown): Intent | null {
+export type ModelIntentEnvelope = {
+  intent: Intent;
+  initialRows?: InitialDatasetRow[];
+  paQuestions?: PAQuestion[];
+};
+
+export function parseModelIntentEnvelope(
+  val: unknown,
+  lang?: "en" | "zh",
+): ModelIntentEnvelope {
+  if (!val || typeof val !== "object" || Array.isArray(val)) {
+    throw new BridgeError("invalid");
+  }
+  const rec = val as Record<string, unknown>;
+  const intent =
+    "intent" in rec
+      ? parsePureIntent({ intent: rec.intent })
+      : parsePureIntent({ intent: rec });
+  const rawRows = rec.initialRows ?? (rec.intent && rec.rows ? rec.rows : undefined);
+  const initialRows = sanitizeInitialRows(rawRows);
+  const paQuestions = normalizePaQuestions(rec.paQuestions, lang);
+  return {
+    intent,
+    ...(initialRows.length > 0 ? { initialRows } : {}),
+    ...(paQuestions.length > 0 ? { paQuestions } : {}),
+  };
+}
+
+function tryParseIntentCandidate(
+  val: unknown,
+  lang?: "en" | "zh",
+): ModelIntentEnvelope | null {
   if (!val || typeof val !== "object" || Array.isArray(val)) return null;
   const rec = val as Record<string, unknown>;
   try {
-    if ("intent" in rec) {
-      return parsePureIntent({ intent: rec.intent });
-    }
-    if (typeof rec.action === "string") {
-      return parsePureIntent({ intent: rec });
+    if ("intent" in rec || typeof rec.action === "string") {
+      return parseModelIntentEnvelope(rec, lang);
     }
   } catch {
     return null;
@@ -129,7 +167,7 @@ function tryParseIntentCandidate(val: unknown): Intent | null {
 
 /**
  * Losslessly coerces model output into a validated UnApp Intent:
- * 1. Exact `{ intent }` or bare `{ action }` JSON
+ * 1. Exact `{ intent, initialRows?, paQuestions? }` or bare `{ action }` JSON
  * 2. Embedded fenced JSON / NDJSON stream ops
  * 3. Plain natural-language Markdown -> wrapped cleanly as `{ action: "answer" }`
  *
@@ -144,7 +182,7 @@ export function coerceModelTextToIntent(
     fallbackTitle?: string;
     fallbackQuery?: string;
   },
-): { intent: Intent } {
+): ModelIntentEnvelope {
   const trimmed = content.trim();
   if (!trimmed) throw new BridgeError("invalid");
   const cleaned = stripCodeFences(trimmed);
@@ -158,8 +196,8 @@ export function coerceModelTextToIntent(
       parsed = undefined;
     }
     if (parsed !== undefined) {
-      const intent = tryParseIntentCandidate(parsed);
-      if (intent) return { intent };
+      const env = tryParseIntentCandidate(parsed, opts.lang);
+      if (env) return env;
       // If it was a single JSON op object, fall through to NDJSON op check below;
       // if it was a malformed/malicious ViewSpec/intent JSON, reject strictly!
       const rec =
@@ -173,7 +211,7 @@ export function coerceModelTextToIntent(
   }
 
   // 2. Try NDJSON stream ops
-  const tryOps = (candidate: string): { intent: Intent } | null => {
+  const tryOps = (candidate: string): ModelIntentEnvelope | null => {
     const session = createStreamSession({
       runId: "sync",
       surfaceId: "00000000-0000-4000-8000-000000000001",
@@ -228,8 +266,11 @@ export function coerceModelTextToIntent(
       ops++;
     }
     if (!ops) return null;
+    const finalized = finalizeStreamSpec(session);
     return {
-      intent: { action: "design", spec: finalizeStreamSpec(session).spec },
+      intent: { action: "design", spec: finalized.spec },
+      ...(finalized.initialRows?.length ? { initialRows: finalized.initialRows } : {}),
+      ...(finalized.paQuestions?.length ? { paQuestions: finalized.paQuestions } : {}),
     };
   };
 
@@ -240,8 +281,8 @@ export function coerceModelTextToIntent(
   for (const block of extractEmbeddedJsonBlocks(trimmed)) {
     try {
       const parsed = JSON.parse(block);
-      const intent = tryParseIntentCandidate(parsed);
-      if (intent) return { intent };
+      const env = tryParseIntentCandidate(parsed, opts.lang);
+      if (env) return env;
     } catch {
       const blockOps = tryOps(block);
       if (blockOps) return blockOps;
@@ -326,7 +367,7 @@ export function parseIntentOrOpsText(
   content: string,
   lang: "en" | "zh",
   opts?: { fallbackTitle?: string; fallbackQuery?: string },
-): { intent: ReturnType<typeof parsePureIntent> } {
+): ModelIntentEnvelope {
   return coerceModelTextToIntent(content, {
     lang,
     fallbackTitle: opts?.fallbackTitle,
@@ -491,6 +532,12 @@ export class StreamOpCollector {
         type: "commit",
         ...this.envBase(),
         ...(this.measuredUsage ? { usage: this.measuredUsage } : {}),
+        ...(this.validatorSession.draft.initialRows?.length
+          ? { initialRows: this.validatorSession.draft.initialRows }
+          : {}),
+        ...(this.validatorSession.draft.paQuestions?.length
+          ? { paQuestions: this.validatorSession.draft.paQuestions }
+          : {}),
       });
       if (!applyStreamEvent(this.validatorSession, commitEv).accepted) {
         throw new BridgeError("invalid");
@@ -499,18 +546,18 @@ export class StreamOpCollector {
       return;
     }
 
-    let intent: ReturnType<typeof parsePureIntent> | undefined;
+    let envelope: ModelIntentEnvelope | undefined;
     const tryCandidate = (val: unknown) => {
-      if (intent || val === undefined || val === null) return;
+      if (envelope || val === undefined || val === null) return;
       if (typeof val === "string") {
         const cleaned = stripCodeFences(val);
         if (!cleaned) return;
         const parsed = JSON.parse(cleaned);
-        intent = parsePureIntent(parsed);
+        envelope = parseModelIntentEnvelope(parsed, this.ctx.lang);
         return;
       }
       if (typeof val === "object") {
-        intent = parsePureIntent(val);
+        envelope = parseModelIntentEnvelope(val, this.ctx.lang);
       }
     };
 
@@ -520,20 +567,24 @@ export class StreamOpCollector {
       throw new BridgeError("invalid");
     }
 
-    if (!intent) {
+    if (!envelope) {
       const textCandidate = opts.fallbackText ?? this.fullText;
-      intent = coerceModelTextToIntent(textCandidate, {
+      envelope = coerceModelTextToIntent(textCandidate, {
         lang: this.ctx.lang,
         fallbackTitle: this.data.surfaceContext?.title,
         fallbackQuery: this.data.text,
-      }).intent;
+      });
     }
 
     for (const ev of intentToStreamEvents(
-      intent,
+      envelope.intent,
       this.ctx,
       this.providerId,
       this.measuredUsage,
+      {
+        ...(envelope.initialRows?.length ? { initialRows: envelope.initialRows } : {}),
+        ...(envelope.paQuestions?.length ? { paQuestions: envelope.paQuestions } : {}),
+      },
     )) {
       if (opts.signal?.aborted) return;
       this.emit(ev);

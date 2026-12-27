@@ -22,6 +22,11 @@ import { personalContext } from "./personal.ts";
 import { discoveryIntent } from "./discover.ts";
 import { attachmentWireSchema, MAX_ATTACHMENTS } from "./attachments.ts";
 import { surfaceContextSchema } from "./surfaceContext.ts";
+export type {
+  InitialDatasetRow,
+  PAQuestion,
+  PAQuestionOption,
+} from "./paQuestions.ts";
 
 export const providers = ["codex"] as const;
 export type Provider = (typeof providers)[number];

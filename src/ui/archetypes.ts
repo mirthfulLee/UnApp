@@ -290,27 +290,23 @@ function buildBoard(preset: ArchetypePreset, l: Language): Spec {
 function buildExplore(preset: ArchetypePreset, l: Language): Spec {
   const t = pickLang(l);
   const statuses = biList(l, "Shortlist:精选|Candidate:候选|Picked:已选定|Excluded:排除");
-  const table: Partial<Record<ArchetypePreset, [string, string, number]>> = {
+  const table: Partial<Record<ArchetypePreset, [string, string]>> = {
     products: [
       "Price Compare:商品比价|Product:商品名|Price:价格",
       "Flagship:旗舰|Value:性价比|Compact:轻便|Other:其他",
-      2000,
     ],
     oss: [
       "OSS Compare:开源项目筛选|Project:项目名|Cost:成本",
       "Framework:框架|Library:库|Tool:工具|Platform:平台",
-      500,
     ],
     hotels: [
       "Hotel Compare:酒店对比|Hotel:酒店名|Nightly:房价",
       "Downtown:市中心|Resort:度假|Business:商务|Boutique:精品",
-      1200,
     ],
   };
-  const [headStr, catStr, ceiling] = table[preset] ?? [
+  const [headStr, catStr] = table[preset] ?? [
     "Option Compare:方案对比|Option:方案名称|Price:价格",
     "Core:主力|Alternative:备选|Premium:高配|Budget:经济",
-    1000,
   ];
   const [title, item, price] = biList(l, headStr);
   return {
@@ -333,11 +329,7 @@ function buildExplore(preset: ArchetypePreset, l: Language): Spec {
       mkMetric("avgScore", t("Avg Score", "均分"), "average", "score"),
     ],
     chart: { metric: "avgPrice", group: "category", style: "bars" },
-    limit: {
-      metric: "avgPrice",
-      label: t("Target Budget", "目标预算"),
-      initial: ceiling,
-    },
+    limit: null,
     progress: null,
   };
 }
@@ -447,32 +439,27 @@ function buildDoc(preset: ArchetypePreset, l: Language): Spec {
 function buildChart(preset: ArchetypePreset, l: Language): Spec {
   const t = pickLang(l);
   const statuses = biList(l, "On Track:达标|Watch:关注|Alert:预警");
-  const table: Partial<Record<ArchetypePreset, [string, string, number]>> = {
+  const table: Partial<Record<ArchetypePreset, [string, string]>> = {
     kpi: [
       "KPI Dashboard:KPI 指标对比|Metric:指标名称",
       "Growth:增长|Revenue:营收|Retention:留存|Efficiency:效率",
-      1000,
     ],
     trend: [
       "Trend Chart:趋势分析图表|Series:指标项",
       "Traffic:流量|Conversion:转化|Active:活跃|Latency:耗时",
-      500,
     ],
     revenue: [
       "Revenue Metrics:营收指标视图|Item:收入项",
       "Direct:直客|Partner:渠道|Renewal:续费|Services:服务",
-      50000,
     ],
     metrics: [
       "Metrics Compare:数据指标看板|Metric:指标项",
       "Core:核心|Quality:质量|Speed:速度|Cost:成本",
-      1000,
     ],
   };
-  const [headStr, catStr, ceiling] = table[preset] ?? [
+  const [headStr, catStr] = table[preset] ?? [
     "Chart Insights:指标对比与趋势图|Metric:指标项",
     "Growth:增长|Revenue:营收|Retention:留存|Efficiency:效率",
-    1000,
   ];
   const [title, labelText] = biList(l, headStr);
   return {
@@ -496,11 +483,7 @@ function buildChart(preset: ArchetypePreset, l: Language): Spec {
       mkMetric("alerts", statuses[2], "count", null, "status", statuses[2]),
     ],
     chart: { metric: "totalValue", group: "category", style: "columns" },
-    limit: {
-      metric: "totalValue",
-      label: t("Target Goal", "目标总量"),
-      initial: ceiling,
-    },
+    limit: null,
     progress: null,
   };
 }
@@ -728,8 +711,25 @@ export function compileArchetype(
   if (sel.params.layout !== null) baseSpec.layout = sel.params.layout;
   if (sel.params.chart === false) baseSpec.chart = null;
   if (sel.params.ceiling !== null) {
-    if (!baseSpec.limit) throw new ArchetypeError("Invalid ceiling target");
-    baseSpec.limit.initial = sel.params.ceiling;
+    if (!baseSpec.limit) {
+      if (sel.id === "explore") {
+        baseSpec.limit = {
+          metric: "avgPrice",
+          label: targetLang === "zh" ? "目标预算" : "Target Budget",
+          initial: sel.params.ceiling,
+        };
+      } else if (sel.id === "chart") {
+        baseSpec.limit = {
+          metric: "totalValue",
+          label: targetLang === "zh" ? "目标总量" : "Target Goal",
+          initial: sel.params.ceiling,
+        };
+      } else {
+        throw new ArchetypeError("Invalid ceiling target");
+      }
+    } else {
+      baseSpec.limit.initial = sel.params.ceiling;
+    }
   }
 
   const checkedBase = studioDefinition.safeParse(baseSpec);

@@ -5,7 +5,20 @@ import type { AddressInfo } from "node:net";
 import type { Plugin } from "vite";
 import { request } from "../src/collaboration.ts";
 import { languages } from "./locale.ts";
-import { command, assignment, maxBytes, streamCommand, type BackendSessionRef, type Command } from "../src/protocol.ts";
+import {
+  command,
+  assignment,
+  maxBytes,
+  streamCommand,
+  type BackendSessionRef,
+  type Command,
+  type Intent,
+} from "../src/protocol.ts";
+import {
+  normalizePaQuestions,
+  sanitizeInitialRows,
+} from "../src/paQuestions.ts";
+import { validateSubstantivePApp } from "./substantiveGate.ts";
 import { classifyMultiTurnEvolution } from "../src/pappEvolution.ts";
 import { reflectionInput } from "../src/reflection.ts";
 import { BridgeError } from "./codex.ts";
@@ -1585,7 +1598,7 @@ export const privateBridge: Plugin = {
           foreground = controller;
           if (isForegroundJob) background?.abort();
         }
-        const timeout = setTimeout(() => controller.abort(), 60000);
+        const timeout = setTimeout(() => controller.abort(), 90000);
         res.once("close", () => controller.abort());
 
         try {
@@ -1801,6 +1814,10 @@ export const privateBridge: Plugin = {
                     },
                     startSeq,
                   );
+                  const actQuestions = normalizePaQuestions(
+                    actuated.paQuestions,
+                    cmd.lang,
+                  );
                   const commitSeq = ++lastSeq;
                   writeSse(
                     res,
@@ -1813,6 +1830,7 @@ export const privateBridge: Plugin = {
                       seq: commitSeq,
                       ...(actuateUsage ? { usage: actuateUsage } : {}),
                       pappActions: actuated.pappActions,
+                      ...(actQuestions.length > 0 ? { paQuestions: actQuestions } : {}),
                       evolutionMode: "refine",
                     },
                     commitSeq,
@@ -1851,6 +1869,10 @@ export const privateBridge: Plugin = {
                       curated,
                       parsed.data.lang,
                     );
+                    const curatedQuestions = normalizePaQuestions(
+                      curated.paQuestions,
+                      parsed.data.lang,
+                    );
                     const synthEvents = intentToStreamEvents(
                       { action: "design", spec },
                       {
@@ -1861,13 +1883,25 @@ export const privateBridge: Plugin = {
                       },
                       provider.id,
                       curateUsage,
+                      {
+                        ...(curatedQuestions.length > 0
+                          ? { paQuestions: curatedQuestions }
+                          : {}),
+                      },
                     );
                     for (const sev of synthEvents) {
                       const nextSeq = ++lastSeq;
                       lastEventAt = Date.now();
                       const outEv =
                         sev.type === "commit"
-                          ? { ...sev, seq: nextSeq, research: curated }
+                          ? {
+                              ...sev,
+                              seq: nextSeq,
+                              research: curated,
+                              ...(curatedQuestions.length > 0
+                                ? { paQuestions: curatedQuestions }
+                                : {}),
+                            }
                           : { ...sev, seq: nextSeq };
                       writeSse(res, outEv.type, outEv, nextSeq);
                     }
@@ -1897,6 +1931,8 @@ export const privateBridge: Plugin = {
               let streamFinalCommit: unknown;
               let streamHadError = false;
               let capturedBackendSession: BackendSessionRef | undefined;
+              let streamedInitialRowCount = 0;
+              let streamedTitle = "";
               await provider.inferStream(
                 cmd,
                 {
@@ -1915,8 +1951,19 @@ export const privateBridge: Plugin = {
                   if (res.destroyed || res.writableEnded || controller.signal.aborted)
                     return;
                   lastEventAt = Date.now();
-                  if (ev.type === "start") providerEmittedStart = true;
-                  if (ev.type === "op") providerEmittedOps += 1;
+                  if (ev.type === "start") {
+                    providerEmittedStart = true;
+                    if (ev.title) streamedTitle = ev.title;
+                  }
+                  if (ev.type === "op") {
+                    providerEmittedOps += 1;
+                    if (ev.op.op === "seedInitialRows") {
+                      streamedInitialRowCount += ev.op.entries.length;
+                    } else if (ev.op.op === "initSkeleton" || ev.op.op === "setTitle") {
+                      streamedTitle =
+                        ev.op.op === "initSkeleton" ? ev.op.title : ev.op.value;
+                    }
+                  }
                   if (ev.type === "commit") {
                     streamFinalCommit = ev;
                     if (typeof ev.usage === "string") streamReportedUsage = ev.usage;
@@ -1938,6 +1985,10 @@ export const privateBridge: Plugin = {
                       research.prefetched,
                       parsed.data.lang,
                     );
+                    const commitQuestions = normalizePaQuestions(
+                      ev.paQuestions ?? research.prefetched.paQuestions,
+                      parsed.data.lang,
+                    );
                     const synthEvents = intentToStreamEvents(
                       { action: "design", spec },
                       {
@@ -1948,6 +1999,11 @@ export const privateBridge: Plugin = {
                       },
                       provider.id,
                       ev.usage,
+                      {
+                        ...(commitQuestions.length > 0
+                          ? { paQuestions: commitQuestions }
+                          : {}),
+                      },
                     );
                     for (const sev of synthEvents) {
                       if (sev.type === "start" && providerEmittedStart) continue;
@@ -1958,6 +2014,9 @@ export const privateBridge: Plugin = {
                               ...sev,
                               seq: nextSeq,
                               research: research.prefetched,
+                              ...(commitQuestions.length > 0
+                                ? { paQuestions: commitQuestions }
+                                : {}),
                               ...(capturedBackendSession
                                 ? { backendSession: capturedBackendSession }
                                 : {}),
@@ -1980,6 +2039,109 @@ export const privateBridge: Plugin = {
                     ? ev.seq
                     : Math.max(lastSeq + 1, ev.seq + seqOffset);
                   lastSeq = Math.max(lastSeq, nextSeq);
+                  let commitOverrides: Record<string, unknown> = {};
+                  if (ev.type === "commit") {
+                    const commitRows = sanitizeInitialRows(ev.initialRows);
+                    const commitQuestions = normalizePaQuestions(
+                      ev.paQuestions ?? research?.prefetched.paQuestions,
+                      parsed.data.lang,
+                    );
+                    const isRealProvider = provider.id !== "demo-stream";
+                    if (isRealProvider && !cmd.app) {
+                      if (ev.intent && typeof ev.intent === "object") {
+                        const gated = validateSubstantivePApp({
+                          text: cmd.text,
+                          lang: parsed.data.lang,
+                          intent: ev.intent as Intent,
+                          initialRows: commitRows,
+                          research: research?.prefetched,
+                          paQuestions: commitQuestions,
+                        });
+                        commitOverrides = {
+                          intent: gated.intent,
+                          ...(gated.initialRows?.length
+                            ? { initialRows: gated.initialRows }
+                            : {}),
+                          ...(gated.research ? { research: gated.research } : {}),
+                          ...(gated.paQuestions?.length
+                            ? { paQuestions: gated.paQuestions }
+                            : {}),
+                        };
+                      } else if (
+                        providerEmittedOps > 0 &&
+                        commitRows.length === 0 &&
+                        streamedInitialRowCount === 0
+                      ) {
+                        // Streamed pure UI ops without any rows -> run zero-empty-shell gate
+                        const probeIntent: Intent = {
+                          action: "design",
+                          spec: {
+                            title: (streamedTitle || cmd.text).slice(0, 24) || "Guide",
+                            layout: "cards",
+                            fields: [
+                              {
+                                id: "name",
+                                label: parsed.data.lang === "zh" ? "名称" : "Name",
+                                type: "text",
+                                required: true,
+                                options: [],
+                              },
+                            ],
+                            month: null,
+                            filters: [],
+                            metrics: [
+                              {
+                                id: "total",
+                                label: parsed.data.lang === "zh" ? "总数" : "Total",
+                                op: "count",
+                                field: null,
+                                where: null,
+                                equals: null,
+                                minus: null,
+                              },
+                            ],
+                            chart: null,
+                            limit: null,
+                            progress: null,
+                          },
+                        };
+                        const gated = validateSubstantivePApp({
+                          text: cmd.text,
+                          lang: parsed.data.lang,
+                          intent: probeIntent,
+                          research: research?.prefetched,
+                          paQuestions: commitQuestions,
+                        });
+                        if (gated.repairedEmptyShell) {
+                          commitOverrides = {
+                            ...(gated.intent.action === "answer"
+                              ? { intent: gated.intent }
+                              : {}),
+                            ...(gated.research ? { research: gated.research } : {}),
+                            ...(gated.paQuestions?.length
+                              ? { paQuestions: gated.paQuestions }
+                              : {}),
+                          };
+                        } else if (commitQuestions.length > 0) {
+                          commitOverrides = { paQuestions: commitQuestions };
+                        }
+                      } else {
+                        commitOverrides = {
+                          ...(commitRows.length > 0 ? { initialRows: commitRows } : {}),
+                          ...(commitQuestions.length > 0
+                            ? { paQuestions: commitQuestions }
+                            : {}),
+                        };
+                      }
+                    } else if (commitQuestions.length > 0 || commitRows.length > 0) {
+                      commitOverrides = {
+                        ...(commitRows.length > 0 ? { initialRows: commitRows } : {}),
+                        ...(commitQuestions.length > 0
+                          ? { paQuestions: commitQuestions }
+                          : {}),
+                      };
+                    }
+                  }
                   const commitExtras =
                     ev.type === "commit"
                       ? {
@@ -1995,6 +2157,7 @@ export const privateBridge: Plugin = {
                                   : {}),
                               }
                             : {}),
+                          ...commitOverrides,
                         }
                       : {};
                   const outEv = { ...ev, seq: nextSeq, ...commitExtras };
@@ -2117,6 +2280,10 @@ export const privateBridge: Plugin = {
                   responseText: JSON.stringify(actuated),
                   durationMs: Date.now() - intentStartedAt,
                 });
+                const actQuestions = normalizePaQuestions(
+                  actuated.paQuestions,
+                  cmdData.lang,
+                );
                 return send(
                   res,
                   controller.signal.aborted
@@ -2124,6 +2291,7 @@ export const privateBridge: Plugin = {
                     : {
                         pappActions: actuated.pappActions,
                         assistantActionSummary: actuated.assistantActionSummary,
+                        ...(actQuestions.length > 0 ? { paQuestions: actQuestions } : {}),
                       },
                 );
               }
@@ -2159,6 +2327,10 @@ export const privateBridge: Plugin = {
                     responseText: JSON.stringify(spec),
                     durationMs: Date.now() - intentStartedAt,
                   });
+                  const curatedQuestions = normalizePaQuestions(
+                    curated.paQuestions,
+                    cmdData.lang,
+                  );
                   return send(
                     res,
                     controller.signal.aborted
@@ -2166,6 +2338,9 @@ export const privateBridge: Plugin = {
                       : {
                           intent: { action: "design" as const, spec },
                           research: curated,
+                          ...(curatedQuestions.length > 0
+                            ? { paQuestions: curatedQuestions }
+                            : {}),
                         },
                   );
                 }
@@ -2204,20 +2379,43 @@ export const privateBridge: Plugin = {
             const sessionExtra = inferBackendSession
               ? { backendSession: inferBackendSession }
               : {};
-            if (research && "intent" in rawAnswer) {
-              const rec = rawAnswer as { intent: unknown };
-              const upgradedIntent = shouldUpgradeIntentWithResearch(rec.intent, research)
-                ? {
-                    action: "design" as const,
-                    spec: buildCrossAppRecommendationSpec(
-                      research.prefetched,
-                      cmdData.lang,
-                    ),
-                  }
-                : rec.intent;
+            if ("intent" in rawAnswer) {
+              const rec = rawAnswer as {
+                intent: Intent;
+                initialRows?: unknown;
+                paQuestions?: unknown;
+              };
+              const upgradedIntent: Intent =
+                research && shouldUpgradeIntentWithResearch(rec.intent, research)
+                  ? {
+                      action: "design" as const,
+                      spec: buildCrossAppRecommendationSpec(
+                        research.prefetched,
+                        cmdData.lang,
+                      ),
+                    }
+                  : rec.intent;
+              const gated =
+                intentProvider.id !== "demo-stream" && !cmdData.app
+                  ? validateSubstantivePApp({
+                      text: cmdData.text,
+                      lang: cmdData.lang,
+                      intent: upgradedIntent,
+                      initialRows: sanitizeInitialRows(rec.initialRows),
+                      research: research?.prefetched,
+                      paQuestions: normalizePaQuestions(rec.paQuestions, cmdData.lang),
+                    })
+                  : {
+                      intent: upgradedIntent,
+                      initialRows: sanitizeInitialRows(rec.initialRows),
+                      research: research?.prefetched,
+                      paQuestions: normalizePaQuestions(rec.paQuestions, cmdData.lang),
+                    };
               answer = {
-                intent: upgradedIntent,
-                research: research.prefetched,
+                intent: gated.intent,
+                ...(gated.initialRows?.length ? { initialRows: gated.initialRows } : {}),
+                ...(gated.research ? { research: gated.research } : {}),
+                ...(gated.paQuestions?.length ? { paQuestions: gated.paQuestions } : {}),
                 ...morphExtras,
                 ...sessionExtra,
               };

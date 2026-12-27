@@ -108,6 +108,7 @@ export type Task = (
   lastPaAutoSnapshot?: TaskPaAutoSnapshotMeta;
   building?: PAppBuildingState;
   routeHistory?: import("./pappRouter.ts").PAppRouteHistory;
+  paQuestions?: import("./protocol.ts").PAQuestion[];
 };
 export const UNAPP_WORKSPACE_SCHEMA_VERSION = 2;
 

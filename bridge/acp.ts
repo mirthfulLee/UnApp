@@ -28,6 +28,7 @@ import {
   BridgeError,
   buildIntentSchemaJson,
   buildPromptForData,
+  extractValidatedIntentEnvelope,
   isPAppBridgeRequest,
   validatePAppBridgeOutput,
   type BridgeInferData,
@@ -235,7 +236,10 @@ function validateStructuredOutput(
   if ("phase" in data) return checked(data, val);
   if ("brief" in data) return draftSchema.parse(val);
   if ("evidence" in data) return checkedChanges(data, val);
-  return { intent: parsePureIntent(val) };
+  return extractValidatedIntentEnvelope(
+    val,
+    "lang" in data && data.lang === "zh" ? "zh" : "en",
+  );
 }
 
 type AcpTurnSink = {

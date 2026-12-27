@@ -100,6 +100,7 @@ function content({
   forkedFrom,
   lastPaAutoSnapshot,
   building,
+  paQuestions,
   ...rest
 }: Task) {
   return rest;
@@ -209,6 +210,11 @@ export function commitRun(
         ...(now.routeHistory && !changed.routeHistory && !morphCheck.isMorph
           ? { routeHistory: now.routeHistory }
           : {}),
+        ...(changed.paQuestions !== undefined
+          ? { paQuestions: changed.paQuestions }
+          : now.paQuestions && !morphCheck.isMorph
+            ? { paQuestions: now.paQuestions }
+            : {}),
       };
       if (!merged.alias) delete merged.alias;
       if (morphCheck.isMorph) {

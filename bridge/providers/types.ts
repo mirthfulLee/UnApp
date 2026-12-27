@@ -1,7 +1,14 @@
 import { normalizeStudioNavigationPatchOp } from "../../src/ui/navigation.ts";
 import type { Request as Collaboration } from "../../src/collaboration.ts";
 import type { Batch } from "../../src/reflection.ts";
-import type { Assignment, BackendSessionRef, Command, Intent } from "../../src/protocol.ts";
+import type {
+  Assignment,
+  BackendSessionRef,
+  Command,
+  InitialDatasetRow,
+  Intent,
+  PAQuestion,
+} from "../../src/protocol.ts";
 import type { BridgeInferData } from "../codex.ts";
 import type { ViewportClass } from "../../src/ui/responsive.ts";
 import {
@@ -71,6 +78,10 @@ export function intentToStreamEvents(
   ctx: StreamContext,
   provider: ModelProviderId,
   usage?: string,
+  extras?: {
+    initialRows?: InitialDatasetRow[];
+    paQuestions?: PAQuestion[];
+  },
 ): StreamEvent[] {
   const events: StreamEvent[] = [];
   let seq = 0;
@@ -86,7 +97,14 @@ export function intentToStreamEvents(
   const pushOp = (op: StreamOp) =>
     push({ type: "op", ...env(), op: validateStreamOp(op) });
   const commit = (extra?: { intent?: Intent }) =>
-    push({ type: "commit", ...env(), ...(usage ? { usage } : {}), ...extra });
+    push({
+      type: "commit",
+      ...env(),
+      ...(usage ? { usage } : {}),
+      ...(extras?.initialRows?.length ? { initialRows: extras.initialRows } : {}),
+      ...(extras?.paQuestions?.length ? { paQuestions: extras.paQuestions } : {}),
+      ...extra,
+    });
 
   if (intent.action === "design") {
     const s = intent.spec;

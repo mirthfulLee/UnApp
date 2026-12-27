@@ -1141,8 +1141,11 @@ export function CrossAppBriefing({
       ) : (
         /* Screen 1: Clean Home / Discovery Screen (ZERO inline bottom detail/route boxes) */
         <div className="cabHomeScreen" data-papp-screen="home">
-          {(weather || takeaway) && (
-            <div className="cabHeroCard" data-cross-app-weather="">
+          {(weather || takeaway || research.anchor) && (
+            <div
+              className="cabHeroCard"
+              {...(weather ? { "data-cross-app-weather": "" } : {})}
+            >
               <div className="cabHeroTop">
                 <div className="cabHeroLead">
                   <div className="cabHeroTitleRow">
@@ -1150,6 +1153,12 @@ export function CrossAppBriefing({
                       <Sparkles size={15} color="#11816a" />
                       {headline}
                     </strong>
+                    {!weather && research.anchor && (
+                      <span className="cabBadge dist">
+                        <MapPin size={11.5} />
+                        {research.anchor.displayName}
+                      </span>
+                    )}
                     {weather && weather.today && weather.tomorrow && (
                       <div
                         className="cabDaySwitch"

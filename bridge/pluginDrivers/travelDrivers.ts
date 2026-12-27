@@ -61,6 +61,11 @@ const CN_CITY_PREFIXES = [
 ];
 
 const CN_LANDMARK_ABBREVS: ReadonlyArray<[RegExp, string]> = [
+  [/浙大紫金港(?!校区)/g, "浙江大学紫金港校区"],
+  [/浙大玉泉(?!校区)/g, "浙江大学玉泉校区"],
+  [/浙大西溪(?!校区)/g, "浙江大学西溪校区"],
+  [/浙大华家池(?!校区)/g, "浙江大学华家池校区"],
+  [/浙大之江(?!校区)/g, "浙江大学之江校区"],
   [/浙大/g, "浙江大学"],
   [/北大/g, "北京大学"],
   [/清华(?!大学)/g, "清华大学"],
@@ -78,6 +83,13 @@ const CN_LANDMARK_ABBREVS: ReadonlyArray<[RegExp, string]> = [
   [/西交大?/g, "西安交通大学"],
   [/哈工大/g, "哈尔滨工业大学"],
 ];
+
+export type GeoBoundingBox = {
+  minLat: number;
+  maxLat: number;
+  minLng: number;
+  maxLng: number;
+};
 
 const FINE_GRAINED_PLACE_RE =
   /校区|大学|学院|中学|小学|公园|广场|中心|银泰|万象城|嘉里|来福士|天目里|大厦|寺|塔|山|湖|景区|古镇|博物|美术馆|体育|火车站|高铁站|机场|地铁|街|路|巷|商圈|CBD|区$|县$|镇$|campus|university|college|park|square|station|mall|temple|district|street|road|center|centre|airport|museum/i;
@@ -158,13 +170,16 @@ async function searchArcgisPlaces(
   query: string,
   limit: number,
   ctx: DriverContext,
-  opts: { near?: { lat: number; lng: number }; timeoutMs?: number } = {},
+  opts: { near?: { lat: number; lng: number }; bbox?: GeoBoundingBox; timeoutMs?: number } = {},
 ): Promise<PlaceSearchItem[]> {
   const locationParam = opts.near
     ? `&location=${opts.near.lng.toFixed(5)},${opts.near.lat.toFixed(5)}`
     : "";
+  const extentParam = opts.bbox
+    ? `&searchExtent=${opts.bbox.minLng.toFixed(5)},${opts.bbox.minLat.toFixed(5)},${opts.bbox.maxLng.toFixed(5)},${opts.bbox.maxLat.toFixed(5)}`
+    : "";
   const url = resolvePluginEndpoint(
-    `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&outFields=PlaceName,Place_addr,Type&maxLocations=${limit}&SingleLine=${encodeURIComponent(query)}${locationParam}`,
+    `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&outFields=PlaceName,Place_addr,Type&maxLocations=${limit}&SingleLine=${encodeURIComponent(query)}${locationParam}${extentParam}`,
     `/maps/arcgis?q=${encodeURIComponent(query)}&limit=${limit}`,
     ctx.env,
   );
@@ -210,13 +225,16 @@ async function searchPhotonPlaces(
   query: string,
   limit: number,
   ctx: DriverContext,
-  opts: { near?: { lat: number; lng: number }; timeoutMs?: number } = {},
+  opts: { near?: { lat: number; lng: number }; bbox?: GeoBoundingBox; timeoutMs?: number } = {},
 ): Promise<PlaceSearchItem[]> {
   const bias = opts.near
     ? `&lat=${opts.near.lat.toFixed(5)}&lon=${opts.near.lng.toFixed(5)}`
     : "";
+  const bboxParam = opts.bbox
+    ? `&bbox=${opts.bbox.minLng.toFixed(5)},${opts.bbox.minLat.toFixed(5)},${opts.bbox.maxLng.toFixed(5)},${opts.bbox.maxLat.toFixed(5)}`
+    : "";
   const photonUrl = resolvePluginEndpoint(
-    `https://photon.komoot.io/api/?limit=${limit}&q=${encodeURIComponent(query)}${bias}`,
+    `https://photon.komoot.io/api/?limit=${limit}&q=${encodeURIComponent(query)}${bias}${bboxParam}`,
     `/maps/photon?q=${encodeURIComponent(query)}&limit=${limit}`,
     ctx.env,
   );
@@ -269,10 +287,13 @@ async function searchNominatimPlaces(
   query: string,
   limit: number,
   ctx: DriverContext,
-  opts: { timeoutMs?: number } = {},
+  opts: { bbox?: GeoBoundingBox; timeoutMs?: number } = {},
 ): Promise<PlaceSearchItem[]> {
+  const viewboxParam = opts.bbox
+    ? `&viewbox=${opts.bbox.minLng.toFixed(5)},${opts.bbox.maxLat.toFixed(5)},${opts.bbox.maxLng.toFixed(5)},${opts.bbox.minLat.toFixed(5)}&bounded=1`
+    : "";
   const nomUrl = resolvePluginEndpoint(
-    `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=${limit}&q=${encodeURIComponent(query)}`,
+    `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=${limit}&q=${encodeURIComponent(query)}${viewboxParam}`,
     `/maps/nominatim?q=${encodeURIComponent(query)}&limit=${limit}`,
     ctx.env,
   );
@@ -315,7 +336,7 @@ export async function searchPlacesWithFallback(
   query: string,
   limit: number,
   ctx: DriverContext,
-  opts: { near?: { lat: number; lng: number } } = {},
+  opts: { near?: { lat: number; lng: number }; bbox?: GeoBoundingBox } = {},
 ): Promise<{ items: PlaceSearchItem[]; source: string }> {
   // Deterministic mock server test mode: keep Photon -> Nominatim -> ArcGIS order
   if (getTestBaseUrl(ctx.env)) {
@@ -326,7 +347,7 @@ export async function searchPlacesWithFallback(
       if (err instanceof PluginDriverError && err.code === "ssrf_blocked") throw err;
     }
     try {
-      const nom = await searchNominatimPlaces(query, limit, ctx);
+      const nom = await searchNominatimPlaces(query, limit, ctx, opts);
       if (nom.length > 0) return { items: nom, source: "nominatim" };
     } catch (err) {
       if (err instanceof PluginDriverError && err.code === "ssrf_blocked") throw err;
@@ -347,7 +368,7 @@ export async function searchPlacesWithFallback(
     const [arcRes, photonRes, nomRes] = await Promise.allSettled([
       searchArcgisPlaces(query, limit, ctx, { ...opts, timeoutMs: 3800 }),
       searchPhotonPlaces(query, limit, ctx, { ...opts, timeoutMs: 2800 }),
-      searchNominatimPlaces(query, limit, ctx, { timeoutMs: 2800 }),
+      searchNominatimPlaces(query, limit, ctx, { ...opts, timeoutMs: 2800 }),
     ]);
     for (const r of [arcRes, photonRes, nomRes]) {
       if (r.status === "rejected" && r.reason instanceof PluginDriverError && r.reason.code === "ssrf_blocked") {
@@ -449,7 +470,24 @@ export async function invokeMapsRouting(
             lng: Number((args.near as Record<string, unknown>).lng),
           }
         : undefined;
-    const { items, source } = await searchPlacesWithFallback(query, limit, ctx, { near });
+    const rawBbox =
+      args.bbox && typeof args.bbox === "object"
+        ? (args.bbox as Record<string, unknown>)
+        : undefined;
+    const bbox: GeoBoundingBox | undefined =
+      rawBbox &&
+      typeof rawBbox.minLat === "number" &&
+      typeof rawBbox.maxLat === "number" &&
+      typeof rawBbox.minLng === "number" &&
+      typeof rawBbox.maxLng === "number"
+        ? {
+            minLat: Number(rawBbox.minLat),
+            maxLat: Number(rawBbox.maxLat),
+            minLng: Number(rawBbox.minLng),
+            maxLng: Number(rawBbox.maxLng),
+          }
+        : undefined;
+    const { items, source } = await searchPlacesWithFallback(query, limit, ctx, { near, bbox });
     return { query, items, source };
   }
 
