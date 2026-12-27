@@ -155,6 +155,7 @@ export const surfaceContextSchema = z.strictObject({
     .optional(),
   pappState: pappSurfaceStateSchema.optional(),
   answerSummary: safeShortText(600).optional(),
+  confirmedPreferences: z.array(safeShortText(140)).max(3).optional(),
   recentTurns: z.array(surfaceTurnSummarySchema).max(MAX_SURFACE_RECENT_TURNS).optional(),
 });
 
@@ -519,6 +520,12 @@ export function buildActiveSurfaceContext(
     }
   }
 
+  const confirmedPreferences = (task.paQuestions ?? [])
+    .filter((q) => q.status === "answered" && q.answerSummary?.trim())
+    .slice(-3)
+    .map((q) => redactSensitiveText(`${q.prompt}: ${q.answerSummary}`, 140))
+    .filter((entry) => entry.length > 0);
+
   const selected = resolveSelectedSummary(task, live);
   const pappState = buildPAppSurfaceState(task, live);
 
@@ -536,6 +543,7 @@ export function buildActiveSurfaceContext(
     ...(uiChoices ? { uiChoices } : {}),
     ...(pappState ? { pappState } : {}),
     ...(answerSummary ? { answerSummary } : {}),
+    ...(confirmedPreferences.length ? { confirmedPreferences } : {}),
     ...(recentTurns.length ? { recentTurns } : {}),
   };
 
@@ -564,6 +572,15 @@ export function buildActiveSurfaceContext(
     encoder.encode(JSON.stringify(candidate)).length > MAX_SURFACE_CONTEXT_BYTES
   ) {
     candidate.pappState.allItemsOutline.pop();
+  }
+  while (
+    candidate.confirmedPreferences?.length &&
+    encoder.encode(JSON.stringify(candidate)).length > MAX_SURFACE_CONTEXT_BYTES
+  ) {
+    candidate.confirmedPreferences.shift();
+  }
+  if (candidate.confirmedPreferences && !candidate.confirmedPreferences.length) {
+    delete candidate.confirmedPreferences;
   }
 
   return assertSafeSurfaceContext(candidate);

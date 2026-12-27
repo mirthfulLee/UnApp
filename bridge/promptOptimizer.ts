@@ -59,6 +59,7 @@ export type SurfaceOutline = {
   density?: "compact" | "comfortable";
   pappState?: ActiveSurfaceContext["pappState"];
   answerSummary?: string;
+  confirmedPreferences?: string[];
   nodes: SurfaceNodeOutline[];
   recentTurns?: Array<{ u: string; a: string }>;
 };
@@ -403,6 +404,13 @@ export function summarizeSurfaceOutline(
     ...(surfaceContext?.answerSummary
       ? { answerSummary: surfaceContext.answerSummary.slice(0, 320) }
       : {}),
+    ...(surfaceContext?.confirmedPreferences?.length
+      ? {
+          confirmedPreferences: surfaceContext.confirmedPreferences
+            .slice(0, 3)
+            .map((p) => p.slice(0, 100)),
+        }
+      : {}),
     nodes,
     ...(surfaceContext?.recentTurns?.length
       ? {
@@ -425,6 +433,15 @@ export function summarizeSurfaceOutline(
     const trimmed = outline.answerSummary.slice(0, 140).trim();
     if (trimmed) outline.answerSummary = trimmed;
     else delete outline.answerSummary;
+  }
+  while (
+    outline.confirmedPreferences?.length &&
+    JSON.stringify(outline).length > maxChars
+  ) {
+    outline.confirmedPreferences.shift();
+  }
+  if (outline.confirmedPreferences && outline.confirmedPreferences.length === 0) {
+    delete outline.confirmedPreferences;
   }
   while (JSON.stringify(outline).length > maxChars && outline.nodes.length > 1) {
     outline.nodes.pop();

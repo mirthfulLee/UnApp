@@ -357,3 +357,227 @@ export function sanitizeInitialRows(
 
   return out;
 }
+
+export const PA_OTHER_OPTION_ID = "__other__";
+
+export type PaQuestionDraft = {
+  selectedIds: string[];
+  otherText: string;
+};
+
+export type PaQuestionDraftMap = Record<string, PaQuestionDraft>;
+
+export function getPendingPaQuestions(
+  questions?: readonly PAQuestion[],
+): PAQuestion[] {
+  if (!Array.isArray(questions) || questions.length === 0) return [];
+  return questions.filter(
+    (q) => q.status !== "answered" && q.status !== "dismissed",
+  );
+}
+
+export function createInitialPaQuestionDrafts(
+  questions: readonly PAQuestion[],
+  existing?: PaQuestionDraftMap,
+): PaQuestionDraftMap {
+  const out: PaQuestionDraftMap = {};
+  for (const q of questions) {
+    const validIds = new Set(q.options.map((o) => o.id));
+    validIds.add(PA_OTHER_OPTION_ID);
+    const prev = existing?.[q.id];
+    const defaultId =
+      (q.recommendedOptionId && validIds.has(q.recommendedOptionId)
+        ? q.recommendedOptionId
+        : q.options[0]?.id) ?? "";
+    if (prev) {
+      const cleanedIds = prev.selectedIds.filter((id) => validIds.has(id));
+      out[q.id] = {
+        selectedIds:
+          cleanedIds.length > 0
+            ? q.multiSelect
+              ? cleanedIds
+              : [cleanedIds[0]]
+            : defaultId
+              ? [defaultId]
+              : [],
+        otherText: typeof prev.otherText === "string" ? prev.otherText : "",
+      };
+    } else {
+      out[q.id] = {
+        selectedIds: defaultId ? [defaultId] : [],
+        otherText: "",
+      };
+    }
+  }
+  return out;
+}
+
+export function togglePaQuestionOption(
+  question: PAQuestion,
+  draft: PaQuestionDraft | undefined,
+  optionId: string,
+): PaQuestionDraft {
+  const current = draft ?? { selectedIds: [], otherText: "" };
+  if (!question.multiSelect) {
+    return {
+      ...current,
+      selectedIds: [optionId],
+    };
+  }
+  const exists = current.selectedIds.includes(optionId);
+  const nextIds = exists
+    ? current.selectedIds.filter((id) => id !== optionId)
+    : [...current.selectedIds, optionId];
+  return {
+    ...current,
+    selectedIds: nextIds,
+  };
+}
+
+export function hasMissingOtherText(
+  questions: readonly PAQuestion[],
+  drafts: PaQuestionDraftMap,
+): boolean {
+  for (const q of questions) {
+    const d = drafts[q.id];
+    if (
+      d &&
+      d.selectedIds.includes(PA_OTHER_OPTION_ID) &&
+      !d.otherText.trim()
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isPaQuestionDraftValid(
+  questions: readonly PAQuestion[],
+  drafts: PaQuestionDraftMap,
+): boolean {
+  if (questions.length === 0) return false;
+  for (const q of questions) {
+    const d = drafts[q.id];
+    if (!d || d.selectedIds.length === 0) return false;
+    if (d.selectedIds.includes(PA_OTHER_OPTION_ID) && !d.otherText.trim()) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function cleanUserCustomInput(raw: string, maxLen = 120): string {
+  return stripControlMarkup(
+    raw.replace(SCRIPT_BLOCK_RE, "").replace(SCRIPT_OR_URL_INJECTION_RE, ""),
+  )
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLen);
+}
+
+export function resolvePaQuestionAnswerSummary(
+  question: PAQuestion,
+  draft: PaQuestionDraft | undefined,
+  lang: "en" | "zh",
+): string {
+  if (!draft || draft.selectedIds.length === 0) return "";
+  const optMap = new Map(question.options.map((o) => [o.id, o.label]));
+  const parts: string[] = [];
+  for (const id of draft.selectedIds) {
+    if (id === PA_OTHER_OPTION_ID) {
+      const custom = cleanUserCustomInput(draft.otherText, 100);
+      if (custom) {
+        parts.push(lang === "zh" ? `其他（${custom}）` : `Other (${custom})`);
+      }
+    } else {
+      const label = optMap.get(id);
+      if (label) parts.push(label);
+    }
+  }
+  return parts.join(lang === "zh" ? "、" : ", ").slice(0, 140);
+}
+
+export function markPaQuestionsAnswered(
+  allQuestions: readonly PAQuestion[],
+  pendingQuestions: readonly PAQuestion[],
+  drafts: PaQuestionDraftMap,
+  lang: "en" | "zh",
+): PAQuestion[] {
+  const pendingIds = new Set(pendingQuestions.map((q) => q.id));
+  return allQuestions.map((q) => {
+    if (!pendingIds.has(q.id)) return q;
+    const answerSummary = resolvePaQuestionAnswerSummary(q, drafts[q.id], lang);
+    return {
+      ...q,
+      status: "answered" as const,
+      ...(answerSummary ? { answerSummary } : {}),
+    };
+  });
+}
+
+export function markPaQuestionsDismissed(
+  allQuestions: readonly PAQuestion[],
+): PAQuestion[] {
+  return allQuestions.map((q) =>
+    q.status !== "answered" && q.status !== "dismissed"
+      ? { ...q, status: "dismissed" as const }
+      : q,
+  );
+}
+
+/**
+ * Formats confirmed PA question selections into a concise, natural preference
+ * message strictly bounded to `<= maxLen` characters (default 280 to satisfy
+ * `command.text` validation).
+ */
+export function formatPaQuestionAnswersMessage(
+  questions: readonly PAQuestion[],
+  drafts: PaQuestionDraftMap,
+  lang: "en" | "zh",
+  maxLen = 280,
+): string {
+  const header = lang === "zh" ? "补充确认：" : "Confirmed preferences:";
+  const sep = lang === "zh" ? "：" : ": ";
+  const entries = questions
+    .map((q) => ({
+      prompt: cleanUserCustomInput(q.prompt, 100).replace(/[：:]\s*$/, ""),
+      answer: resolvePaQuestionAnswerSummary(q, drafts[q.id], lang),
+    }))
+    .filter((e) => e.prompt && e.answer);
+
+  if (entries.length === 0) return "";
+
+  const assemble = (promptCap: number, answerCap: number) => {
+    const lines = entries.map((e) => {
+      const p =
+        e.prompt.length > promptCap
+          ? `${e.prompt.slice(0, Math.max(4, promptCap - 1)).trim()}…`
+          : e.prompt;
+      const a =
+        e.answer.length > answerCap
+          ? `${e.answer.slice(0, Math.max(4, answerCap - 1)).trim()}…`
+          : e.answer;
+      return `- ${p}${sep}${a}`;
+    });
+    return `${header}\n${lines.join("\n")}`;
+  };
+
+  let msg = assemble(100, 140);
+  if (msg.length <= maxLen) return msg;
+
+  // First compact prompts while keeping full user answers intact
+  for (const pCap of [40, 28, 20, 14, 10]) {
+    msg = assemble(pCap, 140);
+    if (msg.length <= maxLen) return msg;
+  }
+
+  // If still over cap (e.g. 3 very long custom answers), proportionally cap answers too
+  const budgetPerLine = Math.max(
+    18,
+    Math.floor((maxLen - header.length - 1) / entries.length) - 3,
+  );
+  const pCap = Math.max(8, Math.floor(budgetPerLine * 0.35));
+  const aCap = Math.max(10, budgetPerLine - pCap - sep.length);
+  msg = assemble(pCap, aCap);
+  return msg.length <= maxLen ? msg : msg.slice(0, maxLen).trim();
+}

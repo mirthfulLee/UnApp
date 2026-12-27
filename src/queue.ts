@@ -210,8 +210,10 @@ export function commitRun(
         ...(now.routeHistory && !changed.routeHistory && !morphCheck.isMorph
           ? { routeHistory: now.routeHistory }
           : {}),
-        ...(changed.paQuestions !== undefined
-          ? { paQuestions: changed.paQuestions }
+        ...(!same(before.paQuestions, changed.paQuestions)
+          ? changed.paQuestions !== undefined
+            ? { paQuestions: changed.paQuestions }
+            : {}
           : now.paQuestions && !morphCheck.isMorph
             ? { paQuestions: now.paQuestions }
             : {}),
@@ -233,6 +235,12 @@ export function commitRun(
       !same(before.backendSession, changed.backendSession)
     ) {
       next.tasks[index].backendSession = changed.backendSession;
+    }
+    if (
+      changed.paQuestions &&
+      !same(before.paQuestions, changed.paQuestions)
+    ) {
+      next.tasks[index].paQuestions = changed.paQuestions;
     }
   }
 

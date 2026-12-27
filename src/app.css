@@ -296,6 +296,18 @@ p {
   justify-content: center;
   pointer-events: none;
 }
+.paRailQuestionDot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 2px solid #edf2f0;
+  box-shadow: 0 0 0 1px rgba(16, 115, 95, 0.16);
+  pointer-events: none;
+}
 .paSidebarPausedPill {
   font-size: 10.5px;
   font-weight: 600;
@@ -790,6 +802,15 @@ nav button[aria-current] {
   width: 6px;
   border-radius: 50%;
   background: #d59740;
+  flex: none;
+  margin-left: auto;
+}
+.paQuestionDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 2.5px var(--tint);
   flex: none;
   margin-left: auto;
 }

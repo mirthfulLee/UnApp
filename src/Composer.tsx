@@ -28,7 +28,7 @@ import {
 import { local, tr } from "./i18n";
 import { type Workspace } from "./model";
 import { displayName } from "./workspace";
-import { labels, type Mode } from "./protocol";
+import { labels, type Mode, type PAQuestion } from "./protocol";
 import {
   formatAttachmentSummary,
   revokeAttachmentUrl,
@@ -54,6 +54,9 @@ const ComposerOutbox = lazy(() =>
 );
 const ContextUsageRing = lazy(() =>
   import("./ContextUsageRing").then((m) => ({ default: m.ContextUsageRing })),
+);
+const PaQuestionBar = lazy(() =>
+  import("./PaQuestionPopover").then((m) => ({ default: m.PaQuestionBar })),
 );
 
 function fit(el: HTMLTextAreaElement) {
@@ -371,9 +374,55 @@ export function Composer({
   const other = q.policy === "queue" ? "interrupt" : "queue";
   const selectedDir = folderPicker?.selectedDir;
   const hasTrayItems = attachments.length > 0 || Boolean(selectedDir);
+  const showPaQuestionPill = Boolean(
+    task &&
+      !task.building &&
+      !running &&
+      !readOnlyNotice &&
+      !paPaused &&
+      task.paQuestions?.some(
+        (item) => item.status !== "answered" && item.status !== "dismissed",
+      ),
+  );
+
+  function dismissPaQuestions() {
+    if (!effectiveTaskId) return;
+    q.edit((n) => {
+      const target = n.tasks.find((t) => t.id === effectiveTaskId);
+      if (target?.paQuestions?.length) {
+        target.paQuestions = target.paQuestions.map((item) =>
+          item.status !== "answered" && item.status !== "dismissed"
+            ? { ...item, status: "dismissed" }
+            : item,
+        );
+      }
+    });
+  }
+
+  function confirmPaQuestions(
+    message: string,
+    updatedQuestions: PAQuestion[],
+  ) {
+    if (!effectiveTaskId) return;
+    q.edit((n) => {
+      const target = n.tasks.find((t) => t.id === effectiveTaskId);
+      if (target) target.paQuestions = updatedQuestions;
+    });
+    q.submit(message, effectiveTaskId);
+  }
 
   return (
     <div className="composerWrap">
+      {showPaQuestionPill && task?.paQuestions && (
+        <Suspense fallback={null}>
+          <PaQuestionBar
+            taskId={effectiveTaskId}
+            allQuestions={task.paQuestions}
+            onConfirm={confirmPaQuestions}
+            onDismiss={dismissPaQuestions}
+          />
+        </Suspense>
+      )}
       {focusTargetLabel && (
         <div className="composerFocusBar" data-composer-focus-target="">
           <span>{focusTargetLabel}</span>

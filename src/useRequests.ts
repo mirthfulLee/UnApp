@@ -603,6 +603,26 @@ export function useRequests(
       ? rebase(live, p.base, p.job, patch)
       : commitRun(live, p.base, p.result, p.job, evolutionMeta);
     const target = next.tasks.find((t) => t.id === p.result.active);
+    if (patch && target) {
+      const baseTask = p.base.tasks.find((t) => t.id === p.result.active);
+      const resTask = p.result.tasks.find((t) => t.id === p.result.active);
+      if (resTask) {
+        if (
+          resTask.backendSession &&
+          JSON.stringify(baseTask?.backendSession) !==
+            JSON.stringify(resTask.backendSession)
+        ) {
+          target.backendSession = resTask.backendSession;
+        }
+        if (
+          resTask.paQuestions &&
+          JSON.stringify(baseTask?.paQuestions) !==
+            JSON.stringify(resTask.paQuestions)
+        ) {
+          target.paQuestions = resTask.paQuestions;
+        }
+      }
+    }
     if (target?.kind === "mini") {
       Object.assign(target, dirtyRef.current.mergeInto(target));
       tree(target);

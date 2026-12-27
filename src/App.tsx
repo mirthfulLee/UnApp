@@ -241,6 +241,28 @@ const pinIntervalOf = (t: Task): PinRefreshInterval => {
   const v = t.pin?.refresh?.interval;
   return v === "1m" || v === "5m" || v === "15m" ? v : "off";
 };
+const hasPendingPaQuestions = (t: Task): boolean =>
+  Boolean(
+    !t.archived &&
+      !t.building &&
+      t.paQuestions?.some(
+        (q) => q.status !== "answered" && q.status !== "dismissed",
+      ),
+  );
+function otherPaHasPendingQuestions(paId: string): boolean {
+  try {
+    const raw = localStorage.getItem(
+      paId === "default"
+        ? "personal-agent.workspace.1"
+        : `personal-agent.workspace.1.${paId}`,
+    );
+    if (!raw || !raw.includes('"paQuestions"')) return false;
+    const parsed = JSON.parse(raw) as { tasks?: Task[] };
+    return Array.isArray(parsed.tasks) && parsed.tasks.some(hasPendingPaQuestions);
+  } catch {
+    return false;
+  }
+}
 const loadPinnedRefresh = () => import("./pinnedRefresh");
 
 const shortcuts = {
@@ -1456,6 +1478,10 @@ export function App() {
   const hasRefreshablePins = pins.some(isRefreshablePin);
   const scenes = hasSoul ? s.personal.scenes.filter((x) => x.pinned) : [];
   const railProfiles = hasMultiPa ? team.directory.profiles : [team.me];
+  const meHasPendingQuestions = opened.some(hasPendingPaQuestions);
+  const pendingQLabel = local("Pending question", "有待确认问题");
+  const paHasPendingQuestions = (paId: string) =>
+    paId === team.me.id ? meHasPendingQuestions : otherPaHasPendingQuestions(paId);
   const meIndex = Math.max(
     0,
     team.directory.profiles.findIndex((p) => p.id === team.me.id),
@@ -1747,6 +1773,7 @@ export function App() {
       t.building?.status === "building" &&
         queue.jobs.some((j) => j.shellTaskId === t.id),
     );
+    const hasPendingQ = !isRowBuilding && hasPendingPaQuestions(t);
     const mainButton = (
       <button
         key={t.archived && !isPin ? t.id : undefined}
@@ -1758,6 +1785,15 @@ export function App() {
       >
         {isRowBuilding ? <LoaderCircle className="spin" /> : <Icon />}
         <span>{displayName(t)}</span>
+        {hasPendingQ && (
+          <span
+            className="paQuestionDot"
+            data-pa-question-dot={t.id}
+            role="status"
+            aria-label={pendingQLabel}
+            title={pendingQLabel}
+          />
+        )}
         {isPin && unread?.changed && s.active !== t.id && (
           <b
             className="pinBadge"
@@ -1874,6 +1910,14 @@ export function App() {
                     width={32}
                     height={32}
                   />
+                  {!p.paused && paHasPendingQuestions(p.id) && (
+                    <span
+                      className="paRailQuestionDot"
+                      data-pa-rail-question-dot={p.id}
+                      aria-label={pendingQLabel}
+                      title={pendingQLabel}
+                    />
+                  )}
                   {p.paused && (
                     <span className="paRailPausedBadge" aria-hidden="true">
                       <Pause size={8} fill="currentColor" />
@@ -2215,6 +2259,14 @@ export function App() {
                   width={36}
                   height={36}
                 />
+                {!p.paused && paHasPendingQuestions(p.id) && (
+                  <span
+                    className="paRailQuestionDot"
+                    data-pa-rail-question-dot={p.id}
+                    aria-label={pendingQLabel}
+                    title={pendingQLabel}
+                  />
+                )}
                 {p.paused && (
                   <span className="paRailPausedBadge" aria-hidden="true">
                     <Pause size={9} fill="currentColor" />
