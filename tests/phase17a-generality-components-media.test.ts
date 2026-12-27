@@ -621,7 +621,8 @@ test("17A.4 (R63): OpenAI Strict JSON Schema compliance & PAppComposition normal
   });
   assert.equal(normA.moodPalette, "ocean-indigo");
   assert.equal(normA.layoutTopology, "comparison-arena");
-  assert.equal(normA.blocks.length, 4);
+  // R66/R67: compositions are restrained to <= 3 primary blocks
+  assert.equal(normA.blocks.length, 3);
   const cmpBlock = normA.blocks.find((b) => b.type === "comparison-arena");
   assert.ok(cmpBlock && cmpBlock.type === "comparison-arena");
   assert.deepEqual(cmpBlock.dimensions[0].valuesByItemId, {
@@ -679,7 +680,35 @@ test("17A.4 (R63): OpenAI Strict JSON Schema compliance & PAppComposition normal
   });
   assert.deepEqual(
     normB.blocks.map((b) => b.type),
-    ["spatial-map", "step-timeline", "interactive-checklist", "accordion-guide"],
+    ["spatial-map", "step-timeline", "interactive-checklist"],
+  );
+  const normAccordion = normalizePAppComposition(
+    {
+      moodPalette: "clean-slate",
+      layoutTopology: "bento-mosaic",
+      blocks: [
+        {
+          type: "accordion-guide",
+          id: "acc-1",
+          title: "Deep Dive",
+          sections: [
+            {
+              id: "s1",
+              heading: "Locking",
+              summary: "WAL mode",
+              bullets: ["Allows concurrent readers"],
+              defaultOpen: true,
+            },
+          ],
+        },
+      ],
+    },
+    items,
+    { headline: "Deep Dive", takeaway: "Guide", hasSpatialCoords: false, lang: "en" },
+  );
+  assert.deepEqual(
+    normAccordion.blocks.map((b) => b.type),
+    ["accordion-guide"],
   );
 
   // Parse full LLM curation output with paNote (paQuestions empty)
@@ -864,7 +893,7 @@ test("17A.5 (R63): HTML image extraction, keyless Wikipedia enrichment, and /api
     assert.equal(okRes2.headers.get("x-unapp-media-cache"), "HIT");
     assert.equal(pngHits, 1, "Second request must be served from LRU cache without hitting upstream");
 
-    // 5. Keyless Wikipedia image enrichment + signing + visualMotif assignment
+    // 5. Keyless Wikipedia image enrichment + signing (optional imageUrl, no forced placeholder motif)
     const enrichedItems = await enrichAndSignPAppImages(
       [
         {
@@ -878,7 +907,6 @@ test("17A.5 (R63): HTML image extraction, keyless Wikipedia enrichment, and /api
       ],
       { lang: "en", env },
     );
-    assert.equal(enrichedItems[0].visualMotif, "nature");
     assert.ok(enrichedItems[0].imageUrl?.startsWith("/api/media/image?u="));
   } finally {
     await new Promise<void>((resolve) => proxyServer.close(() => resolve()));

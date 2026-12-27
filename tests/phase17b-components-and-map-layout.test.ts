@@ -223,11 +223,14 @@ test("17B.6 (R63): Offline HTML share snapshot preserves mood palette + art moti
   const payload = buildShareSnapshotPayload(task, { language: "zh" });
   assert.equal(payload.moodPalette, "warm-amber");
   assert.equal(payload.items.length, 1);
-  assert.equal(payload.items[0].visualMotif, "dining");
 
   const html = generateShareSnapshotHtml(task, { language: "zh" });
   assert.ok(html.includes('body[data-mood="warm-amber"]'), "Offline HTML should include mood palette CSS");
-  assert.ok(html.includes("data-offline-motif"), "Offline HTML should render inline SVG vector motif covers");
+  assert.equal(
+    html.includes("data-offline-motif"),
+    false,
+    "R65: Offline HTML must not emit decorative placeholder SVG motif banners",
+  );
   assert.equal(
     html.includes("/api/media/image?"),
     false,

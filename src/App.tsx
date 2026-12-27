@@ -898,11 +898,11 @@ export function App() {
     return <div className="loading">{tr("正在打开个人空间…")}</div>;
 
   const task = active(s);
-  const isStreamingSurface =
-    !!queue.streaming &&
-    (!task || task.id === queue.streaming.task.id) &&
-    queue.streaming.opCount > 0;
-  const displayTask = isStreamingSurface ? queue.streaming!.task : task;
+  const activeStreaming = task ? queue.getStreamingFor(task.id) : null;
+  const isStreamingSurface = Boolean(
+    task && activeStreaming && activeStreaming.opCount > 0,
+  );
+  const displayTask = isStreamingSurface ? activeStreaming!.task : task;
   const taskSnapshots = task ? getTaskSnapshots(task) : [];
   const activeLeftCheckpoint =
     task && leftPreview && leftPreview.taskId === task.id
@@ -1770,21 +1770,22 @@ export function App() {
     const rowTitle = lastRefreshed
       ? `${displayName(t)} · ${local("Last refreshed", "最近刷新")}: ${new Date(lastRefreshed).toLocaleTimeString()}`
       : displayName(t);
+    const isRowRunning = queue.isTaskRunning(t.id);
     const isRowBuilding = Boolean(
-      t.building?.status === "building" &&
-        queue.jobs.some((j) => j.shellTaskId === t.id),
+      t.building?.status === "building" && isRowRunning,
     );
-    const hasPendingQ = !isRowBuilding && hasPendingPaQuestions(t);
+    const hasPendingQ = !isRowRunning && hasPendingPaQuestions(t);
     const mainButton = (
       <button
         key={t.archived && !isPin ? t.id : undefined}
         title={rowTitle}
         data-current={s.active === t.id}
         data-pinned-item={isPin ? t.id : undefined}
+        data-papp-running={isRowRunning ? "true" : undefined}
         data-papp-building={isRowBuilding ? "true" : undefined}
         onClick={t.archived && !t.pin ? () => go(t.id) : command(t.id).run}
       >
-        {isRowBuilding ? <LoaderCircle className="spin" /> : <Icon />}
+        {isRowRunning ? <LoaderCircle className="spin" /> : <Icon />}
         <span>{displayName(t)}</span>
         {hasPendingQ && (
           <span
@@ -2075,18 +2076,18 @@ export function App() {
     const registerPaneRoute = panePrefix.startsWith("right")
       ? registerRightRouteController
       : registerLeftRouteController;
+    const surfaceRunningJob = queue.getRunningFor(surfaceTask.id);
+    const surfaceStreaming = queue.getStreamingFor(surfaceTask.id);
     return surfaceTask.building && !isPaneStreaming ? (
       <Lazy>
         <PAppBuildingStage
           task={surfaceTask}
           building={surfaceTask.building}
           liveStages={queue.buildingStages[surfaceTask.id]}
-          isActivelyRunning={queue.running?.shellTaskId === surfaceTask.id}
-          isQueued={queue.jobs.some((j) => j.shellTaskId === surfaceTask.id)}
+          isActivelyRunning={Boolean(surfaceRunningJob)}
+          isQueued={queue.isTaskRunning(surfaceTask.id)}
           onStop={
-            queue.running?.shellTaskId === surfaceTask.id
-              ? queue.stop
-              : undefined
+            surfaceRunningJob ? () => queue.stop(surfaceTask.id) : undefined
           }
           onRetry={() => queue.retryBuildingTask(surfaceTask.id)}
           onDelete={() => requestDeletePApp(surfaceTask)}
@@ -2146,9 +2147,11 @@ export function App() {
           progressive={queue.progressiveId === surfaceTask.id}
           streaming={isPaneStreaming}
           streamOpCount={
-            isPaneStreaming ? queue.streaming?.opCount : undefined
+            isPaneStreaming ? surfaceStreaming?.opCount : undefined
           }
-          onStopStream={isPaneStreaming ? queue.stop : undefined}
+          onStopStream={
+            isPaneStreaming ? () => queue.stop(surfaceTask.id) : undefined
+          }
           formDraft={panePrefix === "left:" ? queue.formDraft : undefined}
           onDraftFieldChange={
             panePrefix === "left:" ? queue.markDraftField : undefined

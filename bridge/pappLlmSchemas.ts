@@ -26,6 +26,7 @@ import {
   sanitizeCuratedPAppItem,
   stripPAppSpamNoise,
 } from "../src/pappContract.ts";
+import { normalizeCandidateImageUrl } from "./pluginDrivers/htmlExtract.ts";
 
 const CONTROL_CHARS_RE = /[\p{Cc}\p{Cf}<>]/gu;
 const CJK_RE = /[\u4e00-\u9fff]/;
@@ -231,7 +232,7 @@ export const llmComponentBlockSchema = z.union([
 export const llmCompositionSchema = z.strictObject({
   moodPalette: llmMoodPaletteSchema,
   layoutTopology: llmLayoutTopologySchema,
-  blocks: z.array(llmComponentBlockSchema).min(2).max(5),
+  blocks: z.array(llmComponentBlockSchema).min(1).max(3),
 });
 export type LlmCompositionInput = z.infer<typeof llmCompositionSchema>;
 
@@ -717,10 +718,10 @@ export function normalizePAppComposition(
         break;
       }
     }
-    if (blocks.length >= 5) break;
+    if (blocks.length >= 3) break;
   }
 
-  if (blocks.length < 2) {
+  if (blocks.length < 1) {
     return synthesizeDefaultComposition({ ...opts, items });
   }
   return { moodPalette, layoutTopology, blocks };
@@ -791,15 +792,25 @@ export function parseLlmCurationOutput(
     ],
   };
 
+  const rawComp =
+    "composition" in rawRec &&
+    rawRec.composition &&
+    typeof rawRec.composition === "object" &&
+    !Array.isArray(rawRec.composition)
+      ? (() => {
+          const c = rawRec.composition as Record<string, unknown>;
+          return Array.isArray(c.blocks)
+            ? { ...c, blocks: c.blocks.slice(0, 3) }
+            : c;
+        })()
+      : fallbackComposition;
+
   const normalizedRaw = {
     ...rawRec,
     items: rawItems,
     paQuestions: "paQuestions" in rawRec ? rawRec.paQuestions : [],
     paNote: "paNote" in rawRec ? rawRec.paNote : null,
-    composition:
-      "composition" in rawRec && rawRec.composition
-        ? rawRec.composition
-        : fallbackComposition,
+    composition: rawComp,
   };
 
   const parsed = curatedPAppPayloadSchema.safeParse(normalizedRaw);
@@ -816,6 +827,7 @@ export function parseLlmCurationOutput(
 
   const seenIds = new Set<string>();
   const recommendations: ResearchVenueRecommendation[] = [];
+  const candidateImageCounts = new Map<string, number>();
 
   for (let i = 0; i < data.items.length; i += 1) {
     const it = data.items[i];
@@ -829,10 +841,17 @@ export function parseLlmCurationOutput(
           url: g.url,
           source: g.source,
         });
-        if (!matchedImageUrl && g.imageUrl && isSafeHttpUrl(g.imageUrl)) {
-          matchedImageUrl = g.imageUrl;
+        if (!matchedImageUrl && g.imageUrl) {
+          const validImg = normalizeCandidateImageUrl(g.imageUrl);
+          if (validImg) matchedImageUrl = validImg;
         }
       }
+    }
+    if (matchedImageUrl) {
+      candidateImageCounts.set(
+        matchedImageUrl,
+        (candidateImageCounts.get(matchedImageUrl) ?? 0) + 1,
+      );
     }
     const scoreMetrics: PAppScoreMetric[] = it.scoreMetrics.map((m) => ({
       label: cleanSafeStr(m.label, 20),
@@ -868,10 +887,17 @@ export function parseLlmCurationOutput(
     }
     seenIds.add(uniqueId);
     sanitized.id = uniqueId;
-    sanitized.visualMotif = it.visualMotif;
     if (matchedImageUrl) sanitized.imageUrl = matchedImageUrl;
     if (scoreMetrics.length > 0) sanitized.scoreMetrics = scoreMetrics;
     recommendations.push(sanitized);
+  }
+
+  // R65: If multiple distinct curated items inherited the exact same article image URL,
+  // it is a generic multi-item article banner rather than an item-specific photo — omit it.
+  for (const rec of recommendations) {
+    if (rec.imageUrl && (candidateImageCounts.get(rec.imageUrl) ?? 0) > 1) {
+      delete rec.imageUrl;
+    }
   }
 
   if (recommendations.length === 0) return null;
@@ -932,11 +958,6 @@ export const llmPAppActuationSchema = z.strictObject({
   actions: z
     .array(
       z.union([
-        z.strictObject({
-          type: z.literal("set_filter"),
-          category: z.string().max(28).nullable(),
-          environment: z.enum(["all", "indoor", "outdoor", "mixed"]).nullable(),
-        }),
         z.strictObject({
           type: z.literal("set_sort"),
           sortBy: z.string().trim().min(1).max(32),

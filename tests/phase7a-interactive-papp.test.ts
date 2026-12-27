@@ -504,8 +504,6 @@ test("LLM structured curation parser, hard micro-copy sanitizer, and post-curati
 test("Dual-Actor surfaceContext serializes live pappState cleanly within byte cap and preserves it in prompt outline", () => {
   const research = makeSampleResearch();
   research.interactionState = {
-    activeCategoryFilter: "圣诞市集",
-    activeEnvFilter: "indoor",
     sortBy: "distance",
     viewMode: "shortlist",
     shortlistedIds: ["tianmuli", "hubin-in77"],
@@ -523,8 +521,6 @@ test("Dual-Actor surfaceContext serializes live pappState cleanly within byte ca
   const ctx = buildActiveSurfaceContext(ws, { viewport: "desktop" });
   assert.ok(ctx);
   assert.ok(ctx.pappState);
-  assert.equal(ctx.pappState.activeCategoryFilter, "圣诞市集");
-  assert.equal(ctx.pappState.activeEnvFilter, "indoor");
   assert.equal(ctx.pappState.sortBy, "distance");
   assert.equal(ctx.pappState.viewMode, "shortlist");
   assert.deepEqual(
@@ -586,11 +582,9 @@ test("Dual-Actor surfaceContext serializes live pappState cleanly within byte ca
   assert.ok(withPApp.dynamicSuffix.includes("shortlistedItems"));
 });
 
-test("Deterministic pappActions reducer & actuatePAppWithProvider handle all 10 actions while preserving user state", async () => {
+test("Deterministic pappActions reducer & actuatePAppWithProvider handle interactive actions while preserving user state", async () => {
   const research = makeSampleResearch();
   const initialState = {
-    activeCategoryFilter: "",
-    activeEnvFilter: "all" as const,
     sortBy: "recommended",
     viewMode: "cards" as const,
     shortlistedIds: ["tianmuli"],
@@ -598,19 +592,17 @@ test("Deterministic pappActions reducer & actuatePAppWithProvider handle all 10 
     activeRoute: null,
   };
 
-  // 1. Filter + Sort + Add to shortlist (must preserve existing user shortlist item "tianmuli"!)
+  // 1. Sort + Add to shortlist + Open detail (must preserve existing user shortlist item "tianmuli"!)
   const step1 = applyPAppActions(
     research,
     initialState,
     parsePAppActions([
-      { type: "set_filter", category: null, environment: "indoor" },
       { type: "set_sort", sortBy: "distance" },
       { type: "update_shortlist", itemIds: ["hubin-in77"], mode: "add" },
       { type: "open_detail", itemId: "hubin-in77" },
     ]),
     { lang: "zh" },
   );
-  assert.equal(step1.state.activeEnvFilter, "indoor");
   assert.equal(step1.state.sortBy, "distance");
   assert.deepEqual(step1.state.shortlistedIds, ["tianmuli", "hubin-in77"]);
   assert.equal(step1.state.activeDetailItemId, "hubin-in77");
@@ -686,7 +678,7 @@ test("Deterministic pappActions reducer & actuatePAppWithProvider handle all 10 
   const applied = applyPAppActionsToTask(
     task,
     [
-      { type: "set_filter", environment: "indoor" },
+      { type: "set_sort", sortBy: "distance" },
       { type: "update_shortlist", itemIds: ["hubin-in77", "kerry-center"], mode: "replace" },
     ],
     "zh",
@@ -705,22 +697,22 @@ test("Deterministic pappActions reducer & actuatePAppWithProvider handle all 10 
       assert.equal(req.pappTask, "actuate");
       assert.equal(req.pappState.shortlistedItems.length, 2);
       return {
-        assistantActionSummary: "PA 已筛选室内活动并切换至已选候选视图",
+        assistantActionSummary: "PA 已按距离排序并打开对比页",
         actions: [
-          { type: "set_filter", category: null, environment: "indoor" },
-          { type: "set_view_mode", viewMode: "shortlist" },
+          { type: "set_sort", sortBy: "distance" },
+          { type: "open_compare", itemIds: ["hubin-in77", "kerry-center"] },
         ],
       };
     },
   };
   const actuated = await actuatePAppWithProvider(
     mockProvider,
-    makeCommand("只看我选的室内候选", { surfaceContext: ctx }),
+    makeCommand("按距离排序并对比这两个", { surfaceContext: ctx }),
     { signal: new AbortController().signal },
   );
   assert.ok(actuated);
-  assert.ok(actuated.pappActions.some((a) => a.type === "set_filter" && a.environment === "indoor"));
-  assert.ok(actuated.pappActions.some((a) => a.type === "set_view_mode" && a.viewMode === "shortlist"));
+  assert.ok(actuated.pappActions.some((a) => a.type === "set_sort" && a.sortBy === "distance"));
+  assert.ok(actuated.pappActions.some((a) => a.type === "open_compare"));
 });
 
 test("Fallback venue extraction never emits truncated landmark names or mislabels wetlands/temples as indoor", async () => {

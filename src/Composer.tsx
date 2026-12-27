@@ -288,19 +288,34 @@ export function Composer({
       (shellTaskId ? s.tasks.find((t) => t.id === shellTaskId) : undefined);
     return item ? displayName(item) : local("New PApp", "新轻应用");
   };
-  const running = q.running;
+  // R64: Strictly scope progress banner, queued outbox, errors & busy controls
+  // to the currently focused PApp (never leak background PApp A into Welcome or idle PApp B).
+  const scopedRunning = effectiveTaskId
+    ? q.getRunningFor(effectiveTaskId)
+    : undefined;
+  const scopedPending = effectiveTaskId ? q.getQueuedFor(effectiveTaskId) : [];
+  const scopedError = q.getErrorFor(effectiveTaskId);
+  const scopedProgress = effectiveTaskId
+    ? q.getStreamProgressFor(effectiveTaskId)
+    : "";
+  const scopedRetry = q.getRetryLastFailedFor(effectiveTaskId);
+  const scopedHeld = Boolean(
+    effectiveTaskId &&
+      q.revision &&
+      scopedPending.some((j) => j.id === q.revision?.id),
+  );
   const isViewingRunningBuild = Boolean(
-    task?.building && running && running.shellTaskId === task.id,
+    task?.building && scopedRunning && scopedRunning.shellTaskId === task.id,
   );
   const msg =
-    q.error ||
-    (running && !isViewingRunningBuild
-      ? labels[running.mode] +
+    scopedError ||
+    (scopedRunning && !isViewingRunningBuild
+      ? labels[scopedRunning.mode] +
         " · " +
-        source(running.source, running.shellTaskId) +
+        source(scopedRunning.source, scopedRunning.shellTaskId) +
         " · " +
-        (q.streamProgress || tr("正在处理…") + " " + running.text)
-      : q.held && !q.paused
+        (scopedProgress || tr("正在处理…") + " " + scopedRunning.text)
+      : scopedHeld && !q.paused
         ? local("Waiting for your edit", "正在等待编辑完成")
         : task
           ? task.kind === "decision" &&
@@ -308,21 +323,13 @@ export function Composer({
             ? ""
             : task.note
           : s.question);
+  // R67: Natural user-centric follow-up placeholder (zero BI jargon)
   const placeholder = !task
     ? local("Ask your personal agent…", "告诉 PA 你的需求…")
-    : task.kind === "decision"
-      ? local("Ask a follow-up or refine this PApp…", "继续追问或调整当前轻应用…")
-      : task.kind === "plan"
-        ? tr("例如：再推迟半小时")
-        : task.kind === "mini"
-          ? mode === "demo"
-            ? tr("添加字段：成员")
-            : tr("描述要调整的布局、字段或统计")
-          : task.kind === "discover"
-            ? local("Adjust this view…", "调整当前视图…")
-            : task.kind === "flow"
-              ? tr("新目标，例如：查看预算表格")
-              : tr("例如：添加待办，整理会议纪要");
+    : local(
+        "Ask a follow-up or share your preferences…",
+        "继续追问，或补充你的偏好…",
+      );
   function set(value: string) {
     q.edit((n) => {
       if (effectiveTaskId) {
@@ -339,10 +346,10 @@ export function Composer({
   }
   const interrupt = local("Interrupt and send", "打断并发送"),
     queue = local("Add to queue", "加入队列");
-  const first = q.jobs[0];
-  const flight = !q.review && first?.coordination;
-  const pending = q.jobs.slice(running || q.review || flight ? 1 : 0);
-  const sendLabel = running
+  const scopedHead = scopedRunning ?? scopedPending[0];
+  const flight = !q.review && scopedHead?.coordination;
+  const pending = scopedPending;
+  const sendLabel = scopedRunning
     ? q.policy === "queue"
       ? queue
       : interrupt
@@ -385,7 +392,7 @@ export function Composer({
   const showPaQuestionPill = Boolean(
     task &&
       !task.building &&
-      !running &&
+      !scopedRunning &&
       !readOnlyNotice &&
       !paPaused &&
       task.paQuestions?.some(
@@ -401,7 +408,7 @@ export function Composer({
     !showPaQuestionPill &&
       task &&
       !task.building &&
-      !running &&
+      !scopedRunning &&
       !readOnlyNotice &&
       !paPaused &&
       effectivePaNote,
@@ -526,23 +533,25 @@ export function Composer({
       {msg && (
         <div
           role="status"
-          className={"response" + (running && !q.error ? " processing" : "")}
-          data-composer-status={running && !q.error ? "running" : q.error ? "error" : "note"}
+          className={"response" + (scopedRunning && !scopedError ? " processing" : "")}
+          data-composer-status={
+            scopedRunning && !scopedError ? "running" : scopedError ? "error" : "note"
+          }
         >
-          {q.error ? (
+          {scopedError ? (
             <AlertCircle size={15} />
-          ) : running ? (
+          ) : scopedRunning ? (
             <LoaderCircle size={15} className="spin" />
           ) : (
             <Info size={15} />
           )}
           <span title={msg}>{msg}</span>
-          {q.error && q.retryLastFailed && (
+          {scopedError && scopedRetry && (
             <button
               type="button"
               className="responseRetryBtn"
               data-composer-retry=""
-              onClick={q.retryLastFailed}
+              onClick={scopedRetry}
             >
               {local("Retry", "重试")}
             </button>
@@ -577,14 +586,16 @@ export function Composer({
           />
         </Suspense>
       )}
-      {flight && (
+      {flight && scopedHead && (
         <Suspense fallback={null}>
           <Progress
             state={flight}
             paused={q.paused}
             blocked={!!q.revision}
             retry={q.resume}
-            cancel={() => (running ? q.stop() : q.remove(first.id))}
+            cancel={() =>
+              scopedRunning ? q.stop(effectiveTaskId) : q.remove(scopedHead.id)
+            }
           />
         </Suspense>
       )}
@@ -709,9 +720,12 @@ export function Composer({
                 />
               </Suspense>
             )}
-            {running && (
+            {scopedRunning && (
               <>
-                <IconButton label={tr("停止生成")} onClick={q.stop}>
+                <IconButton
+                  label={tr("停止生成")}
+                  onClick={() => q.stop(effectiveTaskId)}
+                >
                   <Square size={14} fill="currentColor" />
                 </IconButton>
                 <IconButton
@@ -730,9 +744,9 @@ export function Composer({
               aria-label={sendLabel}
               title={sendLabel}
             >
-              {!running && !pending.length ? (
+              {!scopedRunning && !pending.length ? (
                 <ArrowUp size={17} />
-              ) : !running || q.policy === "queue" ? (
+              ) : !scopedRunning || q.policy === "queue" ? (
                 <ListPlus size={17} />
               ) : (
                 <Zap size={17} />

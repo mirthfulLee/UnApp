@@ -582,13 +582,23 @@ export function Studio({
       }),
     [s.metrics, s.fields, rows, archetypeId],
   );
+  const isExplicitDemoSource = [
+    "本地演示",
+    "本地模板",
+    "Demo",
+    "Local template",
+  ].includes(t.source);
+  const isAdvisoryArchetype =
+    archetypeId === "explore" ||
+    archetypeId === "doc" ||
+    archetypeId === "chart";
   const isCuratedGuideView = Boolean(
     t.research ||
-      (archetypeId === "explore" &&
-        allRows.length > 0 &&
-        !["本地演示", "本地模板", "Demo", "Local template"].includes(t.source)),
+      (allRows.length > 0 && isAdvisoryArchetype && !isExplicitDemoSource),
   );
   const filtered = !!(t.search || Object.values(t.filter).some(Boolean));
+  const hideCompactFilterChrome =
+    isCuratedGuideView && allRows.length <= 6 && !filtered;
   const inspected =
     archetypeId === "inbox"
       ? (rows.find((r) => r.id === inspectedId) ?? rows[0])
@@ -758,47 +768,53 @@ export function Studio({
             )}
           </div>
         )}
-        <div className="stTools">
-          {archetypeId === "explore" && (
-            <label className="stCompareToggle" onClick={(e) => e.stopPropagation()}>
-              <input
-                type="checkbox"
-                className="stCompareCheck"
-                aria-label={
-                  local("Select for compare ", "选择对比 ") +
-                  (r.values[s.fields[0].id] || r.id)
-                }
-                checked={compareIds.includes(r.id)}
-                onChange={() => toggleCompareRow(r.id)}
-              />
-            </label>
-          )}
-          {quickAction(r)}
-          <IconButton
-            label={tr("编辑记录")}
-            onClick={(e) => {
-              e.stopPropagation();
-              open("row", r);
-            }}
-          >
-            <Pencil />
-          </IconButton>
-          <IconButton
-            label={tr("删除记录")}
-            onClick={(e) => {
-              e.stopPropagation();
-              confirmDeleteRow(
-                r,
-                s.fields
-                  .map((f) => r.values[f.id])
-                  .filter(Boolean)
-                  .join(" · ") || tr("删除这条记录？"),
-              );
-            }}
-          >
-            <Trash2 />
-          </IconButton>
-        </div>
+        {(!isCuratedGuideView || archetypeId === "explore") && (
+          <div className="stTools">
+            {archetypeId === "explore" && (
+              <label className="stCompareToggle" onClick={(e) => e.stopPropagation()}>
+                <input
+                  type="checkbox"
+                  className="stCompareCheck"
+                  aria-label={
+                    local("Select for compare ", "选择对比 ") +
+                    (r.values[s.fields[0].id] || r.id)
+                  }
+                  checked={compareIds.includes(r.id)}
+                  onChange={() => toggleCompareRow(r.id)}
+                />
+              </label>
+            )}
+            {!isCuratedGuideView && quickAction(r)}
+            {!isCuratedGuideView && (
+              <>
+                <IconButton
+                  label={tr("编辑记录")}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    open("row", r);
+                  }}
+                >
+                  <Pencil />
+                </IconButton>
+                <IconButton
+                  label={tr("删除记录")}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    confirmDeleteRow(
+                      r,
+                      s.fields
+                        .map((f) => r.values[f.id])
+                        .filter(Boolean)
+                        .join(" · ") || tr("删除这条记录？"),
+                    );
+                  }}
+                >
+                  <Trash2 />
+                </IconButton>
+              </>
+            )}
+          </div>
+        )}
       </article>
     );
   }
@@ -1003,7 +1019,7 @@ export function Studio({
 
   const blocks: Record<(typeof nodes)[number]["component"], () => ReactNode> = {
     filters: () =>
-      presentation.filters === "drawer-trigger" ? (
+      hideCompactFilterChrome ? null : presentation.filters === "drawer-trigger" ? (
         <div
           className="stFilters stFiltersMobile"
           data-filters-presentation="drawer-trigger"
@@ -1668,7 +1684,9 @@ export function Studio({
               {tr(t.source)} · {allRows.length} {tr("条记录")}{" "}
             </small>
           </div>
-          {archetypeId === "explore" && allRows.length > 0 && (
+          {archetypeId === "explore" &&
+            allRows.length > 0 &&
+            (!isCuratedGuideView || compareIds.length >= 2) && (
             <>
               <button
                 type="button"
@@ -1687,28 +1705,30 @@ export function Studio({
                 {local("Compare view", "对比子视图")}
                 {compareIds.length > 0 ? ` (${compareIds.length})` : ""}
               </button>
-              <button
-                type="button"
-                className="secondary stCompareModalBtn"
-                onClick={() =>
-                  executeUiAction({
-                    type: "openOverlay",
-                    kind: "modal",
-                    title: local("Side-by-side compare", "并排对比"),
-                    viewId: "compare",
-                    params: { compareIds: activeCompareIds().join(",") },
-                    dynamicPrompt:
-                      compareViewDef?.dynamicPrompt ??
-                      local(
-                        "Dynamic comparison analysis: compare price, score, and value tradeoffs",
-                        "动态对比分析：对比所选候选的价格、评分与性价比建议",
-                      ),
-                  })
-                }
-              >
-                <Columns2 size={15} />
-                {local("Compare modal", "对比弹窗")}
-              </button>
+              {!isCuratedGuideView && (
+                <button
+                  type="button"
+                  className="secondary stCompareModalBtn"
+                  onClick={() =>
+                    executeUiAction({
+                      type: "openOverlay",
+                      kind: "modal",
+                      title: local("Side-by-side compare", "并排对比"),
+                      viewId: "compare",
+                      params: { compareIds: activeCompareIds().join(",") },
+                      dynamicPrompt:
+                        compareViewDef?.dynamicPrompt ??
+                        local(
+                          "Dynamic comparison analysis: compare price, score, and value tradeoffs",
+                          "动态对比分析：对比所选候选的价格、评分与性价比建议",
+                        ),
+                    })
+                  }
+                >
+                  <Columns2 size={15} />
+                  {local("Compare modal", "对比弹窗")}
+                </button>
+              )}
             </>
           )}
           {customMainActions.map((trig) => (
@@ -1745,10 +1765,12 @@ export function Studio({
             />
           </Suspense>
         )}
-        {(presentation.filters !== "drawer-trigger" ||
+        {((presentation.filters !== "drawer-trigger" && !hideCompactFilterChrome) ||
           (workspaceTargets && workspaceTargets.length > 0 && onOpenWorkspaceTask)) && (
           <div className="habitBar">
-            {presentation.filters !== "drawer-trigger" && sortControl}
+            {presentation.filters !== "drawer-trigger" &&
+              !hideCompactFilterChrome &&
+              sortControl}
             {workspaceTargets && workspaceTargets.length > 0 && onOpenWorkspaceTask && (
               <label className="stCrossJumpWrap">
                 <ExternalLink size={14} />

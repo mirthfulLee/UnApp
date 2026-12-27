@@ -263,8 +263,6 @@ export type ResearchSourceAttribution = {
 };
 
 export type PAppInteractionState = {
-  activeCategoryFilter: string;
-  activeEnvFilter: "all" | "indoor" | "outdoor" | "mixed";
   sortBy: string;
   viewMode: PAppViewMode;
   shortlistedIds: string[];
@@ -308,7 +306,6 @@ export type CrossAppPrefetchedData = {
 export const RESEARCH_BUNDLE_DATASET_ID = "research:bundle" as const;
 
 export const SUPPORTED_PAPP_ACTIONS = [
-  "set_filter",
   "set_sort",
   "set_view_mode",
   "update_shortlist",
@@ -354,8 +351,6 @@ export function defaultPAppInteractionState(
     : createPAppRouteHistory(rootTitle);
 
   return {
-    activeCategoryFilter: existing?.activeCategoryFilter ?? "",
-    activeEnvFilter: existing?.activeEnvFilter ?? "all",
     sortBy,
     viewMode,
     shortlistedIds: Array.isArray(existing?.shortlistedIds)

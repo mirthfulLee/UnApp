@@ -202,109 +202,7 @@
   align-items: center;
 }
 
-/* Interactive Control Bar */
-.cabControlBar {
-  display: grid;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: var(--surface, #fff);
-  border: 1px solid var(--line);
-}
-
-.cabControlTop {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-}
-
-.cabSegmented {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  background: var(--soft, #f3f5f6);
-  padding: 3px;
-  border-radius: 10px;
-}
-
-.cabSegBtn {
-  border: none;
-  background: transparent;
-  color: var(--sub);
-  font-size: 12.5px;
-  font-weight: 500;
-  padding: 5px 10px;
-  min-height: 30px;
-  border-radius: 8px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  cursor: pointer;
-  transition: background 0.14s ease, color 0.14s ease;
-}
-
-.cabSegBtn.on {
-  background: var(--surface, #fff);
-  color: var(--ink);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.07);
-}
-
-.cabCountPill {
-  background: #11816a;
-  color: #fff;
-  font-size: 11px;
-  font-weight: 600;
-  border-radius: 999px;
-  padding: 0 6px;
-  line-height: 1.5;
-}
-
-.cabSortWrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.cabFilterRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
-}
-
-.cabChipGroup {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.cabChip {
-  border: 1px solid var(--line);
-  background: var(--surface, #fff);
-  color: var(--sub);
-  font-size: 12px;
-  padding: 3px 10px;
-  min-height: 27px;
-  border-radius: 999px;
-  cursor: pointer;
-  transition: all 0.14s ease;
-}
-
-.cabChip:hover {
-  border-color: #11816a;
-  color: var(--ink);
-}
-
-.cabChip.on {
-  background: rgba(17, 129, 106, 0.12);
-  border-color: #11816a;
-  color: #0d5f41;
-  font-weight: 600;
-}
-
+/* Compact Shortlist Action Strip (rendered only when >= 2 items are starred) */
 .cabShortlistBar {
   display: flex;
   flex-wrap: wrap;
@@ -548,13 +446,6 @@
   border-radius: 6px;
 }
 
-.cabRecActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding-top: 2px;
-}
-
 .cabActionBtn {
   min-height: 28px;
   padding: 3px 9px;
@@ -615,6 +506,22 @@
   margin: 0;
   font-size: 17px;
   color: var(--ink);
+}
+
+.cabDetailMedia {
+  width: 100%;
+  max-height: 240px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--soft, #f3f5f6);
+}
+
+.cabDetailImg {
+  width: 100%;
+  height: 100%;
+  max-height: 240px;
+  object-fit: cover;
+  display: block;
 }
 
 .cabDetailLead {

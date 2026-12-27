@@ -3,7 +3,6 @@ import type { Task } from "./model.ts";
 import type {
   CrossAppPrefetchedData,
   PAppMoodPalette,
-  PAppVisualMotif,
 } from "./crossAppResearchTypes.ts";
 import { measure, tree, type Mini } from "./studio.ts";
 
@@ -23,7 +22,6 @@ export type ShareItem = {
   done?: boolean;
   important?: boolean;
   summary?: string;
-  visualMotif?: PAppVisualMotif;
   href?: string;
   fields: ShareFieldEntry[];
 };
@@ -641,7 +639,6 @@ function buildResearchPayload(
           ? { highlight: fit }
           : {}),
       ...(summary ? { summary } : {}),
-      visualMotif: rec.visualMotif ?? "architecture",
       ...(href ? { href } : {}),
       fields,
     };
@@ -798,18 +795,6 @@ export function generateShareSnapshotHtml(
       border-radius: 16px;
       padding: 22px 24px;
       box-shadow: var(--shadow);
-    }
-    .motifBanner {
-      width: 100%;
-      height: 76px;
-      border-radius: 10px;
-      overflow: hidden;
-      margin-bottom: 4px;
-    }
-    .motifBanner svg {
-      width: 100%;
-      height: 100%;
-      display: block;
     }
     .heroTop {
       display: flex;
@@ -1157,52 +1142,6 @@ export function generateShareSnapshotHtml(
       var data = JSON.parse(rawEl ? rawEl.textContent || "{}" : "{}");
       if (data.moodPalette) document.body.setAttribute("data-mood", data.moodPalette);
       var zh = data.lang === "zh";
-      var MOTIF_COLORS = {
-        dining: ["#fff3e4", "#fbd9b6", "#c46218"],
-        architecture: ["#eef2ff", "#d6e0fb", "#3955c6"],
-        nature: ["#eaf7f0", "#c5ead7", "#12785e"],
-        tech: ["#eaf1ff", "#cdddf9", "#2d52c9"],
-        transit: ["#e8f6f7", "#c6e7eb", "#16768a"],
-        health: ["#ecf8f5", "#cdebe3", "#1a8474"],
-        culture: ["#fff0f3", "#fad1dc", "#c94362"],
-        commerce: ["#fdf2ee", "#f8d8cb", "#c85634"]
-      };
-      function makeMotifBanner(motif) {
-        var cols = MOTIF_COLORS[motif] || MOTIF_COLORS.architecture;
-        var wrap = el("div", "motifBanner");
-        wrap.setAttribute("data-offline-motif", motif);
-        var ns = "http://www.w3.org/2000/svg";
-        var svg = document.createElementNS(ns, "svg");
-        svg.setAttribute("viewBox", "0 0 320 96");
-        svg.setAttribute("preserveAspectRatio", "xMidYMid slice");
-        var r = document.createElementNS(ns, "rect");
-        r.setAttribute("width", "320");
-        r.setAttribute("height", "96");
-        r.setAttribute("fill", cols[0]);
-        svg.appendChild(r);
-        var c1 = document.createElementNS(ns, "circle");
-        c1.setAttribute("cx", "268");
-        c1.setAttribute("cy", "18");
-        c1.setAttribute("r", "56");
-        c1.setAttribute("fill", cols[1]);
-        svg.appendChild(c1);
-        var c2 = document.createElementNS(ns, "circle");
-        c2.setAttribute("cx", "52");
-        c2.setAttribute("cy", "84");
-        c2.setAttribute("r", "42");
-        c2.setAttribute("fill", cols[2]);
-        c2.setAttribute("opacity", "0.18");
-        svg.appendChild(c2);
-        var c3 = document.createElementNS(ns, "circle");
-        c3.setAttribute("cx", "160");
-        c3.setAttribute("cy", "48");
-        c3.setAttribute("r", "16");
-        c3.setAttribute("fill", cols[2]);
-        c3.setAttribute("opacity", "0.24");
-        svg.appendChild(c3);
-        wrap.appendChild(svg);
-        return wrap;
-      }
       var state = {
         query: "",
         filter: "",
@@ -1479,7 +1418,6 @@ export function generateShareSnapshotHtml(
           var card = el("button", "card");
           card.type = "button";
           card.setAttribute("data-share-item", item.id);
-          if (item.visualMotif) card.appendChild(makeMotifBanner(item.visualMotif));
           var head = el("div", "cardHead");
           head.appendChild(el("span", "cardTitle", item.title));
           if (item.highlight) head.appendChild(el("span", "cardHighlight", item.highlight));

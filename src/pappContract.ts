@@ -257,11 +257,6 @@ export type PAppUpsertItem = {
 };
 
 export type PAppAction =
-  | {
-      type: "set_filter";
-      category?: string | null;
-      environment?: "all" | "indoor" | "outdoor" | "mixed" | null;
-    }
   | { type: "set_sort"; sortBy: string }
   | { type: "set_view_mode"; viewMode: PAppViewMode }
   | { type: "update_shortlist"; itemIds: string[]; mode: "replace" | "add" | "remove" }
@@ -289,7 +284,6 @@ export type PAppAction =
       assistantActionSummary?: string;
     };
 
-const VALID_ENVS = new Set(["all", "indoor", "outdoor", "mixed"]);
 const VALID_VIEW_MODES = new Set(["cards", "map", "shortlist"]);
 const VALID_SHORTLIST_MODES = new Set(["replace", "add", "remove"]);
 const VALID_TRAVEL_MODES = new Set(["driving", "cycling", "walking"]);
@@ -316,17 +310,6 @@ export function parsePAppActions(raw: unknown): PAppAction[] {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
     const r = entry as Record<string, unknown>;
     switch (r.type) {
-      case "set_filter": {
-        const act: Extract<PAppAction, { type: "set_filter" }> = { type: "set_filter" };
-        if (r.category === null) act.category = null;
-        else if (isStr(r.category, 28)) act.category = r.category;
-        if (r.environment === null) act.environment = null;
-        else if (typeof r.environment === "string" && VALID_ENVS.has(r.environment)) {
-          act.environment = r.environment as "all" | "indoor" | "outdoor" | "mixed";
-        }
-        out.push(act);
-        break;
-      }
       case "set_sort":
         if (isNonEmptyStr(r.sortBy, 32)) {
           out.push({ type: "set_sort", sortBy: r.sortBy.trim() });
@@ -476,13 +459,6 @@ export function parsePAppActions(raw: unknown): PAppAction[] {
   return out;
 }
 
-const ENV_LABEL_ZH: Record<string, string> = {
-  all: "全部场景",
-  indoor: "室内",
-  outdoor: "户外",
-  mixed: "室内外",
-};
-
 const VIEW_LABEL_ZH: Record<PAppViewMode, string> = {
   cards: "精选卡片",
   map: "地图联动",
@@ -534,30 +510,6 @@ export function applyPAppActions(
 
   for (const action of actions) {
     switch (action.type) {
-      case "set_filter": {
-        if (action.category !== undefined) {
-          nextState.activeCategoryFilter =
-            action.category === null ? "" : cleanSafeStr(action.category, 28);
-          parts.push(
-            nextState.activeCategoryFilter
-              ? lang === "zh"
-                ? `筛选「${nextState.activeCategoryFilter}」`
-                : `Filtered "${nextState.activeCategoryFilter}"`
-              : lang === "zh"
-                ? "清空分类筛选"
-                : "Cleared category filter",
-          );
-        }
-        if (action.environment !== undefined) {
-          nextState.activeEnvFilter = action.environment ?? "all";
-          parts.push(
-            lang === "zh"
-              ? `筛选${ENV_LABEL_ZH[nextState.activeEnvFilter] ?? nextState.activeEnvFilter}`
-              : `Environment: ${nextState.activeEnvFilter}`,
-          );
-        }
-        break;
-      }
       case "set_sort": {
         nextState.sortBy = cleanSafeStr(action.sortBy, 32) || "recommended";
         parts.push(

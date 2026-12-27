@@ -2294,15 +2294,7 @@ export async function actuatePAppWithProvider(
 
   const normalizedActions: PAppAction[] = [];
   for (const act of parsed.data.actions) {
-    if (act.type === "set_filter") {
-      normalizedActions.push({
-        type: "set_filter",
-        ...(act.category !== null ? { category: act.category } : { category: null }),
-        ...(act.environment !== null
-          ? { environment: act.environment }
-          : {}),
-      });
-    } else if (act.type === "update_banner") {
+    if (act.type === "update_banner") {
       normalizedActions.push({
         type: "update_banner",
         ...(act.headline ? { headline: act.headline } : {}),

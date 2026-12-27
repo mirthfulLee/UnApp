@@ -283,7 +283,7 @@ test.describe("Phase 7: Dual-Actor Interactive PApp, Deletion/Undo, Batch Clear 
           return route.fulfill({
             json: {
               pappActions: [
-                { type: "set_filter", environment: "indoor" },
+                { type: "set_sort", sortBy: "distance" },
                 {
                   type: "update_shortlist",
                   itemIds: ["zhejiang-art-museum"],
@@ -351,9 +351,11 @@ test.describe("Phase 7: Dual-Actor Interactive PApp, Deletion/Undo, Batch Clear 
     await page.locator("[data-pa]").fill("Plan West Lake weekend picks");
     await page.locator("[data-pa]").press("Enter");
 
-    await expect(page.locator("[data-papp-controls]")).toBeVisible({
+    await expect(page.locator('[data-cross-app-briefing="true"]')).toBeVisible({
       timeout: 10_000,
     });
+    // Zero portal filter/mode/sort toolbars on Answer-First PApp
+    await expect(page.locator("[data-papp-controls]")).toHaveCount(0);
 
     // Verify concise micro-copy cards (3 cards, zero raw text-wall)
     const cards = page.locator(".cabRecCard");
@@ -364,17 +366,16 @@ test.describe("Phase 7: Dual-Actor Interactive PApp, Deletion/Undo, Batch Clear 
       expect(s.length).toBeLessThanOrEqual(145);
     }
 
-    // User directly operates PApp: shortlist 1 item, switch sort, open Detail Drawer
+    // User directly operates PApp: shortlist 1 item & click card directly to open Detail Screen
     await page
       .locator('[data-papp-shortlist-toggle="china-national-tea-museum"]')
       .click();
     await expect(
-      page.locator('[data-papp-mode="shortlist"] .cabCountPill'),
-    ).toHaveText("1");
+      page.locator('[data-papp-shortlist-toggle="china-national-tea-museum"]'),
+    ).toHaveAttribute("aria-pressed", "true");
 
-    await page.locator('[data-papp-sort="distance"]').click();
     await page
-      .locator('[data-papp-open-detail="china-national-tea-museum"]')
+      .locator('[data-rec-id="china-national-tea-museum"]')
       .click();
     await expect(
       page.locator('[data-papp-detail-id="china-national-tea-museum"]'),
@@ -383,7 +384,7 @@ test.describe("Phase 7: Dual-Actor Interactive PApp, Deletion/Undo, Batch Clear 
     // PA co-operates live PApp via declarative pappActions (preserving user's shortlist!)
     await page
       .locator("[data-pa]")
-      .fill("Filter to indoor places and shortlist Zhejiang Art Museum");
+      .fill("Sort by distance and shortlist Zhejiang Art Museum");
     await page.locator("[data-pa]").press("Enter");
 
     await expect(page.locator('[data-papp-pa-feedback="true"]')).toBeVisible({
@@ -394,12 +395,10 @@ test.describe("Phase 7: Dual-Actor Interactive PApp, Deletion/Undo, Batch Clear 
     await expect(
       page.locator('[data-papp-detail-id="zhejiang-art-museum"]'),
     ).toBeVisible();
-    // Navigate back via breadcrumb to Home -> verify filtered 2 indoor cards & 2 shortlisted items preserved!
+    // Navigate back via breadcrumb to Home -> verify all 3 cards & 2 shortlisted items preserved!
     await page.locator('[data-papp-breadcrumb="0"]').click();
-    await expect(page.locator(".cabRecCard")).toHaveCount(2);
-    await expect(
-      page.locator('[data-papp-mode="shortlist"] .cabCountPill'),
-    ).toHaveText("2");
+    await expect(page.locator(".cabRecCard")).toHaveCount(3);
+    await expect(page.locator('[data-papp-shortlist-bar="true"]')).toContainText("2");
 
     // Verify Chinese 轻应用 touchpoints via live switch
     await page.locator("[data-settings-trigger]").click();

@@ -37,9 +37,13 @@ import { DirtyStateTracker } from "./ui/stream";
 import {
   commitRun,
   forRun,
+  isJobForTask,
+  jobTargetTaskId,
   restoreDraft,
   queueKey,
   recoverQueue,
+  selectNextRunnableJobs,
+  selectScopedComposerState,
   sendMode,
   sendModeKey,
   type Job,
@@ -57,6 +61,13 @@ export type PersistOptions = {
   forceEmpty?: boolean;
 };
 
+function omitRecordKey<T>(rec: Record<string, T>, key: string): Record<string, T> {
+  if (!(key in rec)) return rec;
+  const copy = { ...rec };
+  delete copy[key];
+  return copy;
+}
+
 export function useRequests(
   agent: Session,
   ready: boolean,
@@ -69,13 +80,20 @@ export function useRequests(
 ) {
   const early = usePreparations();
   const [progressiveId, stage] = useState("");
-  const [streaming, setStreaming] = useState<StreamingSurface | null>(null);
-  const [streamProgress, setStreamProgress] = useState<string>("");
+  const [streamingByTarget, setStreamingByTarget] = useState<
+    Record<string, StreamingSurface>
+  >({});
+  const [streamProgressByTarget, setStreamProgressByTarget] = useState<
+    Record<string, string>
+  >({});
   const [buildingStages, setBuildingStages] = useState<
     Record<string, PAppBuildingStageEntry[]>
   >({});
   const [formDraft, setFormDraft] = useState<Record<string, string>>({});
-  const dirtyRef = useRef<DirtyStateTracker>(new DirtyStateTracker());
+  const dirtyTrackersRef = useRef(new Map<string, DirtyStateTracker>());
+  const liveWorkspaceRef = useRef<Workspace>(agent.state as Workspace);
+  liveWorkspaceRef.current = agent.state as Workspace;
+
   // Memory-only per-job attachments (NEVER written to sessionStorage/localStorage/SQLite)
   const jobAttachmentsRef = useRef(new Map<string, DraftAttachment[]>());
   const liveSurfaceRef = useRef<LiveSurfaceState | undefined>(undefined);
@@ -91,66 +109,101 @@ export function useRequests(
   const latest = useRef(jobs);
   const [paused, pause] = useState(jobs.length > 0);
   const [policy, choose] = useState<Policy>(sendMode);
-  const [error, warn] = useState("");
-  const [lastFailed, setLastFailed] = useState<{ text: string; source: string } | null>(null);
+  const [errorByTarget, setErrorByTarget] = useState<Record<string, string>>({});
+  const [lastFailedByTarget, setLastFailedByTarget] = useState<
+    Record<string, { text: string; source: string }>
+  >({});
   const [review, ask] = useState<Pending>();
   const [resolvingReview, setResolvingReview] = useState(false);
   const [revision, revise] = useState<{ id: string; text: string }>();
-  const current = useRef<LocalAgent | null>(null);
+  const activeRunnersRef = useRef(new Map<string, LocalAgent>());
+  const [activeJobIds, setActiveJobIds] = useState<string[]>([]);
+  const activeJobIdSet = new Set(activeJobIds);
   const first = jobs[0];
   const held = !!first && first.id === revision?.id;
+  const runningJobs = jobs.filter((j) => activeJobIdSet.has(j.id));
   const running =
-    ready && !paused && !review && !resolvingReview && !held ? first : undefined;
+    runningJobs[0] ??
+    (ready && !paused && !review && !resolvingReview && !held ? first : undefined);
+
+  const getActiveTargetKey = () => liveWorkspaceRef.current.active || "";
+  const setTargetError = (targetId: string, msg: string) => {
+    setErrorByTarget((prev) =>
+      msg ? { ...prev, [targetId]: msg } : omitRecordKey(prev, targetId),
+    );
+  };
+  const warn = (msg: string, targetId = getActiveTargetKey()) => {
+    setTargetError(targetId, msg);
+  };
 
   const publish = (n: Workspace, opts?: PersistOptions) => {
+    liveWorkspaceRef.current = n;
     agent.setState(n);
     return persist(n, { userMutated: true, ...opts });
   };
   const edit: Update = (fn) => {
-    const next = structuredClone(agent.state as Workspace);
+    const next = structuredClone(liveWorkspaceRef.current);
     fn(next);
     publish(next, { userMutated: true });
   };
   const editAndForcePersist = (fn: (s: Workspace) => void) => {
-    const next = structuredClone(agent.state as Workspace);
+    const next = structuredClone(liveWorkspaceRef.current);
     fn(next);
     publish(next, { userMutated: true, forceEmpty: true });
   };
-  const clearDirty = () => {
-    dirtyRef.current.clear();
+  const clearDirtyFor = (jobId?: string) => {
+    if (jobId) {
+      dirtyTrackersRef.current.delete(jobId);
+    } else {
+      dirtyTrackersRef.current.clear();
+    }
     setFormDraft({});
   };
 
-  function editStreaming(fn: (task: Mini) => void) {
-    setStreaming((prev) => {
-      if (!prev) return prev;
-      const before = prev.task as Mini & { density?: "compact" | "comfortable" };
+  function getActiveDirtyTracker(targetId = getActiveTargetKey()): DirtyStateTracker | undefined {
+    const runningForTarget = latest.current.find(
+      (j) => isJobForTask(j, targetId) && activeRunnersRef.current.has(j.id),
+    );
+    if (runningForTarget) return dirtyTrackersRef.current.get(runningForTarget.id);
+    const firstRunnerId = activeRunnersRef.current.keys().next().value;
+    return firstRunnerId ? dirtyTrackersRef.current.get(firstRunnerId) : undefined;
+  }
+
+  function editStreaming(fn: (task: Mini) => void, targetId = getActiveTargetKey()) {
+    setStreamingByTarget((prev) => {
+      const currentStream = targetId ? prev[targetId] : undefined;
+      if (!currentStream) return prev;
+      const before = currentStream.task as Mini & {
+        density?: "compact" | "comfortable";
+      };
       const next = structuredClone(before);
       fn(next);
-      const t = dirtyRef.current;
-      if (next.search !== before.search) t.markSearch(next.search);
-      if (next.month !== before.month) t.markMonth(next.month);
-      if (next.order !== before.order && next.order) t.markOrder(next.order);
-      if (next.layout !== before.layout && next.layout) t.markLayout(next.layout);
-      if (next.limit !== before.limit) t.markLimit(next.limit);
-      if (next.density !== before.density && next.density) t.markDensity(next.density);
-      for (const k of new Set([
-        ...Object.keys(before.filter),
-        ...Object.keys(next.filter),
-      ])) {
-        if ((before.filter[k] ?? "") !== (next.filter[k] ?? ""))
-          t.markFilter(k, next.filter[k] ?? "");
+      const t = dirtyTrackersRef.current.get(currentStream.jobId);
+      if (t) {
+        if (next.search !== before.search) t.markSearch(next.search);
+        if (next.month !== before.month) t.markMonth(next.month);
+        if (next.order !== before.order && next.order) t.markOrder(next.order);
+        if (next.layout !== before.layout && next.layout) t.markLayout(next.layout);
+        if (next.limit !== before.limit) t.markLimit(next.limit);
+        if (next.density !== before.density && next.density) t.markDensity(next.density);
+        for (const k of new Set([
+          ...Object.keys(before.filter),
+          ...Object.keys(next.filter),
+        ])) {
+          if ((before.filter[k] ?? "") !== (next.filter[k] ?? ""))
+            t.markFilter(k, next.filter[k] ?? "");
+        }
       }
-      return { ...prev, task: next };
+      return { ...prev, [targetId]: { ...currentStream, task: next } };
     });
   }
   const markDraftField = (fieldId: string, value: string) => {
-    dirtyRef.current.markDraftField(fieldId, value);
+    getActiveDirtyTracker()?.markDraftField(fieldId, value);
     setFormDraft((prev) => ({ ...prev, [fieldId]: value }));
   };
   const clearFormDraft = () => setFormDraft({});
   const markSelected = (rowId: string | undefined) =>
-    dirtyRef.current.markSelected(rowId);
+    getActiveDirtyTracker()?.markSelected(rowId);
 
   function change(items: Job[], strict = false) {
     latest.current = items;
@@ -170,18 +223,54 @@ export function useRequests(
       warn(local("Could not save send preference.", "无法保存发送偏好。"));
     }
   }
-  function valid(text: string, provider: Mode) {
+  function valid(text: string, provider: Mode, targetId = "") {
     if (!text.trim() || text.length > 280) return false;
     if (
       latest.current.length &&
       provider === "demo" &&
       /^(?:confirm|确定|同意|应用|确认|就这样)/i.test(text.trim())
     ) {
-      warn(local("Review the proposal before confirming.", "请先核对待确认的提案。"));
+      warn(
+        local("Review the proposal before confirming.", "请先核对待确认的提案。"),
+        targetId,
+      );
       return false;
     }
     return true;
   }
+
+  function cancelRunner(jobId: string, targetId?: string) {
+    const runner = activeRunnersRef.current.get(jobId);
+    activeRunnersRef.current.delete(jobId);
+    setActiveJobIds((prev) =>
+      prev.includes(jobId) ? prev.filter((id) => id !== jobId) : prev,
+    );
+    dirtyTrackersRef.current.delete(jobId);
+    if (targetId !== undefined) {
+      setStreamingByTarget((prev) => omitRecordKey(prev, targetId));
+      setStreamProgressByTarget((prev) => omitRecordKey(prev, targetId));
+    }
+    if (early.active?.id === jobId) early.end();
+    if (runner) {
+      runner.abortRun();
+      if (runner.flight) finishUi(runner.flight.id, "error");
+    }
+  }
+
+  function cancelAllRunners() {
+    early.end();
+    setStreamingByTarget({});
+    setStreamProgressByTarget({});
+    clearDirtyFor();
+    const entries = Array.from(activeRunnersRef.current.entries());
+    activeRunnersRef.current.clear();
+    setActiveJobIds([]);
+    for (const [, runner] of entries) {
+      runner.abortRun();
+      if (runner.flight) finishUi(runner.flight.id, "error");
+    }
+  }
+
   function submit(
     text: string,
     source: string,
@@ -191,7 +280,7 @@ export function useRequests(
     attachments?: DraftAttachment[],
     explicitAgentId?: string,
   ) {
-    if (review || !valid(text, mode)) return;
+    if (review || !valid(text, mode, source)) return;
     const items = latest.current;
     if (
       !source &&
@@ -199,11 +288,14 @@ export function useRequests(
       items[0]?.id === early.active.id &&
       early.active.text.trim() === text.trim()
     ) {
-      warn(local("This request is already running.", "该请求正在处理中。"));
+      warn(local("This request is already running.", "该请求正在处理中。"), "");
       return;
     }
     if (items.length >= 24) {
-      warn(local("Queue full. Remove a request first.", "队列已满，请先移除一项。"));
+      warn(
+        local("Queue full. Remove a request first.", "队列已满，请先移除一项。"),
+        source,
+      );
       return;
     }
     const resolvedSel = resolveWindowSelection?.(source);
@@ -216,6 +308,7 @@ export function useRequests(
     const windowEffort = explicitAgentId ? undefined : windowSelection.effort;
     const windowLocalDir = windowSelection.localDir?.trim() || undefined;
     const shellTaskId = !source ? uid() : undefined;
+    const targetId = source || shellTaskId || "";
     const now = Date.now();
     const job: Job = {
       id: uid(),
@@ -267,24 +360,39 @@ export function useRequests(
         }
       });
     }
-    warn("");
-    setLastFailed(null);
-    if (running && items[0]?.id === running.id && once === "interrupt") {
-      cancel();
-      change([job, ...items.slice(1)]);
-    } else change([...items, job]);
+    setTargetError(targetId, "");
+    if (!source) setTargetError("", "");
+    setLastFailedByTarget((prev) => omitRecordKey(prev, targetId));
+
+    // R64: "interrupt" applies ONLY to an active job on the SAME target PApp;
+    // creating a new PApp or prompting another PApp NEVER cancels unrelated background builds.
+    const activeForSameTarget = items.find(
+      (j) => isJobForTask(j, targetId) && activeRunnersRef.current.has(j.id),
+    );
+    if (activeForSameTarget && once === "interrupt") {
+      cancelRunner(activeForSameTarget.id, targetId);
+      change(items.map((j) => (j.id === activeForSameTarget.id ? job : j)));
+    } else {
+      change([...items, job]);
+    }
+    if (paused && activeRunnersRef.current.size === 0 && items.length === 0) {
+      pause(false);
+    }
   }
   function retryBuildingTask(taskId: string) {
     if (review) return;
-    const live = agent.state as Workspace;
+    const live = liveWorkspaceRef.current;
     const target = live.tasks.find((t) => t.id === taskId && t.building);
     if (!target?.building) return;
     const promptText = target.building.prompt.trim();
-    if (!promptText || !valid(promptText, mode)) return;
+    if (!promptText || !valid(promptText, mode, taskId)) return;
     const items = latest.current;
     if (items.some((j) => j.shellTaskId === taskId)) return;
     if (items.length >= 24) {
-      warn(local("Queue full. Remove a request first.", "队列已满，请先移除一项。"));
+      warn(
+        local("Queue full. Remove a request first.", "队列已满，请先移除一项。"),
+        taskId,
+      );
       return;
     }
     const now = Date.now();
@@ -317,33 +425,37 @@ export function useRequests(
       ...(target.localDir ? { localDir: target.localDir } : {}),
     };
     beginUi(job.id);
-    warn("");
+    setTargetError(taskId, "");
     change([...items, job]);
   }
-  function cancel() {
-    early.end();
-    setStreaming(null);
-    setStreamProgress("");
-    clearDirty();
-    const a = current.current;
-    current.current = null;
-    a?.abortRun();
-    if (a?.flight) finishUi(a.flight.id, "error");
-  }
+
   useEffect(() => {
     const leave = () => {
-      cancel();
+      cancelAllRunners();
       pause(true);
     };
     window.addEventListener("pagehide", leave);
-    return () => window.removeEventListener("pagehide", leave);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      cancelAllRunners();
+    };
   }, []);
-  function stop() {
+
+  function stop(targetTaskId?: string) {
     const items = latest.current;
-    if (!running || items[0]?.id !== running.id) return;
-    cancel();
-    if (running.shellTaskId) {
-      const stoppedShellId = running.shellTaskId;
+    const targetJob =
+      targetTaskId !== undefined
+        ? items.find(
+            (j) => isJobForTask(j, targetTaskId) && activeRunnersRef.current.has(j.id),
+          )
+        : items.find((j) => activeRunnersRef.current.has(j.id));
+    if (!targetJob) return;
+    const resolvedTargetId = jobTargetTaskId(targetJob);
+    cancelRunner(targetJob.id, resolvedTargetId);
+    const rest = items.filter((j) => j.id !== targetJob.id);
+
+    if (targetJob.shellTaskId) {
+      const stoppedShellId = targetJob.shellTaskId;
       const stopMsg = local("Generation stopped", "已停止生成");
       edit((s) => {
         const cur = s.tasks.find((t) => t.id === stoppedShellId);
@@ -351,21 +463,35 @@ export function useRequests(
           cur.building = { ...cur.building, status: "error", error: stopMsg };
         }
       });
-      change(items.slice(1));
-      pause(items.length > 1);
-      warn(local("Stopped", "已停止"));
+      change(rest);
+      const hasOtherActiveOrWaiting = rest.some(
+        (j) => !isJobForTask(j, resolvedTargetId),
+      );
+      if (!hasOtherActiveOrWaiting) {
+        pause(rest.length > 0);
+      }
+      setTargetError(resolvedTargetId, local("Stopped", "已停止"));
       return;
     }
+
     let restored = false;
     edit((s) => {
-      restored = restoreDraft(s, running);
+      restored = restoreDraft(s, targetJob);
     });
-    change(restored || items[0].coordination ? items.slice(1) : items);
-    pause(items.length > (restored ? 1 : 0));
-    warn(local("Stopped", "已停止"));
+    const nextItems =
+      restored || targetJob.coordination ? rest : items;
+    change(nextItems);
+    const remainingSameTarget = nextItems.filter((j) =>
+      isJobForTask(j, resolvedTargetId),
+    );
+    if (activeRunnersRef.current.size === 0 && remainingSameTarget.length > 0) {
+      pause(true);
+    }
+    setTargetError(resolvedTargetId, local("Stopped", "已停止"));
   }
   function remove(id: string) {
-    if (running?.id === id || review?.job.id === id || revision?.id === id) return;
+    if (activeRunnersRef.current.has(id) || review?.job.id === id || revision?.id === id)
+      return;
     const dropped = jobAttachmentsRef.current.get(id);
     if (dropped) {
       revokeAttachmentUrls(dropped);
@@ -380,17 +506,16 @@ export function useRequests(
     const idSet = new Set(taskIds.filter(Boolean));
     if (!idSet.size) return;
 
-    const activeJob = latest.current[0];
-    const runningTargeted = Boolean(
-      activeJob &&
-        running?.id === activeJob.id &&
-        (idSet.has(activeJob.source) ||
-          idSet.has(activeJob.id) ||
-          (activeJob.shellTaskId ? idSet.has(activeJob.shellTaskId) : false)),
-    );
-    const streamingTargeted = Boolean(streaming && idSet.has(streaming.task.id));
-    if (runningTargeted || streamingTargeted) {
-      cancel();
+    for (const j of latest.current) {
+      if (
+        idSet.has(j.source) ||
+        idSet.has(j.id) ||
+        (j.shellTaskId ? idSet.has(j.shellTaskId) : false)
+      ) {
+        if (activeRunnersRef.current.has(j.id)) {
+          cancelRunner(j.id, jobTargetTaskId(j));
+        }
+      }
     }
 
     if (
@@ -404,6 +529,17 @@ export function useRequests(
     }
 
     setBuildingStages((prev) => {
+      let changed = false;
+      const copy = { ...prev };
+      for (const id of idSet) {
+        if (id in copy) {
+          delete copy[id];
+          changed = true;
+        }
+      }
+      return changed ? copy : prev;
+    });
+    setErrorByTarget((prev) => {
       let changed = false;
       const copy = { ...prev };
       for (const id of idSet) {
@@ -441,7 +577,7 @@ export function useRequests(
     }
   }
   function abortAll(reason?: string) {
-    cancel();
+    cancelAllRunners();
     ask(undefined);
     revise(undefined);
     const items = latest.current;
@@ -470,15 +606,24 @@ export function useRequests(
       change([]);
     }
     pause(false);
-    warn("");
+    setErrorByTarget({});
   }
   function beginRevision(job: Job) {
-    if (revision || review || job.id === running?.id || !latest.current.includes(job))
+    if (
+      revision ||
+      review ||
+      activeRunnersRef.current.has(job.id) ||
+      !latest.current.includes(job)
+    )
       return;
     revise({ id: job.id, text: job.text });
   }
   function saveRevision() {
     if (!revision || review) return;
+    const items = latest.current;
+    const job = items.find((j) => j.id === revision.id);
+    if (!job) return;
+    const targetId = jobTargetTaskId(job);
     if (
       extensions
         .getRoutingAdvisor()
@@ -489,12 +634,11 @@ export function useRequests(
           "Send manual delegations from the main input.",
           "请在主输入框中发送手动委派。",
         ),
+        targetId,
       );
       return;
     }
-    const items = latest.current;
-    const job = items.find((j) => j.id === revision.id);
-    if (!job || !valid(revision.text, job.mode)) return;
+    if (!valid(revision.text, job.mode, targetId)) return;
     if (job.text !== revision.text && early.find(job)) early.detach(job);
     change(items.map((j) => (j === job ? { ...j, text: revision.text } : j)));
     revise(undefined);
@@ -508,7 +652,7 @@ export function useRequests(
     const failed = first?.coordination?.failed;
     if (failed?.length && (index === undefined || !failed.includes(index))) return;
     retry.current = index;
-    warn("");
+    setErrorByTarget({});
     pause(false);
   }
   function settle(
@@ -516,14 +660,20 @@ export function useRequests(
     message?: string,
     opts?: { removeShellOnCancel?: boolean },
   ) {
+    const targetId = jobTargetTaskId(job);
     const usedAtts = jobAttachmentsRef.current.get(job.id);
     if (usedAtts) {
       revokeAttachmentUrls(usedAtts);
       jobAttachmentsRef.current.delete(job.id);
     }
-    early.end();
-    setStreaming(null);
-    setStreamProgress("");
+    activeRunnersRef.current.delete(job.id);
+    setActiveJobIds((prev) =>
+      prev.includes(job.id) ? prev.filter((id) => id !== job.id) : prev,
+    );
+    dirtyTrackersRef.current.delete(job.id);
+    if (early.active?.id === job.id) early.end();
+    setStreamingByTarget((prev) => omitRecordKey(prev, targetId));
+    setStreamProgressByTarget((prev) => omitRecordKey(prev, targetId));
     if (job.shellTaskId && !message) {
       const doneId = job.shellTaskId;
       setBuildingStages((prev) => {
@@ -535,7 +685,7 @@ export function useRequests(
     }
     let restored = true;
     if (message) {
-      clearDirty();
+      setFormDraft({});
       finishUi(job.id, "error");
       if (job.shellTaskId) {
         const failedShellId = job.shellTaskId;
@@ -559,53 +709,60 @@ export function useRequests(
             }
           });
         }
-        warn(message);
+        setTargetError(targetId, message);
         const rest = latest.current.filter((j) => j.id !== job.id);
         change(rest);
-        pause(false);
         return;
       }
-      warn(message);
-      setLastFailed({ text: job.text, source: job.source });
+      setTargetError(targetId, message);
+      setLastFailedByTarget((prev) => ({
+        ...prev,
+        [targetId]: { text: job.text, source: job.source },
+      }));
       edit((s) => {
         restored = restoreDraft(s, job);
       });
     } else {
-      setLastFailed(null);
+      setTargetError(targetId, "");
+      setLastFailedByTarget((prev) => omitRecordKey(prev, targetId));
     }
     const rest = latest.current.filter(
       (j) => j.id !== job.id || (!restored && !j.coordination),
     );
     change(rest);
-    pause(!!message && !!rest.length);
+    if (message && activeRunnersRef.current.size === 0 && rest.length > 0) {
+      pause(true);
+    }
   }
-  async function commit(p: Pending) {
+  async function commit(p: Pending, client?: LocalAgent) {
     if (
       p.result.tasks.some((t) => t.kind === "decision" && t.id === p.job.id) &&
       !workspaceCurrent()
     )
       throw stale();
     const id = p.job.id;
-    const path: UiPath = current.current?.path ?? "model";
-    const pendingCache = current.current?.pendingCache;
-    const evolutionMeta = current.current?.evolutionMeta;
-    const live = agent.state as Workspace;
+    const targetId = jobTargetTaskId(p.job);
+    const runner = client ?? activeRunnersRef.current.get(id);
+    const path: UiPath = runner?.path ?? "model";
+    const pendingCache = runner?.pendingCache;
+    const evolutionMeta = runner?.evolutionMeta;
+    const live = liveWorkspaceRef.current;
     // Never resurrect a PApp that was deleted while its run was in flight
     if (p.job.source && !live.tasks.some((t) => t.id === p.job.source)) {
-      setStreaming(null);
-      setStreamProgress("");
+      setStreamingByTarget((prev) => omitRecordKey(prev, targetId));
+      setStreamProgressByTarget((prev) => omitRecordKey(prev, targetId));
       finishUi(id, "error");
       return;
     }
     if (p.job.shellTaskId && !live.tasks.some((t) => t.id === p.job.shellTaskId)) {
-      setStreaming(null);
-      setStreamProgress("");
+      setStreamingByTarget((prev) => omitRecordKey(prev, targetId));
+      setStreamProgressByTarget((prev) => omitRecordKey(prev, targetId));
       finishUi(id, "error");
       return;
     }
     const draft = early.find(p.job);
-    if ((draft || current.current?.modelPatch) && !workspaceCurrent()) throw stale();
-    const patch = current.current?.modelPatch;
+    if ((draft || runner?.modelPatch) && !workspaceCurrent()) throw stale();
+    const patch = runner?.modelPatch;
     const next = patch
       ? (await import("./rebase")).rebase(live, p.base, p.job, patch)
       : commitRun(live, p.base, p.result, p.job, evolutionMeta);
@@ -634,8 +791,9 @@ export function useRequests(
         }
       }
     }
-    if (target?.kind === "mini") {
-      Object.assign(target, dirtyRef.current.mergeInto(target));
+    const jobDirty = dirtyTrackersRef.current.get(id);
+    if (target?.kind === "mini" && jobDirty) {
+      Object.assign(target, jobDirty.mergeInto(target));
       tree(target);
     }
     const applied =
@@ -650,8 +808,8 @@ export function useRequests(
         observeChoice(target, "layout", draft.layout);
     }
     markUi(id, "render");
-    setStreaming(null);
-    setStreamProgress("");
+    setStreamingByTarget((prev) => omitRecordKey(prev, targetId));
+    setStreamProgressByTarget((prev) => omitRecordKey(prev, targetId));
     const persisted = publish(next);
     if (persisted && applied) early.drop(id);
     if (persisted && pendingCache) {
@@ -664,17 +822,17 @@ export function useRequests(
           ),
         )
         .then((sig) => {
-        if (!sig) return;
-        const found = (agent.state as Workspace).tasks.find(
-          (t) => t.id === pendingCache.taskId,
-        );
-        if (found && !found.intentSignature) {
-          edit((s) => {
-            const t = s.tasks.find((x) => x.id === pendingCache.taskId);
-            if (t) t.intentSignature = sig;
-          });
-        }
-      });
+          if (!sig) return;
+          const found = liveWorkspaceRef.current.tasks.find(
+            (t) => t.id === pendingCache.taskId,
+          );
+          if (found && !found.intentSignature) {
+            edit((s) => {
+              const t = s.tasks.find((x) => x.id === pendingCache.taskId);
+              if (t) t.intentSignature = sig;
+            });
+          }
+        });
     }
     requestAnimationFrame(() => finishUi(id, path));
   }
@@ -698,153 +856,202 @@ export function useRequests(
       }
     })();
   }
+
   useEffect(() => {
-    if (!running) return;
-    const job = running;
-    beginUi(job.id);
-    markUi(job.id, "route");
-    dirtyRef.current = new DirtyStateTracker();
-    setFormDraft({});
-    setStreaming(null);
-    setStreamProgress("");
-    let base: Workspace;
-    if (job.mode !== mode) {
-      settle(
-        job,
-        local(
-          "Provider changed. Check the draft before sending.",
-          "模型设置已变更，请核对草稿后再发送。",
-        ),
-      );
-      return;
-    }
-    try {
-      base = forRun(agent.state as Workspace, job);
-    } catch (e) {
-      settle(job, (e as Error).message);
-      return;
-    }
-    const client = new LocalAgent(structuredClone(base));
-    current.current = client;
-    client.streamMode = streamMode;
-    client.dirtyTracker = dirtyRef.current;
-    client.attachments = jobAttachmentsRef.current.get(job.id);
-    client.liveSurface = liveSurfaceRef.current;
-    client.onStreamPreview = (preview) => {
-      if (current.current === client)
-        setStreaming(preview ? { jobId: job.id, ...preview } : null);
-    };
-    client.onStreamProgress = (label, stage) => {
-      if (current.current !== client) return;
-      setStreamProgress(label ?? "");
-      if (job.shellTaskId && label) {
-        const targetShellId = job.shellTaskId;
-        setBuildingStages((prev) => ({
-          ...prev,
-          [targetShellId]: appendBuildingStageEntry(
-            prev[targetShellId] ?? [],
-            stage || "progress",
-            label,
+    const runnable = selectNextRunnableJobs(jobs, new Set(activeRunnersRef.current.keys()), {
+      ready,
+      paused,
+      hasReview: Boolean(review),
+      resolvingReview,
+      revisionJobId: revision?.id,
+    });
+    if (runnable.length === 0) return;
+
+    for (const job of runnable) {
+      const targetId = jobTargetTaskId(job);
+      beginUi(job.id);
+      markUi(job.id, "route");
+      const dirtyTracker = new DirtyStateTracker();
+      dirtyTrackersRef.current.set(job.id, dirtyTracker);
+      setStreamingByTarget((prev) => omitRecordKey(prev, targetId));
+      setStreamProgressByTarget((prev) => omitRecordKey(prev, targetId));
+
+      if (job.mode !== mode) {
+        settle(
+          job,
+          local(
+            "Provider changed. Check the draft before sending.",
+            "模型设置已变更，请核对草稿后再发送。",
           ),
-        }));
+        );
+        continue;
       }
-    };
-    let startedDirectory: string | undefined;
-    client.onWaiting = () => {
-      startedDirectory = JSON.stringify(readDirectory());
-      if (
-        current.current === client &&
-        latest.current[0]?.id === job.id &&
-        (early.drafts.length < 24 || early.find(job))
-      )
-        early.start(job);
-    };
-    client.flight = {
-      id: job.id,
-      state: job.coordination,
-      retry: retry.current,
-      save: (coordination) => {
-        if (
-          !workspaceCurrent() ||
-          current.current !== client ||
-          latest.current[0]?.id !== job.id
-        )
-          throw stale();
-        change([{ ...job, coordination }, ...latest.current.slice(1)], true);
-      },
-    };
-    retry.current = undefined;
-    client.setMessages([{ role: "user", id: uid(), content: job.text.trim() }]);
-    async function run() {
+      let base: Workspace;
       try {
-        const response = await client.runAgent({
-          forwardedProps: {
-            newGoal: !job.source,
-            mode: job.mode,
-            streamMode,
-            ...(job.shellTaskId ? { shellTaskId: job.shellTaskId } : {}),
-            ...(job.agentId ? { agentId: job.agentId } : {}),
-            ...(job.modelId ? { modelId: job.modelId } : {}),
-            ...(job.effort ? { effort: job.effort } : {}),
-            ...(job.localDir ? { localDir: job.localDir } : {}),
-          },
-        });
-        if (current.current !== client) return;
-        if (
-          startedDirectory &&
-          JSON.stringify(readDirectory()) !== startedDirectory &&
-          !latest.current[0]?.coordination
-        )
-          throw stale();
-        markUi(job.id, "apply");
-        const outcome: Outcome = response.result ?? {};
-        if (outcome.paused) {
-          finishUi(job.id, "error");
-          pause(true);
-          return;
-        }
-        if (outcome.cancelled || outcome.error)
-          return settle(job, outcome.error || local("Stopped", "已停止"));
-        if (outcome.pending) {
-          ask({
-            base,
-            job,
-            review: outcome.pending.review,
-            result: outcome.pending.next,
-          });
-          return;
-        }
-        await commit({ base, job, review: "", result: client.state as Workspace });
-        settle(job);
+        base = forRun(liveWorkspaceRef.current, job);
       } catch (e) {
-        if (current.current === client)
-          settle(job, e instanceof Error ? e.message : tr("指令未执行，请重试。"));
+        settle(job, (e as Error).message);
+        continue;
       }
+
+      const client = new LocalAgent(structuredClone(base));
+      activeRunnersRef.current.set(job.id, client);
+      setActiveJobIds((prev) => (prev.includes(job.id) ? prev : [...prev, job.id]));
+
+      client.streamMode = streamMode;
+      client.dirtyTracker = dirtyTracker;
+      client.attachments = jobAttachmentsRef.current.get(job.id);
+      client.liveSurface =
+        liveSurfaceRef.current?.taskId === targetId
+          ? liveSurfaceRef.current
+          : undefined;
+      client.onStreamPreview = (preview) => {
+        if (activeRunnersRef.current.get(job.id) !== client) return;
+        setStreamingByTarget((prev) =>
+          preview
+            ? { ...prev, [targetId]: { jobId: job.id, ...preview } }
+            : omitRecordKey(prev, targetId),
+        );
+      };
+      client.onStreamProgress = (label, stage) => {
+        if (activeRunnersRef.current.get(job.id) !== client) return;
+        setStreamProgressByTarget((prev) => ({ ...prev, [targetId]: label ?? "" }));
+        if (job.shellTaskId && label) {
+          const targetShellId = job.shellTaskId;
+          setBuildingStages((prev) => ({
+            ...prev,
+            [targetShellId]: appendBuildingStageEntry(
+              prev[targetShellId] ?? [],
+              stage || "progress",
+              label,
+            ),
+          }));
+        }
+      };
+      let startedDirectory: string | undefined;
+      client.onWaiting = () => {
+        startedDirectory = JSON.stringify(readDirectory());
+        if (
+          activeRunnersRef.current.get(job.id) === client &&
+          latest.current[0]?.id === job.id &&
+          (early.drafts.length < 24 || early.find(job))
+        )
+          early.start(job);
+      };
+      client.flight = {
+        id: job.id,
+        state: job.coordination,
+        retry: retry.current,
+        save: (coordination) => {
+          if (
+            !workspaceCurrent() ||
+            activeRunnersRef.current.get(job.id) !== client
+          )
+            throw stale();
+          change(
+            latest.current.map((j) =>
+              j.id === job.id ? { ...j, coordination } : j,
+            ),
+            true,
+          );
+        },
+      };
+      retry.current = undefined;
+      client.setMessages([{ role: "user", id: uid(), content: job.text.trim() }]);
+
+      void (async () => {
+        try {
+          const response = await client.runAgent({
+            forwardedProps: {
+              newGoal: !job.source,
+              mode: job.mode,
+              streamMode,
+              ...(job.shellTaskId ? { shellTaskId: job.shellTaskId } : {}),
+              ...(job.agentId ? { agentId: job.agentId } : {}),
+              ...(job.modelId ? { modelId: job.modelId } : {}),
+              ...(job.effort ? { effort: job.effort } : {}),
+              ...(job.localDir ? { localDir: job.localDir } : {}),
+            },
+          });
+          if (activeRunnersRef.current.get(job.id) !== client) return;
+          if (
+            startedDirectory &&
+            JSON.stringify(readDirectory()) !== startedDirectory &&
+            !latest.current.find((j) => j.id === job.id)?.coordination
+          )
+            throw stale();
+          markUi(job.id, "apply");
+          const outcome: Outcome = response.result ?? {};
+          if (outcome.paused) {
+            finishUi(job.id, "error");
+            activeRunnersRef.current.delete(job.id);
+            setActiveJobIds((prev) => prev.filter((id) => id !== job.id));
+            pause(true);
+            return;
+          }
+          if (outcome.cancelled || outcome.error)
+            return settle(job, outcome.error || local("Stopped", "已停止"));
+          if (outcome.pending) {
+            ask({
+              base,
+              job,
+              review: outcome.pending.review,
+              result: outcome.pending.next,
+            });
+            return;
+          }
+          await commit(
+            { base, job, review: "", result: client.state as Workspace },
+            client,
+          );
+          settle(job);
+        } catch (e) {
+          if (activeRunnersRef.current.get(job.id) === client)
+            settle(job, e instanceof Error ? e.message : tr("指令未执行，请重试。"));
+        }
+      })();
     }
-    void run();
+  }, [jobs, ready, paused, review, resolvingReview, revision?.id, mode, streamMode]);
+
+  const activeTargetId = getActiveTargetKey();
+  const getRunningFor = (targetTaskId: string): Job | undefined =>
+    selectScopedComposerState(jobs, activeJobIdSet, targetTaskId).runningJob;
+  const getQueuedFor = (targetTaskId: string): Job[] =>
+    selectScopedComposerState(jobs, activeJobIdSet, targetTaskId).queuedJobs;
+  const getStreamProgressFor = (targetTaskId: string): string =>
+    targetTaskId ? (streamProgressByTarget[targetTaskId] ?? "") : "";
+  const getErrorFor = (targetTaskId: string): string =>
+    errorByTarget[targetTaskId] ?? "";
+  const getStreamingFor = (targetTaskId: string): StreamingSurface | null =>
+    targetTaskId ? (streamingByTarget[targetTaskId] ?? null) : null;
+  const isTaskRunning = (taskId: string): boolean =>
+    Boolean(taskId) && jobs.some((j) => isJobForTask(j, taskId));
+  const getRetryLastFailedFor = (targetTaskId: string) => {
+    const failed = lastFailedByTarget[targetTaskId];
+    if (!failed) return undefined;
     return () => {
-      if (current.current === client) {
-        current.current = null;
-        client.abortRun();
-      }
+      setLastFailedByTarget((prev) => omitRecordKey(prev, targetTaskId));
+      setTargetError(targetTaskId, "");
+      submit(failed.text, failed.source);
     };
-  }, [running?.id]);
+  };
 
   return {
     early,
     progressiveId,
-    streaming,
-    streamProgress,
+    streaming: getStreamingFor(activeTargetId),
+    streamProgress: getStreamProgressFor(activeTargetId),
     buildingStages,
     retryBuildingTask,
-    retryLastFailed: lastFailed
-      ? () => {
-          const target = lastFailed;
-          setLastFailed(null);
-          warn("");
-          submit(target.text, target.source);
-        }
-      : undefined,
+    retryLastFailed: getRetryLastFailedFor(activeTargetId),
+    getRunningFor,
+    getQueuedFor,
+    getStreamProgressFor,
+    getErrorFor,
+    getStreamingFor,
+    isTaskRunning,
+    getRetryLastFailedFor,
+    runningJobs,
     editStreaming,
     formDraft,
     markDraftField,
@@ -853,7 +1060,7 @@ export function useRequests(
     reportSurfaceState,
     retryDraft: (d: Preparation) => {
       if (!latest.current.length && mode === d.mode)
-        submit(d.text, "", "queue", (agent.state as Workspace).goal !== d.text, d);
+        submit(d.text, "", "queue", liveWorkspaceRef.current.goal !== d.text, d);
     },
     jobs,
     running,
@@ -861,7 +1068,7 @@ export function useRequests(
     paused,
     policy,
     select,
-    error,
+    error: getErrorFor(activeTargetId),
     review,
     resolve,
     submit,

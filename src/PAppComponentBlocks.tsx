@@ -1,9 +1,7 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  Bike,
   BookOpen,
   Calculator,
-  Car,
   Check,
   ChevronDown,
   ChevronRight,
@@ -12,14 +10,10 @@ import {
   Compass,
   Droplets,
   Filter,
-  Footprints,
-  Info,
   ListChecks,
-  LoaderCircle,
   MapPin,
   Minus,
   Plus,
-  Route,
   Scale,
   Sparkles,
   Star,
@@ -37,248 +31,39 @@ import type {
   PAppMetricBentoBlock,
   PAppSpatialMapBlock,
   PAppStepTimelineBlock,
-  PAppTravelMode,
   PAppVisualCardCatalogBlock,
-  PAppVisualMotif,
   ResearchAnchor,
   ResearchVenueRecommendation,
 } from "./crossAppResearchTypes.ts";
-import type { RoutePlanResult, WeatherForecastResult } from "./servicePluginTypes.ts";
+import type { WeatherForecastResult } from "./servicePluginTypes.ts";
 import { sanitizeCardMicroCopy } from "./pappContract.ts";
 import {
-  formatDistanceLabel,
-  formatDurationLabel,
-  isSafeExternalHref,
-} from "./pluginClient.ts";
-import { dedupeCardTags, isPromptEchoText, resolvePAppMediaUrl } from "./pappMedia.ts";
+  dedupeCardTags,
+  isAcceptableLoadedImage,
+  isPromptEchoText,
+  resolvePAppMediaUrl,
+} from "./pappMedia.ts";
 import { renderRichInlineMarkdown } from "./SafeMarkdown.tsx";
 import { CrossAppMapCanvas } from "./CrossAppMapCanvas.tsx";
 import "./pappComponentBlocks.css";
 
-type MotifTheme = {
-  bgA: string;
-  bgB: string;
-  accent: string;
-  soft: string;
-  ink: string;
-};
+function useOptionalPhoto(imageUrl?: string) {
+  const resolved = useMemo(() => resolvePAppMediaUrl(imageUrl), [imageUrl]);
+  const [dismissed, setDismissed] = useState(false);
 
-const MOTIF_THEMES: Record<PAppVisualMotif, MotifTheme> = {
-  dining: {
-    bgA: "#fff3e4",
-    bgB: "#fbd9b6",
-    accent: "#c46218",
-    soft: "#f59e42",
-    ink: "#7c3409",
-  },
-  architecture: {
-    bgA: "#eef2ff",
-    bgB: "#d6e0fb",
-    accent: "#3955c6",
-    soft: "#6b84e6",
-    ink: "#1f3278",
-  },
-  nature: {
-    bgA: "#eaf7f0",
-    bgB: "#c5ead7",
-    accent: "#12785e",
-    soft: "#34a886",
-    ink: "#0b4b3a",
-  },
-  tech: {
-    bgA: "#eaf1ff",
-    bgB: "#cdddf9",
-    accent: "#2d52c9",
-    soft: "#4996e8",
-    ink: "#192d6e",
-  },
-  transit: {
-    bgA: "#e8f6f7",
-    bgB: "#c6e7eb",
-    accent: "#16768a",
-    soft: "#3ca6ba",
-    ink: "#0e4957",
-  },
-  health: {
-    bgA: "#ecf8f5",
-    bgB: "#cdebe3",
-    accent: "#1a8474",
-    soft: "#48b6a3",
-    ink: "#0f5247",
-  },
-  culture: {
-    bgA: "#fff0f3",
-    bgB: "#fad1dc",
-    accent: "#c94362",
-    soft: "#e57690",
-    ink: "#7e2137",
-  },
-  commerce: {
-    bgA: "#fdf2ee",
-    bgB: "#f8d8cb",
-    accent: "#c85634",
-    soft: "#e88a68",
-    ink: "#7b2f19",
-  },
-};
+  useEffect(() => {
+    setDismissed(false);
+  }, [resolved]);
 
-export function inferClientVisualMotif(text: string): PAppVisualMotif {
-  const s = text.toLowerCase();
-  if (/餐饮|美食|餐厅|食堂|咖啡|茶|火锅|小吃|甜品|food|dining|restaurant|cafe|coffee/.test(s)) {
-    return "dining";
-  }
-  if (/公园|自然|湿地|山|湖|森林|海滩|户外|露营|徒步|nature|park|mountain|lake|forest|garden/.test(s)) {
-    return "nature";
-  }
-  if (/医院|医疗|诊所|健康|体检|康复|药|health|hospital|clinic|medical|fitness/.test(s)) {
-    return "health";
-  }
-  if (/地铁|高铁|机场|路线|交通|航班|出行|transit|train|flight|airport|station|route/.test(s)) {
-    return "transit";
-  }
-  if (/商品|购物|比价|好价|评测|耳机|键盘|手机|电脑|commerce|shop|product|price|deal/.test(s)) {
-    return "commerce";
-  }
-  if (/代码|架构|模型|数据库|框架|开源|算法|科技|软件|tech|code|software|database|api|cloud|ai/.test(s)) {
-    return "tech";
-  }
-  if (/展|博物馆|美术馆|演出|市集|音乐|书店|文化|艺术|剧场|culture|museum|gallery|art|festival/.test(s)) {
-    return "culture";
-  }
-  return "architecture";
-}
-
-/**
- * 8 carefully designed geometric vector art covers used seamlessly whenever a
- * recommendation has no image URL or an external image fails to load.
- */
-export function VisualMotifCover({
-  motif,
-  title,
-  compact,
-}: {
-  motif: PAppVisualMotif;
-  title?: string;
-  compact?: boolean;
-}) {
-  const palette = MOTIF_THEMES[motif] ?? MOTIF_THEMES.architecture;
-  const gradId = `motif-grad-${motif}-${compact ? "sm" : "lg"}`;
-
-  return (
-    <div
-      className={"pappMotifCover" + (compact ? " compact" : "")}
-      data-visual-motif-cover={motif}
-      aria-label={title ? `${title} · ${motif}` : motif}
-      role="img"
-    >
-      <svg
-        viewBox="0 0 320 180"
-        preserveAspectRatio="xMidYMid slice"
-        className="pappMotifSvg"
-        aria-hidden="true"
-      >
-        <defs>
-          <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor={palette.bgA} />
-            <stop offset="100%" stopColor={palette.bgB} />
-          </linearGradient>
-        </defs>
-        <rect width="320" height="180" fill={`url(#${gradId})`} />
-        <circle cx="272" cy="34" r="70" fill={palette.soft} opacity="0.18" />
-        <circle cx="48" cy="154" r="62" fill={palette.accent} opacity="0.11" />
-
-        {motif === "dining" && (
-          <g fill="none" stroke={palette.accent} strokeLinecap="round" strokeLinejoin="round">
-            <path d="M96 120 H224" strokeWidth="3.5" opacity="0.7" />
-            <path d="M114 120 A46 46 0 0 1 206 120" fill={palette.accent} fillOpacity="0.14" strokeWidth="3" />
-            <circle cx="160" cy="68" r="5" fill={palette.accent} stroke="none" />
-            <path d="M140 58 C136 48, 144 42, 140 32" strokeWidth="2.4" opacity="0.65" />
-            <path d="M160 54 C156 44, 164 38, 160 28" strokeWidth="2.4" opacity="0.8" />
-            <path d="M180 58 C176 48, 184 42, 180 32" strokeWidth="2.4" opacity="0.65" />
-            <path d="M88 134 Q160 148 232 134" strokeWidth="2" opacity="0.35" />
-          </g>
-        )}
-
-        {motif === "nature" && (
-          <g>
-            <circle cx="222" cy="52" r="18" fill={palette.soft} opacity="0.55" />
-            <path d="M0 144 Q88 94 176 138 T320 124 L320 180 L0 180 Z" fill={palette.accent} opacity="0.22" />
-            <path d="M0 158 Q112 118 214 150 T320 144 L320 180 L0 180 Z" fill={palette.accent} opacity="0.34" />
-            <path
-              d="M126 112 C126 84, 152 68, 174 68 C174 96, 150 112, 126 112 Z"
-              fill={palette.accent}
-              opacity="0.75"
-            />
-            <path d="M126 112 L158 84" stroke="#ffffff" strokeWidth="2" strokeLinecap="round" opacity="0.85" />
-          </g>
-        )}
-
-        {motif === "architecture" && (
-          <g fill="none" stroke={palette.accent} strokeLinecap="round" strokeLinejoin="round">
-            <rect x="98" y="64" width="44" height="72" rx="6" fill={palette.accent} fillOpacity="0.14" strokeWidth="2.4" />
-            <path d="M148 136 V50 L188 38 V136" fill={palette.accent} fillOpacity="0.22" strokeWidth="2.6" />
-            <rect x="194" y="76" width="34" height="60" rx="5" fill={palette.soft} fillOpacity="0.22" strokeWidth="2.2" />
-            <path d="M160 66 H176 M160 82 H176 M160 98 H176 M110 82 H130 M110 98 H130" strokeWidth="2" opacity="0.7" />
-            <path d="M74 136 H246" strokeWidth="2.6" opacity="0.55" />
-          </g>
-        )}
-
-        {motif === "tech" && (
-          <g fill="none" stroke={palette.accent} strokeLinecap="round">
-            <circle cx="160" cy="90" r="44" strokeWidth="1.6" strokeDasharray="5 5" opacity="0.45" />
-            <circle cx="160" cy="90" r="26" fill={palette.accent} fillOpacity="0.16" strokeWidth="2.4" />
-            <path d="M116 90 H90 M230 90 H204 M160 46 V28 M160 152 V134" strokeWidth="2.2" opacity="0.7" />
-            <circle cx="90" cy="90" r="4.5" fill={palette.accent} stroke="none" />
-            <circle cx="230" cy="90" r="4.5" fill={palette.accent} stroke="none" />
-            <circle cx="160" cy="28" r="4.5" fill={palette.soft} stroke="none" />
-            <circle cx="160" cy="152" r="4.5" fill={palette.soft} stroke="none" />
-            <polygon points="160,74 174,90 160,106 146,90" fill={palette.accent} fillOpacity="0.75" stroke="none" />
-          </g>
-        )}
-
-        {motif === "transit" && (
-          <g fill="none" stroke={palette.accent} strokeLinecap="round" strokeLinejoin="round">
-            <path d="M44 132 C98 132, 108 60, 162 60 C216 60, 224 120, 276 112" strokeWidth="3.5" opacity="0.8" />
-            <path d="M44 132 C98 132, 108 60, 162 60 C216 60, 224 120, 276 112" stroke="#ffffff" strokeWidth="1.5" strokeDasharray="6 7" opacity="0.85" />
-            <circle cx="96" cy="108" r="7" fill="#ffffff" strokeWidth="3" />
-            <circle cx="162" cy="60" r="9" fill={palette.accent} stroke="#ffffff" strokeWidth="3" />
-            <circle cx="234" cy="112" r="7" fill="#ffffff" strokeWidth="3" />
-          </g>
-        )}
-
-        {motif === "health" && (
-          <g fill="none" stroke={palette.accent} strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="160" cy="90" r="40" fill={palette.accent} fillOpacity="0.14" strokeWidth="2.4" />
-            <path d="M160 66 V114 M136 90 H184" strokeWidth="7" opacity="0.82" />
-            <path d="M72 128 L104 128 L116 108 L130 142 L144 124 L248 124" strokeWidth="2.2" opacity="0.48" />
-          </g>
-        )}
-
-        {motif === "culture" && (
-          <g fill="none" stroke={palette.accent} strokeLinecap="round" strokeLinejoin="round">
-            <rect x="106" y="42" width="64" height="84" rx="32" fill={palette.accent} fillOpacity="0.18" strokeWidth="2.6" />
-            <rect x="150" y="54" width="64" height="84" rx="10" fill={palette.soft} fillOpacity="0.22" strokeWidth="2.4" />
-            <circle cx="138" cy="76" r="10" fill={palette.accent} opacity="0.7" stroke="none" />
-            <path d="M162 114 L180 92 L198 114 Z" fill={palette.accent} opacity="0.42" stroke="none" />
-          </g>
-        )}
-
-        {motif === "commerce" && (
-          <g fill="none" stroke={palette.accent} strokeLinecap="round" strokeLinejoin="round">
-            <rect x="108" y="64" width="104" height="72" rx="14" fill={palette.accent} fillOpacity="0.16" strokeWidth="2.6" />
-            <path d="M136 64 C136 44, 184 44, 184 64" strokeWidth="3" />
-            <circle cx="144" cy="96" r="6" fill={palette.accent} stroke="none" opacity="0.75" />
-            <path d="M158 96 H192 M138 114 H182" strokeWidth="2.6" opacity="0.6" />
-          </g>
-        )}
-      </svg>
-    </div>
-  );
+  return {
+    resolved,
+    visible: Boolean(resolved && !dismissed),
+    dismiss: () => setDismissed(true),
+  };
 }
 
 export function PAppCardMedia({
   imageUrl,
-  motif,
   title,
   category,
   pinIndex,
@@ -286,9 +71,9 @@ export function PAppCardMedia({
   compact,
   onToggleShortlist,
   recId,
+  onVisibilityChange,
 }: {
   imageUrl?: string;
-  motif: PAppVisualMotif;
   title: string;
   category?: string;
   pinIndex?: number;
@@ -296,27 +81,32 @@ export function PAppCardMedia({
   compact?: boolean;
   onToggleShortlist?: () => void;
   recId?: string;
+  onVisibilityChange?: (visible: boolean) => void;
 }) {
-  const resolved = useMemo(() => resolvePAppMediaUrl(imageUrl), [imageUrl]);
-  const [failed, setFailed] = useState(false);
+  const { resolved, visible, dismiss } = useOptionalPhoto(imageUrl);
 
-  const showImg = Boolean(resolved && !failed);
+  useEffect(() => {
+    onVisibilityChange?.(visible);
+  }, [visible, onVisibilityChange]);
+
+  if (!visible || !resolved) return null;
 
   return (
     <div className={"pappCardMedia" + (compact ? " compact" : "")}>
-      {showImg ? (
-        <img
-          src={resolved}
-          alt={title}
-          loading="lazy"
-          decoding="async"
-          className="pappCardImg"
-          data-papp-card-img="true"
-          onError={() => setFailed(true)}
-        />
-      ) : (
-        <VisualMotifCover motif={motif} title={title} compact={compact} />
-      )}
+      <img
+        src={resolved}
+        alt={title}
+        loading="lazy"
+        decoding="async"
+        className="pappCardImg"
+        data-papp-card-img="true"
+        onError={dismiss}
+        onLoad={(e) => {
+          if (!isAcceptableLoadedImage(e.currentTarget)) {
+            dismiss();
+          }
+        }}
+      />
 
       {!compact && (
         <div className="pappMediaOverlay">
@@ -357,32 +147,24 @@ export function PAppVisualCard({
   rec,
   idx,
   isZh,
-  hasAnchor,
   isSelected,
   isStarred,
   featured,
   gallery,
-  travelMode,
   onHover,
   onToggleShortlist,
   onOpenDetail,
-  onOpenRoute,
-  onOpenReader,
 }: {
   rec: ResearchVenueRecommendation;
   idx: number;
   isZh: boolean;
-  hasAnchor: boolean;
   isSelected: boolean;
   isStarred: boolean;
   featured?: boolean;
   gallery?: boolean;
-  travelMode: PAppTravelMode;
   onHover: (id: string | undefined) => void;
   onToggleShortlist: (itemId: string) => void;
   onOpenDetail: (item: ResearchVenueRecommendation) => void;
-  onOpenRoute: (item: ResearchVenueRecommendation, mode: PAppTravelMode) => void;
-  onOpenReader: (url: string, title: string, excerpt?: string, itemId?: string) => void;
 }) {
   const title = rec.title || rec.name;
   const distLabel = isZh ? rec.proximityLabelZh : rec.proximityLabelEn;
@@ -390,40 +172,76 @@ export function PAppVisualCard({
   const hasCoord = typeof rec.lat === "number" && typeof rec.lng === "number";
   const cardSummary = sanitizeCardMicroCopy(rec.summary || rec.highlights || "", title);
   const cleanTags = useMemo(() => dedupeCardTags(rec, 2), [rec]);
-  const motif: PAppVisualMotif =
-    rec.visualMotif ?? inferClientVisualMotif(`${title} ${rec.category} ${cardSummary}`);
-  const primarySourceUrl = rec.sources?.[0]?.url || rec.sourceUrl;
-  const primarySourceTitle = rec.sources?.[0]?.title || rec.sourceTitle || title;
+  const [hasVisiblePhoto, setHasVisiblePhoto] = useState(() =>
+    Boolean(resolvePAppMediaUrl(rec.imageUrl)),
+  );
 
   return (
     <article
       className={
         "cabRecCard pappVisualCard" +
-        (featured ? " featured" : "") +
+        (hasVisiblePhoto ? " hasMedia" : " noMedia") +
+        (featured && hasVisiblePhoto ? " featured" : "") +
         (gallery ? " gallery" : "") +
         (isSelected ? " active" : "") +
         (isStarred ? " starred" : "")
       }
       data-rec-id={rec.id}
+      tabIndex={0}
       onMouseEnter={() => onHover(rec.id)}
       onMouseLeave={() => onHover(undefined)}
+      onFocus={() => onHover(rec.id)}
+      onBlur={() => onHover(undefined)}
       onClick={() => onOpenDetail(rec)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpenDetail(rec);
+        }
+      }}
     >
       <PAppCardMedia
         imageUrl={rec.imageUrl}
-        motif={motif}
         title={title}
         category={rec.category}
         pinIndex={hasCoord ? idx + 1 : undefined}
         isStarred={isStarred}
         recId={rec.id}
         onToggleShortlist={() => onToggleShortlist(rec.id)}
+        onVisibilityChange={setHasVisiblePhoto}
       />
 
       <div className="pappVisualCardBody">
         <div className="cabRecContent">
           <div className="pappCardTitleRow">
-            <h3>{title}</h3>
+            <div className="cabRecTitleMain">
+              {!hasVisiblePhoto && hasCoord && (
+                <span className="cabPinIndex">{idx + 1}</span>
+              )}
+              <h3>{title}</h3>
+            </div>
+            {!hasVisiblePhoto && (
+              <div className="cabRecTitleRight">
+                {rec.category && <span className="cabBadge cat">{rec.category}</span>}
+                <button
+                  type="button"
+                  className={"cabStarBtn" + (isStarred ? " on" : "")}
+                  data-papp-shortlist-toggle={rec.id}
+                  aria-pressed={isStarred}
+                  aria-label={
+                    isStarred
+                      ? local("Remove from shortlist", "移出候选")
+                      : local("Add to shortlist", "加入候选")
+                  }
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleShortlist(rec.id);
+                  }}
+                >
+                  <Star size={14} fill={isStarred ? "currentColor" : "none"} />
+                </button>
+              </div>
+            )}
           </div>
 
           {(distLabel || fitLabel) && (
@@ -470,47 +288,6 @@ export function PAppVisualCard({
             </div>
           )}
         </div>
-
-        <div className="cabRecActions" onClick={(e) => e.stopPropagation()}>
-          <button
-            type="button"
-            className="secondary cabActionBtn"
-            data-papp-open-detail={rec.id}
-            onClick={() => onOpenDetail(rec)}
-          >
-            <Info size={13} />
-            {local("Details", "详情")}
-          </button>
-          {hasCoord && hasAnchor && (
-            <button
-              type="button"
-              className="secondary cabActionBtn"
-              data-papp-open-route={rec.id}
-              onClick={() => onOpenRoute(rec, travelMode)}
-            >
-              <Route size={13} />
-              {local("Route", "路线")}
-            </button>
-          )}
-          {primarySourceUrl && isSafeExternalHref(primarySourceUrl) && (
-            <button
-              type="button"
-              className="secondary cabActionBtn"
-              data-papp-open-reader={rec.id}
-              onClick={() =>
-                onOpenReader(
-                  primarySourceUrl,
-                  primarySourceTitle,
-                  rec.detailHighlights?.join(" ") || cardSummary,
-                  rec.id,
-                )
-              }
-            >
-              <BookOpen size={13} />
-              {local("Read guide", "读攻略")}
-            </button>
-          )}
-        </div>
       </div>
     </article>
   );
@@ -536,11 +313,11 @@ function HeroSpotlightView({
   isZh: boolean;
 }) {
   const [weatherExpanded, setWeatherExpanded] = useState(false);
-  const [coverFailed, setCoverFailed] = useState(false);
-  const resolvedCover = useMemo(
-    () => resolvePAppMediaUrl(block.coverImageUrl),
-    [block.coverImageUrl],
-  );
+  const {
+    resolved: resolvedCover,
+    visible: showPhotoBackdrop,
+    dismiss: dismissCover,
+  } = useOptionalPhoto(block.coverImageUrl);
   const targetDay = useMemo(() => {
     if (!weather) return undefined;
     return weatherDayKey === "tomorrow"
@@ -550,7 +327,6 @@ function HeroSpotlightView({
 
   const title = block.title || headline;
   const insight = !isPromptEchoText(block.insight, rawQuery) ? block.insight : "";
-  const showPhotoBackdrop = Boolean(resolvedCover && !coverFailed);
 
   return (
     <section
@@ -558,12 +334,17 @@ function HeroSpotlightView({
       data-papp-block="hero-spotlight"
       {...(weather ? { "data-cross-app-weather": "" } : {})}
     >
-      {showPhotoBackdrop && (
+      {showPhotoBackdrop && resolvedCover && (
         <div className="pappHeroBackdrop" aria-hidden="true">
           <img
             src={resolvedCover}
             alt=""
-            onError={() => setCoverFailed(true)}
+            onError={dismissCover}
+            onLoad={(e) => {
+              if (!isAcceptableLoadedImage(e.currentTarget)) {
+                dismissCover();
+              }
+            }}
           />
           <div className="pappHeroScrim" />
         </div>
@@ -831,9 +612,6 @@ function ComparisonArenaView({
               </th>
               {candidates.map((cand) => {
                 const title = cand.title || cand.name;
-                const motif =
-                  cand.visualMotif ??
-                  inferClientVisualMotif(`${title} ${cand.category}`);
                 const isStarred = shortlistedIds.includes(cand.id);
                 return (
                   <th key={cand.id} className="pappArenaCandCol">
@@ -844,7 +622,6 @@ function ComparisonArenaView({
                     >
                       <PAppCardMedia
                         imageUrl={cand.imageUrl}
-                        motif={motif}
                         title={title}
                         compact
                       />
@@ -1296,19 +1073,10 @@ export function PAppCompositionView({
   detailItemId,
   hoveredId,
   shortlistedIds,
-  travelMode,
-  route,
-  routeLoading,
-  selectedVenue,
-  controlsNode,
   shortlistBarNode,
   onHover,
   onToggleShortlist,
   onOpenDetail,
-  onOpenRoute,
-  onOpenReader,
-  onComputeRoute,
-  onResetAllFilters,
 }: {
   composition: PAppComposition;
   research: CrossAppPrefetchedData;
@@ -1324,19 +1092,10 @@ export function PAppCompositionView({
   detailItemId?: string | null;
   hoveredId?: string;
   shortlistedIds: readonly string[];
-  travelMode: PAppTravelMode;
-  route: RoutePlanResult | null;
-  routeLoading: boolean;
-  selectedVenue?: ResearchVenueRecommendation;
-  controlsNode?: ReactNode;
   shortlistBarNode?: ReactNode;
   onHover: (id: string | undefined) => void;
   onToggleShortlist: (itemId: string) => void;
   onOpenDetail: (item: ResearchVenueRecommendation) => void;
-  onOpenRoute: (item: ResearchVenueRecommendation, mode: PAppTravelMode) => void;
-  onOpenReader: (url: string, title: string, excerpt?: string, itemId?: string) => void;
-  onComputeRoute: (venue: ResearchVenueRecommendation, mode: PAppTravelMode) => void;
-  onResetAllFilters: () => void;
 }) {
   const [checklistFilters, setChecklistFilters] = useState<string[]>([]);
   const [focusedItemId, setFocusedItemId] = useState<string | undefined>();
@@ -1387,30 +1146,8 @@ export function PAppCompositionView({
         <div className="cabSectionHead">
           <h2>
             <MapPin size={15} className="pappAccentIcon" />
-            {block.title || `${local("Map · ", "地图联动 · ")}${research.anchor.label}`}
+            {block.title || `${local("Map · ", "位置分布 · ")}${research.anchor.label}`}
           </h2>
-          {selectedVenue && (
-            <div className="cabModeGroup">
-              {(
-                [
-                  ["driving", Car, local("Drive", "驾车")],
-                  ["cycling", Bike, local("Bike", "骑行")],
-                  ["walking", Footprints, local("Walk", "步行")],
-                ] as const
-              ).map(([m, Icon, lbl]) => (
-                <button
-                  key={m}
-                  type="button"
-                  className={travelMode === m ? "primary" : "secondary"}
-                  style={{ minHeight: 28, padding: "3px 9px", fontSize: 12 }}
-                  onClick={() => onComputeRoute(selectedVenue, m)}
-                >
-                  <Icon size={13} />
-                  {lbl}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
 
         <CrossAppMapCanvas
@@ -1419,46 +1156,10 @@ export function PAppCompositionView({
           selectedId={effectiveSelectedId}
           hoveredId={hoveredId}
           shortlistedIds={shortlistedIds}
-          route={route}
           defaultZoom={block.defaultZoom}
           onSelectVenue={onOpenDetail}
           onHoverVenue={onHover}
         />
-
-        <div className="cabRouteBar">
-          {routeLoading ? (
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <LoaderCircle size={14} className="spin" />
-              {local("Calculating route…", "正在规划路线…")}
-            </span>
-          ) : route && selectedVenue ? (
-            <span>
-              <strong>
-                {research.anchor.label} → {selectedVenue.title || selectedVenue.name}
-              </strong>
-              {" · "}
-              {formatDistanceLabel(route.distanceMeters)} ·{" "}
-              {formatDurationLabel(route.durationSeconds)}
-            </span>
-          ) : (
-            <span style={{ color: "var(--sub)" }}>
-              {local(
-                "Hover pins to peek labels, pinch or scroll to zoom, click for details.",
-                "悬停标点可浮现地名，双指捏合或滑动放缩，点击查看详情。",
-              )}
-            </span>
-          )}
-          {selectedVenue && (
-            <button
-              type="button"
-              className="secondary cabActionBtn"
-              onClick={() => onOpenRoute(selectedVenue, travelMode)}
-            >
-              <Route size={13} />
-              {local("Full route →", "全屏路线 →")}
-            </button>
-          )}
-        </div>
       </section>
     );
   };
@@ -1503,17 +1204,13 @@ export function PAppCompositionView({
                 rec={rec}
                 idx={idx}
                 isZh={isZh}
-                hasAnchor={Boolean(research.anchor)}
                 isSelected={rec.id === effectiveSelectedId || rec.id === detailItemId}
                 isStarred={shortlistedIds.includes(rec.id)}
                 featured={isBentoFeatured && idx === 0 && pool.length >= 2}
                 gallery={opts?.gallery}
-                travelMode={travelMode}
                 onHover={onHover}
                 onToggleShortlist={onToggleShortlist}
                 onOpenDetail={onOpenDetail}
-                onOpenRoute={onOpenRoute}
-                onOpenReader={onOpenReader}
               />
             ))}
           </div>
@@ -1521,19 +1218,16 @@ export function PAppCompositionView({
           <div className="cabEmptyState">
             <p>
               {local(
-                "No items match the current filters.",
-                "当前筛选条件下暂无匹配项。",
+                "No items match the current selection.",
+                "当前选择下暂无匹配项。",
               )}
             </p>
             <button
               type="button"
               className="secondary"
-              onClick={() => {
-                setChecklistFilters([]);
-                onResetAllFilters();
-              }}
+              onClick={() => setChecklistFilters([])}
             >
-              {local("Reset filters", "重置筛选")}
+              {local("Show all", "显示全部")}
             </button>
           </div>
         )}
@@ -1591,6 +1285,10 @@ export function PAppCompositionView({
           />
         );
       case "interactive-checklist":
+        // R66/R67: suppress filter-toggles chrome on compact answer sets (<= 6 items)
+        if (block.mode === "filter-toggles" && allItems.length <= 6) {
+          return null;
+        }
         return (
           <InteractiveChecklistView
             key={block.id}
@@ -1626,7 +1324,6 @@ export function PAppCompositionView({
     return (
       <div className="pappTopoContainer pappTopoSplit">
         {heroBlock && renderGenericBlock(heroBlock)}
-        {controlsNode}
         {shortlistBarNode}
         <div className="cabSplitLayout pappSplitWorkbench">
           <div className="cabCardsPane pappSplitLeft">
@@ -1662,7 +1359,6 @@ export function PAppCompositionView({
             {topAuxBlocks.map((b) => renderGenericBlock(b))}
           </div>
         )}
-        {controlsNode}
         {shortlistBarNode}
         {remainingBlocks.map((b) => renderGenericBlock(b))}
       </div>
@@ -1681,7 +1377,6 @@ export function PAppCompositionView({
         {heroBlock && renderGenericBlock(heroBlock)}
         {arenaBlocks.map((b) => renderGenericBlock(b))}
         {metricBlocks.map((b) => renderGenericBlock(b))}
-        {controlsNode}
         {shortlistBarNode}
         {restBlocks.map((b) => renderGenericBlock(b))}
       </div>
@@ -1693,7 +1388,6 @@ export function PAppCompositionView({
     return (
       <div className="pappTopoContainer pappTopoGallery">
         {heroBlock && renderGenericBlock(heroBlock)}
-        {controlsNode}
         {shortlistBarNode}
         {nonHeroBlocks.map((b) => renderGenericBlock(b, { gallery: true }))}
       </div>
@@ -1732,7 +1426,6 @@ export function PAppCompositionView({
           )}
         </div>
       )}
-      {controlsNode}
       {shortlistBarNode}
       {restJourneyBlocks.map((b) => renderGenericBlock(b))}
     </div>

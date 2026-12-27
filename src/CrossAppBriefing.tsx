@@ -8,10 +8,6 @@ import {
   useState,
 } from "react";
 import {
-  ArrowUpDown,
-  Bike,
-  BookOpen,
-  Car,
   ChevronDown,
   ChevronUp,
   CloudSun,
@@ -19,13 +15,7 @@ import {
   Compass,
   Droplets,
   ExternalLink,
-  Footprints,
-  Info,
-  LayoutGrid,
-  LoaderCircle,
-  Map as MapIcon,
   MapPin,
-  Route,
   Send,
   Sparkles,
   Star,
@@ -38,7 +28,6 @@ import type {
   PAppComposition,
   PAppInteractionState,
   PAppTravelMode,
-  PAppViewMode,
   ResearchVenueRecommendation,
 } from "./crossAppResearchTypes.ts";
 import {
@@ -65,17 +54,11 @@ import type {
   RoutePlanResult,
 } from "./servicePluginTypes.ts";
 import {
-  formatDistanceLabel,
-  formatDurationLabel,
   isSafeExternalHref,
   planRouteZeroToken,
   readArticleZeroToken,
 } from "./pluginClient.ts";
-import {
-  readChoices,
-  resolveDefaults,
-  savePAppPreference,
-} from "./uiChoices.ts";
+import { readChoices, resolveDefaults } from "./uiChoices.ts";
 import { dedupeCardTags, isPromptEchoText } from "./pappMedia.ts";
 import { PAppRouteBar } from "./PAppRouteBar.tsx";
 import { CrossAppMapCanvas } from "./CrossAppMapCanvas.tsx";
@@ -208,24 +191,6 @@ export function CrossAppBriefing({
   readerCacheRef.current = readerCache;
 
   const allItems = research.recommendations;
-  const categories = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const r of allItems) {
-      if (!r.category) continue;
-      counts.set(r.category, (counts.get(r.category) ?? 0) + 1);
-    }
-    return Array.from(counts.entries());
-  }, [allItems]);
-
-  const hasSpatialEnv = useMemo(
-    () =>
-      allItems.some((r) => {
-        const env = r.environment ?? r.indoorOutdoor;
-        return env === "indoor" || env === "outdoor" || env === "mixed";
-      }),
-    [allItems],
-  );
-
   const hasDistances = useMemo(
     () => allItems.some((r) => typeof r.distanceKm === "number"),
     [allItems],
@@ -239,42 +204,18 @@ export function CrossAppBriefing({
     [allItems],
   );
 
+  // R67 Answer-First: always present 100% of curated answer items on initial delivery
+  // (zero auto-filtering or portal filter chrome hiding valid answers).
   const visibleItems = useMemo(() => {
-    const shortlistSet = new Set(interaction.shortlistedIds);
-    let list = allItems.filter((item) => {
-      if (interaction.viewMode === "shortlist" && !shortlistSet.has(item.id)) {
-        return false;
-      }
-      if (
-        interaction.activeCategoryFilter &&
-        item.category !== interaction.activeCategoryFilter
-      ) {
-        return false;
-      }
-      if (interaction.activeEnvFilter !== "all") {
-        const env = item.environment ?? item.indoorOutdoor ?? "general";
-        if (env !== interaction.activeEnvFilter) return false;
-      }
-      return true;
-    });
-
     if (interaction.sortBy === "distance" && hasDistances) {
-      list = list.slice().sort((a, b) => {
+      return allItems.slice().sort((a, b) => {
         const da = typeof a.distanceKm === "number" ? a.distanceKm : 9999;
         const db = typeof b.distanceKm === "number" ? b.distanceKm : 9999;
         return da - db;
       });
     }
-    return list;
-  }, [
-    allItems,
-    interaction.viewMode,
-    interaction.shortlistedIds,
-    interaction.activeCategoryFilter,
-    interaction.activeEnvFilter,
-    interaction.sortBy,
-    hasDistances,
-  ]);
+    return allItems;
+  }, [allItems, interaction.sortBy, hasDistances]);
 
   const visibleGeocoded = useMemo(
     () =>
@@ -606,18 +547,6 @@ export function CrossAppBriefing({
     });
   };
 
-  const setViewMode = (mode: PAppViewMode) => {
-    savePAppPreference("pappViewMode", mode);
-    updateInteraction((prev) => ({ ...prev, viewMode: mode }));
-  };
-
-  const setSortBy = (sortBy: string) => {
-    if (sortBy === "recommended" || sortBy === "distance") {
-      savePAppPreference("pappSortBy", sortBy);
-    }
-    updateInteraction((prev) => ({ ...prev, sortBy }));
-  };
-
   const dismissPaFeedback = () => {
     updateInteraction((prev) => {
       const next = { ...prev };
@@ -645,12 +574,7 @@ export function CrossAppBriefing({
     if (!hasExplicitComposition || !research.composition) return undefined;
     const base = research.composition;
     const hasMapBlock = base.blocks.some((b) => b.type === "spatial-map");
-    if (
-      interaction.viewMode === "map" &&
-      research.anchor &&
-      geocodedAll.length > 0 &&
-      !hasMapBlock
-    ) {
+    if (research.anchor && geocodedAll.length > 0 && !hasMapBlock) {
       return {
         ...base,
         layoutTopology: "split-explorer",
@@ -661,14 +585,10 @@ export function CrossAppBriefing({
   }, [
     hasExplicitComposition,
     research.composition,
-    interaction.viewMode,
     research.anchor,
     geocodedAll.length,
   ]);
-  const showSplitMap =
-    interaction.viewMode === "map" &&
-    Boolean(research.anchor) &&
-    geocodedAll.length > 0;
+  const showSplitMap = Boolean(research.anchor) && geocodedAll.length > 0;
 
   const detailStepperPool = visibleItems.length > 0 ? visibleItems : allItems;
   const detailIdx = detailItem
@@ -704,17 +624,6 @@ export function CrossAppBriefing({
       rec.summary || rec.highlights || "",
       title,
     );
-    const env = rec.environment ?? rec.indoorOutdoor;
-    const envLabel =
-      env === "indoor"
-        ? local("Indoor", "室内")
-        : env === "outdoor"
-          ? local("Outdoor", "户外")
-          : env === "mixed"
-            ? local("Mixed", "室内外")
-            : null;
-    const primarySourceUrl = rec.sources?.[0]?.url || rec.sourceUrl;
-    const primarySourceTitle = rec.sources?.[0]?.title || rec.sourceTitle || title;
 
     return (
       <article
@@ -725,11 +634,20 @@ export function CrossAppBriefing({
           (isStarred ? " starred" : "")
         }
         data-rec-id={rec.id}
+        tabIndex={0}
         onMouseEnter={() => setHoveredId(rec.id)}
         onMouseLeave={() =>
           setHoveredId((cur) => (cur === rec.id ? undefined : cur))
         }
+        onFocus={() => setHoveredId(rec.id)}
+        onBlur={() => setHoveredId((cur) => (cur === rec.id ? undefined : cur))}
         onClick={() => openDetailScreen(rec)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            openDetailScreen(rec);
+          }
+        }}
       >
         <div className="cabRecContent">
           <div className="cabRecTitleRow">
@@ -754,21 +672,22 @@ export function CrossAppBriefing({
                   toggleShortlist(rec.id);
                 }}
               >
-                <Star size={15} fill={isStarred ? "currentColor" : "none"} />
+                <Star size={14} fill={isStarred ? "currentColor" : "none"} />
               </button>
             </div>
           </div>
 
-          <div className="cabBadgeRow">
-            {distLabel && (
-              <span className="cabBadge dist">
-                <MapPin size={11.5} />
-                {distLabel}
-              </span>
-            )}
-            {envLabel && <span className="cabBadge env">{envLabel}</span>}
-            {fitLabel && <span className="cabBadge fit">{fitLabel}</span>}
-          </div>
+          {(distLabel || fitLabel) && (
+            <div className="cabBadgeRow">
+              {distLabel && (
+                <span className="cabBadge dist">
+                  <MapPin size={11.5} />
+                  {distLabel}
+                </span>
+              )}
+              {fitLabel && <span className="cabBadge fit">{fitLabel}</span>}
+            </div>
+          )}
 
           <p className="cabRecSummary">{cardSummary}</p>
 
@@ -785,47 +704,6 @@ export function CrossAppBriefing({
             ) : null;
           })()}
         </div>
-
-        <div className="cabRecActions" onClick={(e) => e.stopPropagation()}>
-          <button
-            type="button"
-            className="secondary cabActionBtn"
-            data-papp-open-detail={rec.id}
-            onClick={() => openDetailScreen(rec)}
-          >
-            <Info size={13} />
-            {local("Details", "详情")}
-          </button>
-          {hasCoord && research.anchor && (
-            <button
-              type="button"
-              className="secondary cabActionBtn"
-              data-papp-open-route={rec.id}
-              onClick={() => openRouteScreen(rec, travelMode)}
-            >
-              <Route size={13} />
-              {local("Route", "路线")}
-            </button>
-          )}
-          {primarySourceUrl && isSafeExternalHref(primarySourceUrl) && (
-            <button
-              type="button"
-              className="secondary cabActionBtn"
-              data-papp-open-reader={rec.id}
-              onClick={() =>
-                openReaderScreen(
-                  primarySourceUrl,
-                  primarySourceTitle,
-                  rec.detailHighlights?.join(" ") || cardSummary,
-                  rec.id,
-                )
-              }
-            >
-              <BookOpen size={13} />
-              {local("Read guide", "读攻略")}
-            </button>
-          )}
-        </div>
       </article>
     );
   };
@@ -838,31 +716,9 @@ export function CrossAppBriefing({
         <div className="cabSectionHead">
           <h2>
             <MapPin size={15} color="#11816a" />
-            {local("Map · ", "地图联动 · ")}
+            {local("Map · ", "位置分布 · ")}
             {research.anchor.label}
           </h2>
-          {selectedVenue && (
-            <div className="cabModeGroup">
-              {(
-                [
-                  ["driving", Car, local("Drive", "驾车")],
-                  ["cycling", Bike, local("Bike", "骑行")],
-                  ["walking", Footprints, local("Walk", "步行")],
-                ] as const
-              ).map(([m, Icon, lbl]) => (
-                <button
-                  key={m}
-                  type="button"
-                  className={travelMode === m ? "primary" : "secondary"}
-                  style={{ minHeight: 28, padding: "3px 9px", fontSize: 12 }}
-                  onClick={() => void computeRoute(selectedVenue, m)}
-                >
-                  <Icon size={13} />
-                  {lbl}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
 
         <CrossAppMapCanvas
@@ -871,270 +727,50 @@ export function CrossAppBriefing({
           selectedId={activeRouteItemId}
           hoveredId={hoveredId}
           shortlistedIds={interaction.shortlistedIds}
-          route={route}
           onSelectVenue={(v) => openDetailScreen(v)}
           onHoverVenue={setHoveredId}
         />
-
-        <div className="cabRouteBar">
-          {routeLoading ? (
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <LoaderCircle size={14} className="spin" />
-              {local("Calculating route…", "正在规划路线…")}
-            </span>
-          ) : route && selectedVenue ? (
-            <span>
-              <strong>
-                {research.anchor.label} →{" "}
-                {selectedVenue.title || selectedVenue.name}
-              </strong>
-              {" · "}
-              {formatDistanceLabel(route.distanceMeters)} ·{" "}
-              {formatDurationLabel(route.durationSeconds)}
-            </span>
-          ) : (
-            <span style={{ color: "var(--sub)" }}>
-              {local(
-                "Click a map pin for details, or click Route for full-screen navigation.",
-                "点击地图标记查看详情，点击「路线」进入全屏路线规划。",
-              )}
-            </span>
-          )}
-          {selectedVenue && (
-            <button
-              type="button"
-              className="secondary cabActionBtn"
-              onClick={() => openRouteScreen(selectedVenue, travelMode)}
-            >
-              <Route size={13} />
-              {local("Full route →", "全屏路线 →")}
-            </button>
-          )}
-        </div>
       </div>
     );
   };
 
-  const controlsBarNode =
-    allItems.length > 0 ? (
-      <div className="cabControlBar" data-papp-controls="true">
-        <div className="cabControlTop">
-          <div
-            className="cabSegmented"
-            role="tablist"
-            aria-label={local("View mode", "切换视图")}
-          >
-            <button
-              type="button"
-              role="tab"
-              data-papp-mode="cards"
-              aria-selected={interaction.viewMode === "cards"}
-              className={
-                "cabSegBtn" + (interaction.viewMode === "cards" ? " on" : "")
-              }
-              onClick={() => setViewMode("cards")}
-            >
-              <LayoutGrid size={13.5} />
-              {local("Cards", "精选卡片")}
-            </button>
-            {geocodedAll.length > 0 && (
-              <button
-                type="button"
-                role="tab"
-                data-papp-mode="map"
-                aria-selected={interaction.viewMode === "map"}
-                className={
-                  "cabSegBtn" + (interaction.viewMode === "map" ? " on" : "")
-                }
-                onClick={() => setViewMode("map")}
-              >
-                <MapIcon size={13.5} />
-                {local("Map", "地图联动")}
-              </button>
-            )}
-            <button
-              type="button"
-              role="tab"
-              data-papp-mode="shortlist"
-              aria-selected={interaction.viewMode === "shortlist"}
-              className={
-                "cabSegBtn" +
-                (interaction.viewMode === "shortlist" ? " on" : "")
-              }
-              onClick={() => setViewMode("shortlist")}
-            >
-              <Star size={13.5} />
-              {local("Shortlist", "已选候选")}
-              {shortlistCount > 0 && (
-                <span className="cabCountPill">{shortlistCount}</span>
-              )}
-            </button>
-          </div>
-
-          <div className="cabControlRight">
-            {shortlistCount >= 2 && (
-              <button
-                type="button"
-                className="primary cabActionBtn cabCompareLaunchBtn"
-                data-papp-open-compare=""
-                onClick={openCompareScreen}
-              >
-                <Columns2 size={13.5} />
-                {local(
-                  `Compare Selected (${shortlistCount}) →`,
-                  `对比已选 (${shortlistCount}) →`,
-                )}
-              </button>
-            )}
-
-            {hasDistances && (
-              <div className="cabSortWrap">
-                <ArrowUpDown size={13} color="var(--sub)" />
-                <button
-                  type="button"
-                  className={
-                    "cabChip" +
-                    (interaction.sortBy !== "distance" ? " on" : "")
-                  }
-                  data-papp-sort="recommended"
-                  onClick={() => setSortBy("recommended")}
-                >
-                  {local("Recommended", "综合推荐")}
-                </button>
-                <button
-                  type="button"
-                  className={
-                    "cabChip" +
-                    (interaction.sortBy === "distance" ? " on" : "")
-                  }
-                  data-papp-sort="distance"
-                  onClick={() => setSortBy("distance")}
-                >
-                  {local("Nearest", "距离最近")}
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {(categories.length > 1 || hasSpatialEnv) && (
-          <div className="cabFilterRow">
-            {categories.length > 1 && (
-              <div
-                className="cabChipGroup"
-                aria-label={local("Category filter", "分类筛选")}
-              >
-                <button
-                  type="button"
-                  className={
-                    "cabChip" + (!interaction.activeCategoryFilter ? " on" : "")
-                  }
-                  onClick={() =>
-                    updateInteraction((prev) => ({
-                      ...prev,
-                      activeCategoryFilter: "",
-                    }))
-                  }
-                >
-                  {local("All", "全部")} ({allItems.length})
-                </button>
-                {categories.map(([cat, count]) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    className={
-                      "cabChip" +
-                      (interaction.activeCategoryFilter === cat ? " on" : "")
-                    }
-                    onClick={() =>
-                      updateInteraction((prev) => ({
-                        ...prev,
-                        activeCategoryFilter:
-                          prev.activeCategoryFilter === cat ? "" : cat,
-                      }))
-                    }
-                  >
-                    {cat} ({count})
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {hasSpatialEnv && (
-              <div
-                className="cabChipGroup"
-                aria-label={local("Environment filter", "场景筛选")}
-              >
-                {(
-                  [
-                    ["all", local("Any setting", "不限室内外")],
-                    ["indoor", local("Indoor", "室内")],
-                    ["outdoor", local("Outdoor", "户外")],
-                    ["mixed", local("Mixed", "室内外")],
-                  ] as const
-                ).map(([envVal, label]) => (
-                  <button
-                    key={envVal}
-                    type="button"
-                    data-papp-env={envVal}
-                    className={
-                      "cabChip" +
-                      (interaction.activeEnvFilter === envVal ? " on" : "")
-                    }
-                    onClick={() =>
-                      updateInteraction((prev) => ({
-                        ...prev,
-                        activeEnvFilter: envVal,
-                      }))
-                    }
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-    ) : null;
-
+  // Only surface compact shortlist actions when the user has explicitly starred >= 2 items
   const shortlistBarNode =
-    interaction.viewMode === "shortlist" && shortlistCount > 0 ? (
-      <div className="cabShortlistBar">
+    shortlistCount >= 2 ? (
+      <div className="cabShortlistBar" data-papp-shortlist-bar="true">
         <span>
           <Compass size={14} color="#11816a" />
           {isZh
-            ? `已选 ${shortlistCount} 项候选，可并排对比或交给 PA 编排行程`
+            ? `已收藏 ${shortlistCount} 项，可并排对比或让 PA 进一步编排`
             : `${shortlistCount} shortlisted — compare side by side or ask PA to plan`}
         </span>
         <div className="cabShortlistBarBtns">
-          {shortlistCount >= 2 && (
-            <button
-              type="button"
-              className="secondary cabActionBtn"
-              onClick={openCompareScreen}
-            >
-              <Columns2 size={13} />
-              {local(
-                `Compare (${shortlistCount}) →`,
-                `并排对比 (${shortlistCount}) →`,
-              )}
-            </button>
-          )}
+          <button
+            type="button"
+            className="primary cabActionBtn"
+            data-papp-open-compare=""
+            onClick={openCompareScreen}
+          >
+            <Columns2 size={13} />
+            {local(
+              `Compare (${shortlistCount}) →`,
+              `并排对比 (${shortlistCount}) →`,
+            )}
+          </button>
           {onAskPa && (
             <button
               type="button"
-              className="primary cabActionBtn"
+              className="secondary cabActionBtn"
               onClick={() =>
                 onAskPa(
                   isZh
-                    ? "按我已选的候选项目，帮我规划一个顺路的下午加晚上行程并更新顶部建议"
-                    : "Plan an efficient itinerary from my shortlisted picks and update the banner summary",
+                    ? "按我已选的候选项目，帮我规划一个顺路的安排并更新顶部建议"
+                    : "Plan an efficient arrangement from my shortlisted picks and update the summary",
                 )
               }
             >
               <Send size={12.5} />
-              {local("Ask PA to plan itinerary", "让 PA 按已选安排行程")}
+              {local("Ask PA to plan", "让 PA 按已选安排")}
             </button>
           )}
         </div>
@@ -1298,27 +934,10 @@ export function CrossAppBriefing({
                 detailItemId={detailItem?.id}
                 hoveredId={hoveredId}
                 shortlistedIds={interaction.shortlistedIds}
-                travelMode={travelMode}
-                route={route}
-                routeLoading={routeLoading}
-                selectedVenue={selectedVenue}
-                controlsNode={controlsBarNode}
                 shortlistBarNode={shortlistBarNode}
                 onHover={setHoveredId}
                 onToggleShortlist={toggleShortlist}
                 onOpenDetail={openDetailScreen}
-                onOpenRoute={openRouteScreen}
-                onOpenReader={openReaderScreen}
-                onComputeRoute={(v, m) => void computeRoute(v, m)}
-                onResetAllFilters={() =>
-                  updateInteraction((prev) => ({
-                    ...prev,
-                    activeCategoryFilter: "",
-                    activeEnvFilter: "all",
-                    viewMode:
-                      prev.viewMode === "shortlist" ? "cards" : prev.viewMode,
-                  }))
-                }
               />
             </Suspense>
           ) : (
@@ -1458,53 +1077,19 @@ export function CrossAppBriefing({
                 </div>
               )}
 
-              {controlsBarNode}
               {shortlistBarNode}
 
               {allItems.length > 0 && (
                 <div className={showSplitMap ? "cabSplitLayout" : "cabMainStack"}>
                   <div className="cabCardsPane">
-                    {visibleItems.length > 0 ? (
-                      <div
-                        className={
-                          "cabRecGrid" + (showSplitMap ? " singleCol" : "")
-                        }
-                        data-cross-app-recommendations=""
-                      >
-                        {visibleItems.map((rec, idx) => renderCard(rec, idx))}
-                      </div>
-                    ) : (
-                      <div className="cabEmptyState">
-                        <p>
-                          {interaction.viewMode === "shortlist"
-                            ? local(
-                                "No shortlisted picks yet. Click ☆ on any card to shortlist it.",
-                                "暂无已选候选。点击任一卡片右上角的 ☆ 即可加入候选清单。",
-                              )
-                            : local(
-                                "No items match the current filters.",
-                                "当前筛选条件下暂无匹配项。",
-                              )}
-                        </p>
-                        <button
-                          type="button"
-                          className="secondary"
-                          onClick={() =>
-                            updateInteraction((prev) => ({
-                              ...prev,
-                              activeCategoryFilter: "",
-                              activeEnvFilter: "all",
-                              viewMode:
-                                prev.viewMode === "shortlist"
-                                  ? "cards"
-                                  : prev.viewMode,
-                            }))
-                          }
-                        >
-                          {local("Reset filters", "重置筛选")}
-                        </button>
-                      </div>
-                    )}
+                    <div
+                      className={
+                        "cabRecGrid" + (showSplitMap ? " singleCol" : "")
+                      }
+                      data-cross-app-recommendations=""
+                    >
+                      {visibleItems.map((rec, idx) => renderCard(rec, idx))}
+                    </div>
                   </div>
 
                   {showSplitMap && (

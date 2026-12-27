@@ -40,6 +40,96 @@ const jobSchema = z.strictObject({
   localDir: z.string().trim().min(1).max(1024).optional(),
 });
 export type Job = z.infer<typeof jobSchema>;
+
+/**
+ * Resolves the PApp surface ID that a job belongs to (`source` for follow-up runs,
+ * `shellTaskId` for optimistic newly created PApps).
+ */
+export function jobTargetTaskId(job: Pick<Job, "source" | "shellTaskId">): string {
+  return job.source || job.shellTaskId || "";
+}
+
+/**
+ * Returns true strictly when `job` targets the specific PApp `taskId`.
+ * On the Welcome / "+ 新建轻应用" screen (`taskId === ""`), always returns false
+ * so background PApp runs never leak into the new-PApp composer (R64).
+ */
+export function isJobForTask(
+  job: Pick<Job, "source" | "shellTaskId">,
+  taskId: string,
+): boolean {
+  return Boolean(taskId) && jobTargetTaskId(job) === taskId;
+}
+
+/**
+ * Projects composer running/queued state strictly scoped to `targetTaskId` (R64).
+ */
+export function selectScopedComposerState(
+  jobs: readonly Job[],
+  activeJobIds: ReadonlySet<string>,
+  targetTaskId: string,
+): {
+  runningJob: Job | undefined;
+  queuedJobs: Job[];
+  isBusy: boolean;
+} {
+  if (!targetTaskId) {
+    return { runningJob: undefined, queuedJobs: [], isBusy: false };
+  }
+  const scoped = jobs.filter((j) => isJobForTask(j, targetTaskId));
+  const runningJob = scoped.find((j) => activeJobIds.has(j.id));
+  const queuedJobs = scoped.filter((j) => j.id !== runningJob?.id);
+  return {
+    runningJob,
+    queuedJobs,
+    isBusy: Boolean(runningJob || queuedJobs.length > 0),
+  };
+}
+
+/**
+ * Picks the next runnable head job for each distinct PApp surface so independent
+ * PApps can build/run concurrently without aborting or blocking each other (R64),
+ * while multiple jobs targeting the same PApp stay strictly sequential.
+ */
+export function selectNextRunnableJobs(
+  jobs: readonly Job[],
+  activeJobIds: ReadonlySet<string>,
+  opts: {
+    ready: boolean;
+    paused: boolean;
+    hasReview: boolean;
+    resolvingReview: boolean;
+    revisionJobId?: string;
+  },
+): Job[] {
+  if (!opts.ready || opts.paused || opts.hasReview || opts.resolvingReview) {
+    return [];
+  }
+  const busyTargets = new Set<string>();
+  let hasActiveCoordination = false;
+  for (const j of jobs) {
+    if (activeJobIds.has(j.id)) {
+      busyTargets.add(jobTargetTaskId(j));
+      if (j.coordination) hasActiveCoordination = true;
+    }
+  }
+  const runnable: Job[] = [];
+  for (const j of jobs) {
+    if (activeJobIds.has(j.id)) continue;
+    const target = jobTargetTaskId(j);
+    if (busyTargets.has(target)) continue;
+    if (opts.revisionJobId && j.id === opts.revisionJobId) {
+      busyTargets.add(target);
+      continue;
+    }
+    if (j.coordination && hasActiveCoordination) continue;
+    busyTargets.add(target);
+    if (j.coordination) hasActiveCoordination = true;
+    runnable.push(j);
+  }
+  return runnable;
+}
+
 export const queueKey = scoped("personal-agent.outbox.1");
 export function recoverQueue(): Job[] {
   try {
@@ -266,7 +356,7 @@ export function commitRun(
   if (shouldFocusResult && result.active) {
     openTask(next, result.active);
   }
-  if (!job.source) next.question = result.question;
+  if (!job.source && shouldFocusResult) next.question = result.question;
   recordTurn(next, base, result, job);
   const committedTarget = next.tasks.find((t) => t.id === result.active);
   if (committedTarget && !committedTarget.archived) {

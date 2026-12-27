@@ -131,6 +131,31 @@ export function dedupeCardTags(
   return kept;
 }
 
+export const MIN_CARD_IMAGE_WIDTH = 180;
+export const MIN_CARD_IMAGE_HEIGHT = 110;
+export const MAX_CARD_IMAGE_ASPECT = 3.6;
+export const MIN_CARD_IMAGE_ASPECT = 1 / 2.5;
+
+/**
+ * Client-side secondary natural-dimension gate (R65): collapses tracking pixels,
+ * tiny icons, and extreme ribbon banners cleanly to 0px when loaded in `<img>`.
+ */
+export function isAcceptableLoadedImage(img: {
+  naturalWidth: number;
+  naturalHeight: number;
+}): boolean {
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w < MIN_CARD_IMAGE_WIDTH || h < MIN_CARD_IMAGE_HEIGHT) {
+    return false;
+  }
+  const aspect = w / h;
+  if (aspect > MAX_CARD_IMAGE_ASPECT || aspect < MIN_CARD_IMAGE_ASPECT) {
+    return false;
+  }
+  return true;
+}
+
 /**
  * Returns true when `candidate` merely echoes the user's raw prompt/query.
  */

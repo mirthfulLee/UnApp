@@ -149,7 +149,7 @@ export const english: Record<string, string> = {
   新目标: "New goal",
   任务指令: "Task instruction",
   "添加字段：成员": "Add field: Member",
-  "描述要调整的布局、字段或统计": "Describe layout, field or metric changes",
+  "继续追问，或补充你的偏好…": "Ask a follow-up or share your preferences…",
   "新目标，例如：查看预算表格": "New goal, e.g. show the budget spreadsheet",
   "例如：添加待办，整理会议纪要": "For example: Add todo: Prepare notes",
   停止生成: "Stop generating",

@@ -82,11 +82,6 @@ export const pappItemOutlineSchema = z.strictObject({
 });
 
 export const pappSurfaceStateSchema = z.strictObject({
-  activeCategoryFilter: z
-    .string()
-    .max(28)
-    .refine((v) => !CONTROL_MARKUP_RE.test(v), "Control characters or markup forbidden"),
-  activeEnvFilter: z.enum(["all", "indoor", "outdoor", "mixed"]),
   sortBy: safeShortText(32),
   viewMode: z.enum(["cards", "map", "shortlist"]),
   shortlistedItems: z
@@ -389,8 +384,6 @@ function buildPAppSurfaceState(
       : undefined;
 
   return {
-    activeCategoryFilter: redactSensitiveText(interaction.activeCategoryFilter, 28),
-    activeEnvFilter: interaction.activeEnvFilter,
     sortBy: redactSensitiveText(interaction.sortBy || "recommended", 32) || "recommended",
     viewMode: interaction.viewMode,
     shortlistedItems,

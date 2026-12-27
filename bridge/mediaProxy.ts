@@ -4,8 +4,10 @@ import type {
   CrossAppPrefetchedData,
   ResearchVenueRecommendation,
 } from "../src/crossAppResearchTypes.ts";
-import { inferVisualMotif } from "./pappLlmSchemas.ts";
-import { normalizeCandidateImageUrl } from "./pluginDrivers/htmlExtract.ts";
+import {
+  hasAcceptableImageDimensions,
+  normalizeCandidateImageUrl,
+} from "./pluginDrivers/htmlExtract.ts";
 import {
   PluginDriverError,
   assertSafeExternalUrl,
@@ -329,6 +331,73 @@ export async function handleMediaImageRoute(
   }
 }
 
+const WIKI_GENERIC_TITLE_RE =
+  /^(?:list of|category:|template:|portal:|file:|wikipedia:|help:|special:|disambiguation)|(?:列表|消歧义|分类:|模板:|索引)$/i;
+
+function normalizeEntityTitle(raw: string): string {
+  return raw
+    .normalize("NFKC")
+    .replace(/\s*[（(][^）)]{1,40}[）)]\s*/g, " ")
+    .toLowerCase()
+    .replace(/[\s\p{P}\p{S}]+/gu, "")
+    .trim();
+}
+
+/**
+ * Domain-agnostic strict entity-title alignment check for encyclopedia thumbnails (R65).
+ * Prevents attaching a generic parent institution emblem, city map, or broad category
+ * photo to a specific sub-venue or distinct candidate item.
+ */
+export function isAlignedWikipediaEntityTitle(
+  query: string,
+  pageTitle: string,
+): boolean {
+  const rawTitle = pageTitle.trim();
+  if (!rawTitle || WIKI_GENERIC_TITLE_RE.test(rawTitle)) return false;
+
+  const qNorm = normalizeEntityTitle(query);
+  const pNorm = normalizeEntityTitle(rawTitle);
+  if (qNorm.length < 2 || pNorm.length < 2) return false;
+  if (qNorm === pNorm) return true;
+
+  // Allow pageTitle to be slightly more specific than query (e.g. "West Lake" -> "West Lake, Hangzhou")
+  if (pNorm.includes(qNorm) && qNorm.length / pNorm.length >= 0.55) {
+    return true;
+  }
+
+  // If query is qualified ("<Parent> <SubEntity>"), require the pageTitle to match
+  // the full query OR the specific tail sub-entity — NEVER just the parent prefix!
+  const parts = query
+    .trim()
+    .split(/[\s·\-—–/|]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (parts.length >= 2) {
+    // Reject if pageTitle only matches the parent prefix (not the specific tail sub-entity)
+    if (qNorm.startsWith(pNorm) && !qNorm.endsWith(pNorm)) {
+      return false;
+    }
+    // Accept when pageTitle specifically matches the tail sub-entity (e.g. "<Parent> Lakeside Hall" -> "Lakeside Hall")
+    if (pNorm.length >= 4 && qNorm.endsWith(pNorm)) {
+      return true;
+    }
+    const tailNorm = normalizeEntityTitle(parts[parts.length - 1]);
+    if (
+      tailNorm.length >= 3 &&
+      (pNorm === tailNorm || (pNorm.includes(tailNorm) && tailNorm.length / pNorm.length >= 0.55))
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  // Single-phrase query: allow minor suffix trimming only when overlap is very high (>= 78%)
+  if (qNorm.includes(pNorm) && pNorm.length / qNorm.length >= 0.78) {
+    return true;
+  }
+  return false;
+}
+
 async function fetchWikipediaThumbnail(
   query: string,
   lang: "zh" | "en",
@@ -337,14 +406,20 @@ async function fetchWikipediaThumbnail(
   const clean = query.trim().slice(0, 80);
   if (clean.length < 2) return undefined;
   const url = resolvePluginEndpoint(
-    `https://${lang}.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(clean)}&gsrlimit=1&prop=pageimages&piprop=thumbnail&pithumbsize=640&format=json&utf8=1`,
+    `https://${lang}.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(clean)}&gsrlimit=2&prop=pageimages&piprop=thumbnail&pithumbsize=640&format=json&utf8=1`,
     `/wiki/pageimages?lang=${lang}&q=${encodeURIComponent(clean)}`,
     opts.env,
   );
   try {
     const { data } = await safeFetchJson<{
       query?: {
-        pages?: Record<string, { thumbnail?: { source?: string } }>;
+        pages?: Record<
+          string,
+          {
+            title?: string;
+            thumbnail?: { source?: string; width?: number; height?: number };
+          }
+        >;
       };
     }>(url, {
       signal: opts.signal,
@@ -354,6 +429,10 @@ async function fetchWikipediaThumbnail(
     });
     const pages = data.query?.pages ? Object.values(data.query.pages) : [];
     for (const p of pages) {
+      if (p.title && !isAlignedWikipediaEntityTitle(clean, p.title)) continue;
+      if (!hasAcceptableImageDimensions(p.thumbnail?.width, p.thumbnail?.height)) {
+        continue;
+      }
       const candidate = normalizeCandidateImageUrl(p.thumbnail?.source);
       if (candidate) return candidate;
     }
@@ -364,9 +443,10 @@ async function fetchWikipediaThumbnail(
 }
 
 /**
- * Concurrently enriches items missing an `imageUrl` via keyless Wikipedia `pageimages`
- * API (<= 2.5s budget, never blocks main flow), guarantees every item has a semantic
- * `visualMotif`, and signs all external image URLs through `/api/media/image`.
+ * Concurrently enriches items missing an `imageUrl` via strictly entity-aligned
+ * keyless Wikipedia `pageimages` API (<= 2.5s budget, never blocks main flow),
+ * and signs only verified high-reference-value image URLs through `/api/media/image`.
+ * Images are strictly optional — items without a verified photo omit `imageUrl`.
  */
 export async function enrichAndSignPAppImages(
   items: readonly ResearchVenueRecommendation[],
@@ -390,11 +470,7 @@ export async function enrichAndSignPAppImages(
   let lookupsUsed = 0;
   return await Promise.all(
     items.map(async (item): Promise<ResearchVenueRecommendation> => {
-      const visualMotif =
-        item.visualMotif ??
-        inferVisualMotif(`${item.title ?? item.name} ${item.category} ${item.summary ?? ""}`);
-
-      let rawImg = item.imageUrl;
+      let rawImg = item.imageUrl ? normalizeCandidateImageUrl(item.imageUrl) : undefined;
       if (!rawImg && !offline && lookupsUsed < maxLookup) {
         lookupsUsed += 1;
         const primaryLang: "zh" | "en" = /[\u4e00-\u9fff]/.test(item.title || item.name)
@@ -416,18 +492,18 @@ export async function enrichAndSignPAppImages(
       }
 
       const signedImg = rawImg ? signMediaImageUrl(rawImg, env) : undefined;
-      return {
-        ...item,
-        visualMotif,
-        ...(signedImg ? { imageUrl: signedImg } : {}),
-      };
+      const next: ResearchVenueRecommendation = { ...item };
+      if (signedImg) next.imageUrl = signedImg;
+      else delete next.imageUrl;
+      return next;
     }),
   );
 }
 
 /**
- * Signs all external image URLs inside a `CrossAppPrefetchedData` payload
- * (recommendations, guides, and hero-spotlight cover) for safe proxy loading.
+ * Signs verified external image URLs inside a `CrossAppPrefetchedData` payload
+ * (recommendations, guides, and explicit hero-spotlight covers) for safe proxy loading.
+ * Drops low-reference-value image URLs cleanly without fabricating fallbacks.
  */
 export function signResearchMediaUrls(
   prefetched: CrossAppPrefetchedData,
@@ -435,23 +511,18 @@ export function signResearchMediaUrls(
 ): CrossAppPrefetchedData {
   const recommendations = prefetched.recommendations.map((rec) => {
     const signed = rec.imageUrl ? signMediaImageUrl(rec.imageUrl, env) : undefined;
-    return {
-      ...rec,
-      visualMotif:
-        rec.visualMotif ??
-        inferVisualMotif(`${rec.title ?? rec.name} ${rec.category} ${rec.summary ?? ""}`),
-      ...(signed ? { imageUrl: signed } : {}),
-    };
+    const next: ResearchVenueRecommendation = { ...rec };
+    if (signed) next.imageUrl = signed;
+    else delete next.imageUrl;
+    return next;
   });
 
   const guides = prefetched.guides.map((g) => {
     const signed = g.imageUrl ? signMediaImageUrl(g.imageUrl, env) : undefined;
-    return signed ? { ...g, imageUrl: signed } : g;
+    if (signed) return { ...g, imageUrl: signed };
+    const { imageUrl: _drop, ...rest } = g;
+    return rest;
   });
-
-  const firstImg =
-    recommendations.find((r) => r.imageUrl)?.imageUrl ??
-    guides.find((g) => g.imageUrl)?.imageUrl;
 
   const composition = prefetched.composition
     ? {
@@ -460,8 +531,10 @@ export function signResearchMediaUrls(
           if (block.type !== "hero-spotlight") return block;
           const signedCover = block.coverImageUrl
             ? signMediaImageUrl(block.coverImageUrl, env)
-            : firstImg;
-          return signedCover ? { ...block, coverImageUrl: signedCover } : block;
+            : undefined;
+          if (signedCover) return { ...block, coverImageUrl: signedCover };
+          const { coverImageUrl: _drop, ...rest } = block;
+          return rest;
         }),
       }
     : undefined;

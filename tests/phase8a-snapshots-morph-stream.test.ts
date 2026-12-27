@@ -123,8 +123,6 @@ function makeSampleResearch(): CrossAppPrefetchedData {
     guides: [],
     sources: [],
     interactionState: {
-      activeCategoryFilter: "",
-      activeEnvFilter: "all",
       sortBy: "recommended",
       viewMode: "cards",
       shortlistedIds: ["kerry-center", "tianmuli"],

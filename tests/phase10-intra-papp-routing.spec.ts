@@ -360,18 +360,18 @@ test.describe("Intra-PApp Multi-Page Router (Back/Forward History Stack, Dedicat
     await expect(briefing.locator('[data-papp-screen="home"]')).toBeVisible({ timeout: 10_000 });
     // Route bar stays hidden at root with no history
     await expect(briefing.locator("[data-papp-route-bar]")).toHaveCount(0);
-    // ZERO inline bottom detail or route box on Home
+    // ZERO inline bottom detail drawer or portal filter console on Home
     await expect(briefing.locator(".cabDetailDrawer")).toHaveCount(0);
-    await expect(briefing.locator("[data-cross-app-map]")).toHaveCount(0);
-
-    // Filter to Indoor (2 cards) and shortlist Kerry Center on Home
-    await briefing.locator('[data-papp-env="indoor"]').click();
-    await expect(briefing.locator(".cabRecCard")).toHaveCount(2);
+    await expect(briefing.locator("[data-papp-controls]")).toHaveCount(0);
+    // All 3 curated cards visible immediately; shortlist Kerry Center on Home
+    await expect(briefing.locator(".cabRecCard")).toHaveCount(3);
     await briefing.locator('[data-papp-shortlist-toggle="kerry-center"]').click();
-    await expect(briefing.locator('[data-papp-mode="shortlist"] .cabCountPill')).toHaveText("1");
+    await expect(
+      briefing.locator('[data-papp-shortlist-toggle="kerry-center"]'),
+    ).toHaveAttribute("aria-pressed", "true");
 
-    // 1) Home -> Detail Screen
-    await briefing.locator('[data-papp-open-detail="kerry-center"]').click();
+    // 1) Home -> Detail Screen (direct card click)
+    await briefing.locator('[data-rec-id="kerry-center"]').click();
     const detailScreen = briefing.locator('[data-papp-screen="detail"]');
     await expect(detailScreen).toBeVisible();
     await expect(detailScreen).toHaveAttribute("data-papp-detail-id", "kerry-center");
@@ -405,11 +405,13 @@ test.describe("Intra-PApp Multi-Page Router (Back/Forward History Stack, Dedicat
     await page.keyboard.press("Alt+ArrowLeft");
     await expect(briefing.locator('[data-papp-screen="detail"]')).toBeVisible();
 
-    // Back again via Meta+[ -> returns to Home with Indoor filter (2 cards) & shortlist (1) 100% intact!
+    // Back again via Meta+[ -> returns to Home with all 3 cards & shortlist intact!
     await page.keyboard.press("Meta+[");
     await expect(briefing.locator('[data-papp-screen="home"]')).toBeVisible();
-    await expect(briefing.locator(".cabRecCard")).toHaveCount(2);
-    await expect(briefing.locator('[data-papp-mode="shortlist"] .cabCountPill')).toHaveText("1");
+    await expect(briefing.locator(".cabRecCard")).toHaveCount(3);
+    await expect(
+      briefing.locator('[data-papp-shortlist-toggle="kerry-center"]'),
+    ).toHaveAttribute("aria-pressed", "true");
     await expect(routeBar).toBeVisible();
     await expect(routeBar.locator("[data-papp-nav-back]")).toBeDisabled();
     await expect(routeBar.locator("[data-papp-nav-forward]")).toBeEnabled();

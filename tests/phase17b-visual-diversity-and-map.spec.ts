@@ -3,15 +3,57 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { deflateSync } from "node:zlib";
 
 const PORT = Number(process.env.UNAPP_PHASE17B_PORT?.trim() || "4386");
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 
-// Minimal valid 2x2 warm-amber PNG (base64) served for mocked /api/media/image good URLs
-const VALID_PNG_BYTES = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEklEQVR42mP8z8DwnwEIGBgAAA/AAf8R7b9JAAAAAElFTkSuQmCC",
-  "base64",
-);
+function crc32(buf: Buffer): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i += 1) {
+    c ^= buf[i];
+    for (let k = 0; k < 8; k += 1) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function makePngChunk(type: string, data: Buffer): Buffer {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const typeBuf = Buffer.from(type, "ascii");
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
+  return Buffer.concat([len, typeBuf, data, crc]);
+}
+
+function makeSolidPng(width: number, height: number, rgb: [number, number, number] = [230, 155, 76]): Buffer {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // RGB
+  const rowSize = 1 + width * 3;
+  const raw = Buffer.alloc(rowSize * height);
+  for (let y = 0; y < height; y += 1) {
+    const off = y * rowSize;
+    raw[off] = 0;
+    for (let x = 0; x < width; x += 1) {
+      raw[off + 1 + x * 3] = rgb[0];
+      raw[off + 2 + x * 3] = rgb[1];
+      raw[off + 3 + x * 3] = rgb[2];
+    }
+  }
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  return Buffer.concat([
+    sig,
+    makePngChunk("IHDR", ihdr),
+    makePngChunk("IDAT", deflateSync(raw)),
+    makePngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+// Valid 240x150 warm-amber PNG served for mocked /api/media/image good URLs (passes R65 >= 180x110 gate)
+const VALID_PNG_BYTES = makeSolidPng(240, 150);
 
 async function waitForServer(url: string, timeoutMs = 20_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -553,13 +595,10 @@ test.describe("Phase 17B: Visual Diversity, Art Covers, Zero Prompt Echo, Compan
       .allTextContents();
     expect(card1Tags).toEqual(["#包厢充足", "#人均65"]);
 
-    // Card 2 (404 broken image) & Card 3 (no image) smoothly render SVG VisualMotifCover with zero broken <img>
-    await expect(
-      briefing.locator('[data-rec-id="venue-2"] [data-visual-motif-cover="dining"]'),
-    ).toBeVisible();
-    await expect(
-      briefing.locator('[data-rec-id="venue-3"] [data-visual-motif-cover="dining"]'),
-    ).toBeVisible();
+    // Card 2 (404 broken image) & Card 3 (no image) cleanly collapse media slot to 0px with zero placeholder covers (R65)
+    await expect(briefing.locator("[data-visual-motif-cover]")).toHaveCount(0);
+    await expect(briefing.locator('[data-rec-id="venue-2"] .pappCardMedia')).toHaveCount(0);
+    await expect(briefing.locator('[data-rec-id="venue-3"] .pappCardMedia')).toHaveCount(0);
 
     // Spatial map is visible side-by-side and renders numbered pins + collision-avoided labels
     const mapContainer = briefing.locator("[data-cross-app-map]");

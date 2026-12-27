@@ -211,7 +211,80 @@ export function stripLeadGenParagraphs(paragraphs: readonly string[]): {
 }
 
 const BAD_IMAGE_URL_RE =
-  /(?:\.svg(?:$|[?#])|\/favicon|favicon\.ico|apple-touch-icon|\/logo(?:[._/-]|$)|site[-_]?logo|brand[-_]?logo|\/avatar|default[-_]?avatar|\/icon(?:s)?\/|sprite|1x1|pixel\.gif|spacer\.gif|blank\.gif|transparent\.png|tracking|analytics|beacon|doubleclick|googlesyndication|qrcode|qr[-_]?code|wx[-_]?qr|placeholder)/i;
+  /(?:\.svg(?:$|[?#]|\.(?:png|jpe?g|webp|gif))|\/favicon|favicon\.ico|apple-touch-icon|(?:^|[/._-])(?:logo|site[-_]?logo|brand[-_]?logo|avatar|default[-_]?avatar|icon|icons|sprite|placeholder|default[-_]?(?:img|image|cover|share|thumb)|no[-_]?(?:image|photo|pic)|nopic|missing[-_]?(?:img|image)|share[-_]?(?:img|image|card|banner|logo)|og[-_]?(?:default|share|logo)|social[-_]?(?:share|card)|brand[-_]?(?:mark|banner|cover)|qrcode|qr[-_]?code|wx[-_]?qr|watermark|emblem|seal|badge|crest|coat[-_]?of[-_]?arms|flag[-_]?of|locator[-_]?map|location[-_]?map|map[-_]?of|blank|spacer|pixel|tracking|analytics|beacon|doubleclick|googlesyndication|banner[-_]?ad|advert|loading|spinner)(?:[/._-]|$)|1x1|transparent\.png)/i;
+
+const URL_DIM_PAIR_RE = /(?:^|[/._=-])(\d{2,4})x(\d{2,4})(?:[/._&-]|$)/i;
+const URL_PX_THUMB_RE = /\/(\d{2,4})px-/i;
+
+export function hasAcceptableImageDimensions(
+  width?: number,
+  height?: number,
+  opts: { minWidth?: number; minHeight?: number; maxAspect?: number; minAspect?: number } = {},
+): boolean {
+  const minW = opts.minWidth ?? 200;
+  const minH = opts.minHeight ?? 120;
+  const maxAspect = opts.maxAspect ?? 3.5;
+  const minAspect = opts.minAspect ?? 1 / 2.5;
+  const hasW = typeof width === "number" && Number.isFinite(width) && width > 0;
+  const hasH = typeof height === "number" && Number.isFinite(height) && height > 0;
+  if (hasW && width < minW) return false;
+  if (hasH && height < minH) return false;
+  if (hasW && hasH) {
+    const ratio = width / height;
+    if (ratio > maxAspect || ratio < minAspect) return false;
+  }
+  return true;
+}
+
+/**
+ * Domain-agnostic reference-value gate (R65): rejects generic site logos, icons,
+ * favicons, avatars, QR codes, watermarks, vector emblems (.svg / .svg.png),
+ * flags/seals/badges, default share banners, tiny images (< 200x120), and
+ * extreme ribbon aspect ratios (> 3.5:1 or < 1:2.5).
+ */
+export function isLowReferenceValueImageUrl(href: string): boolean {
+  if (!href || href.length > 1024) return true;
+  let parsed: URL;
+  try {
+    parsed = new URL(href);
+  } catch {
+    return true;
+  }
+  const pathAndQuery = `${parsed.pathname}${parsed.search}`;
+  if (BAD_IMAGE_URL_RE.test(pathAndQuery) || BAD_IMAGE_URL_RE.test(href)) {
+    return true;
+  }
+
+  // Check explicit WxH hints in pathname or query params
+  const pairMatch = pathAndQuery.match(URL_DIM_PAIR_RE);
+  if (pairMatch) {
+    const w = Number(pairMatch[1]);
+    const h = Number(pairMatch[2]);
+    if (!hasAcceptableImageDimensions(w, h)) return true;
+  }
+  const pxMatch = parsed.pathname.match(URL_PX_THUMB_RE);
+  if (pxMatch) {
+    const px = Number(pxMatch[1]);
+    if (Number.isFinite(px) && px > 0 && px < 200) return true;
+  }
+
+  const qW = Number(parsed.searchParams.get("w") ?? parsed.searchParams.get("width"));
+  const qH = Number(parsed.searchParams.get("h") ?? parsed.searchParams.get("height"));
+  if (
+    (Number.isFinite(qW) && qW > 0) ||
+    (Number.isFinite(qH) && qH > 0)
+  ) {
+    if (
+      !hasAcceptableImageDimensions(
+        Number.isFinite(qW) && qW > 0 ? qW : undefined,
+        Number.isFinite(qH) && qH > 0 ? qH : undefined,
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export function normalizeCandidateImageUrl(
   rawUrl: unknown,
@@ -233,15 +306,15 @@ export function normalizeCandidateImageUrl(
     return undefined;
   }
   const href = resolved.href;
-  if (href.length > 1024 || BAD_IMAGE_URL_RE.test(href)) return undefined;
+  if (isLowReferenceValueImageUrl(href)) return undefined;
   return href;
 }
 
 /**
- * Extracts a clean, high-signal raster cover image URL from an HTML document:
+ * Extracts a clean, high-reference-value raster cover image URL from an HTML document:
  * og:image / twitter:image -> JSON-LD image/thumbnailUrl -> first substantive body <img>.
- * Automatically resolves relative URLs and filters out SVG, favicons, logos, avatars,
- * 1x1 tracking pixels, and tiny icons.
+ * Automatically resolves relative URLs and filters out SVG/vector emblems, favicons,
+ * logos, avatars, seals/badges, tiny images (< 200x120), and ribbon banners.
  */
 export function extractPrimaryImageUrl(
   html: string,
@@ -250,14 +323,22 @@ export function extractPrimaryImageUrl(
   precomputedJsonLd?: readonly Record<string, unknown>[],
 ): string | undefined {
   const meta = precomputedMeta ?? extractOpenGraphMeta(html);
-  for (const key of [
-    "og:image:secure_url",
-    "og:image",
-    "twitter:image:src",
-    "twitter:image",
-  ]) {
-    const candidate = normalizeCandidateImageUrl(meta[key], baseUrl);
-    if (candidate) return candidate;
+  const ogW = Number(meta["og:image:width"]);
+  const ogH = Number(meta["og:image:height"]);
+  const ogDimsOk = hasAcceptableImageDimensions(
+    Number.isFinite(ogW) && ogW > 0 ? ogW : undefined,
+    Number.isFinite(ogH) && ogH > 0 ? ogH : undefined,
+  );
+  if (ogDimsOk) {
+    for (const key of [
+      "og:image:secure_url",
+      "og:image",
+      "twitter:image:src",
+      "twitter:image",
+    ]) {
+      const candidate = normalizeCandidateImageUrl(meta[key], baseUrl);
+      if (candidate) return candidate;
+    }
   }
 
   const jsonLds = precomputedJsonLd ?? extractJsonLdObjects(html);
@@ -273,6 +354,9 @@ export function extractPrimaryImageUrl(
     }
     if (typeof val === "object") {
       const rec = val as Record<string, unknown>;
+      const w = asNumber(rec.width);
+      const h = asNumber(rec.height);
+      if (!hasAcceptableImageDimensions(w, h)) return undefined;
       return pickFromLdVal(rec.url ?? rec.contentUrl ?? rec.thumbnailUrl);
     }
     return undefined;
@@ -296,10 +380,13 @@ export function extractPrimaryImageUrl(
     const attrs = m[1];
     const widthMatch = attrs.match(/\bwidth\s*=\s*["']?(\d{1,4})/i);
     const heightMatch = attrs.match(/\bheight\s*=\s*["']?(\d{1,4})/i);
-    if (widthMatch && Number(widthMatch[1]) > 0 && Number(widthMatch[1]) < 120) continue;
-    if (heightMatch && Number(heightMatch[1]) > 0 && Number(heightMatch[1]) < 80) continue;
+    const w = widthMatch ? Number(widthMatch[1]) : undefined;
+    const h = heightMatch ? Number(heightMatch[1]) : undefined;
+    if (!hasAcceptableImageDimensions(w, h)) continue;
     const cls = attrs.match(/\b(?:class|id|alt)\s*=\s*["']([^"']*)["']/i)?.[1] ?? "";
-    if (/avatar|logo|icon|emoji|badge|qr|advert|banner-sm/i.test(cls)) continue;
+    if (/avatar|logo|icon|emoji|badge|emblem|seal|brand|share|watermark|placeholder|qr|advert|banner/i.test(cls)) {
+      continue;
+    }
     const src =
       attrs.match(/\b(?:data-original|data-src|data-lazy-src|src)\s*=\s*["']([^"']+)["']/i)?.[1] ??
       "";

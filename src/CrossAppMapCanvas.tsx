@@ -169,9 +169,10 @@ export function CrossAppMapCanvas({
   // Fit bounds ONLY when anchor, venue coordinates, or route geometry actually change
   const boundsSig = useMemo(() => {
     const pts = pinMetas.map((m) => `${m.lat.toFixed(5)},${m.lng.toFixed(5)}`).join("|");
-    const routeSig = route
-      ? `${route.mode}:${route.distanceMeters}:${route.geometry.length}`
-      : "";
+    const routeSig =
+      route && Array.isArray(route.geometry)
+        ? `${route.mode}:${route.distanceMeters}:${route.geometry.length}`
+        : "";
     return `${pts}#${routeSig}#${defaultZoom ?? ""}`;
   }, [pinMetas, route, defaultZoom]);
 
@@ -179,7 +180,7 @@ export function CrossAppMapCanvas({
     const map = mapRef.current;
     if (!map) return;
     const bounds: [number, number][] = pinMetas.map((m) => [m.lat, m.lng]);
-    if (route && route.geometry.length >= 2) {
+    if (route && Array.isArray(route.geometry) && route.geometry.length >= 2) {
       for (const pt of route.geometry) bounds.push(pt);
     }
     map.invalidateSize({ animate: false });
@@ -208,7 +209,7 @@ export function CrossAppMapCanvas({
     layer.clearLayers();
     markersRef.current.clear();
 
-    if (route && route.geometry.length >= 2) {
+    if (route && Array.isArray(route.geometry) && route.geometry.length >= 2) {
       const color =
         MODE_COLOR[
           route.mode === "walking" || route.mode === "cycling"

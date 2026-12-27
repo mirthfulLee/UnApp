@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   Bike,
   BookOpen,
@@ -25,6 +25,7 @@ import type {
   ResearchVenueRecommendation,
 } from "./crossAppResearchTypes.ts";
 import { sanitizeCardMicroCopy } from "./pappContract.ts";
+import { isAcceptableLoadedImage, resolvePAppMediaUrl } from "./pappMedia.ts";
 import type {
   ArticleDetailResult,
   RoutePlanResult,
@@ -83,6 +84,15 @@ export function CrossAppDetailScreen({
     : item.sourceUrl
       ? [{ title: item.sourceTitle || title, url: item.sourceUrl }]
       : [];
+  const resolvedPhoto = useMemo(
+    () => resolvePAppMediaUrl(item.imageUrl),
+    [item.imageUrl],
+  );
+  const [photoDismissed, setPhotoDismissed] = useState(false);
+  useEffect(() => {
+    setPhotoDismissed(false);
+  }, [resolvedPhoto]);
+  const showDetailPhoto = Boolean(resolvedPhoto && !photoDismissed);
 
   return (
     <article
@@ -158,6 +168,23 @@ export function CrossAppDetailScreen({
       </header>
 
       <div className="cabDetailBody">
+        {showDetailPhoto && (
+          <div className="cabDetailMedia" data-papp-detail-media="true">
+            <img
+              src={resolvedPhoto}
+              alt={title}
+              loading="lazy"
+              decoding="async"
+              className="cabDetailImg"
+              onError={() => setPhotoDismissed(true)}
+              onLoad={(e) => {
+                if (!isAcceptableLoadedImage(e.currentTarget)) {
+                  setPhotoDismissed(true);
+                }
+              }}
+            />
+          </div>
+        )}
         <p className="cabDetailLead">{summary}</p>
 
         {item.tags && item.tags.length > 0 && (

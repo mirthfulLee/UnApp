@@ -677,15 +677,6 @@ export function ShoppingDrilldownView({
                         />
                         {isSelected ? local("Comparing", "已选对比") : local("Compare", "加入对比")}
                       </label>
-                      <button
-                        type="button"
-                        className="secondary"
-                        style={{ minHeight: 30, padding: "4px 10px", fontSize: 12 }}
-                        onClick={() => openDetail(item)}
-                      >
-                        {local("Details", "看详情")}
-                        <ChevronRight size={13} />
-                      </button>
                     </div>
                   </article>
                 );
