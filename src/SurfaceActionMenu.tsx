@@ -208,7 +208,7 @@ export function SurfaceActionMenu({
                 onClick={() => runAndClose(onFork)}
               >
                 <GitBranch size={15} />
-                <span>{local("Fork PApp", "分叉此 PApp")}</span>
+                <span>{local("Fork PApp", "分叉此轻应用")}</span>
               </button>
               <button
                 type="button"
@@ -232,7 +232,7 @@ export function SurfaceActionMenu({
                 onClick={() => runAndClose(onShare)}
               >
                 <Share2 size={15} />
-                <span>{local("Share PApp", "分享此 PApp")}</span>
+                <span>{local("Share PApp", "分享此轻应用")}</span>
               </button>
               <button
                 type="button"
@@ -266,7 +266,7 @@ export function SurfaceActionMenu({
                 onClick={() => runAndClose(onDelete)}
               >
                 <Trash2 size={15} />
-                <span>{local("Delete PApp", "删除此 PApp")}</span>
+                <span>{local("Delete PApp", "删除此轻应用")}</span>
               </button>
             </>
           ) : (

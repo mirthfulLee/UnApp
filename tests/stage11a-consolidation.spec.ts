@@ -79,7 +79,7 @@ test.describe("Stage 11A Consolidation & Live Dogfooding Bugfixes", () => {
       page.locator('.settingsTabBtn[aria-selected="true"]'),
     ).toHaveCount(1);
     await expect(page.locator("[data-settings-panel]")).toContainText(
-      /Default assistant for new PApps|新建 PApp 的默认助手/,
+      /Default assistant for new PApps|新建轻应用的默认助手/,
     );
 
     // 5. Switch to Service Market tab -> renders 26 plugins cleanly with ZERO crash & ZERO legacy views

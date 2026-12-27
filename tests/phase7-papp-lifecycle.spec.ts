@@ -401,11 +401,42 @@ test.describe("Phase 7: Dual-Actor Interactive PApp, Deletion/Undo, Batch Clear 
       page.locator('[data-papp-mode="shortlist"] .cabCountPill'),
     ).toHaveText("2");
 
-    // Verify Chinese PApp touchpoints via live switch
+    // Verify Chinese 轻应用 touchpoints via live switch
     await page.locator("[data-settings-trigger]").click();
     await page.locator('[data-runtime-lang="zh"]').click();
     await page.keyboard.press("Escape");
-    await expect(sidebar.locator("[data-new-view]")).toHaveText("新建 PApp");
+    await expect(sidebar.locator("[data-new-view]")).toHaveText("新建轻应用");
+    await expect(sidebar).toContainText("还没有固定的轻应用");
+    await expect(sidebar).not.toContainText(/新建 PApp|固定的 PApp/);
+
+    // Verify top-right surface action menu uses 轻应用 labels
+    await page.locator("[data-surface-menu-trigger]").click();
+    const surfaceMenu = page.locator("[data-surface-menu]");
+    await expect(surfaceMenu).toContainText("固定此轻应用");
+    await expect(surfaceMenu).toContainText("分叉此轻应用");
+    await expect(surfaceMenu).toContainText("分享此轻应用");
+    await expect(surfaceMenu).toContainText("删除此轻应用");
+    await expect(surfaceMenu).not.toContainText(/此 PApp/);
+    await page.keyboard.press("Escape");
+
+    // Verify Command Palette uses 轻应用 copy in ZH
+    await page.keyboard.press("ControlOrMeta+k");
+    const cmdInput = page.locator(".cmdSearch input");
+    await expect(cmdInput).toHaveAttribute("placeholder", "搜索命令、轻应用和快照");
+    await expect(page.locator(".cmdList")).toContainText("固定此轻应用");
+    await expect(page.locator(".cmdList")).toContainText("删除此轻应用");
+    await expect(page.locator(".cmdList")).not.toContainText(/新建 PApp|此 PApp/);
+    await page.keyboard.press("Escape");
+
+    // Switch back to English -> verify EN continues to render PApp
+    await page.locator("[data-settings-trigger]").click();
+    await page.locator('[data-runtime-lang="en"]').click();
+    await page.keyboard.press("Escape");
+    await expect(sidebar.locator("[data-new-view]")).toHaveText("New PApp");
+    await page.locator("[data-surface-menu-trigger]").click();
+    await expect(page.locator("[data-surface-menu]")).toContainText("Pin PApp");
+    await expect(page.locator("[data-surface-menu]")).toContainText("Delete PApp");
+    await page.keyboard.press("Escape");
 
     expect(errors).toEqual([]);
   });

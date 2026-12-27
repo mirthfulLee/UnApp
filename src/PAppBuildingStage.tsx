@@ -95,7 +95,7 @@ export function PAppBuildingStage({
                 ? local("Build failed", "生成未完成")
                 : isQueued && !isActivelyRunning
                   ? local("Queued", "排队中")
-                  : local("Building PApp", "正在构建 PApp")}
+                  : local("Building PApp", "正在构建轻应用")}
             </span>
           </span>
           {!isError && (
@@ -128,7 +128,7 @@ export function PAppBuildingStage({
             <AlertCircle size={18} />
             <div>
               <strong>
-                {local("Could not build this PApp", "暂时无法完成此次 PApp 构建")}
+                {local("Could not build this PApp", "暂时无法完成此次轻应用构建")}
               </strong>
               <p>{errorMessage}</p>
             </div>
@@ -150,7 +150,7 @@ export function PAppBuildingStage({
               onClick={onDelete}
             >
               <Trash2 size={14} />
-              {local("Delete PApp", "删除此 PApp")}
+              {local("Delete PApp", "删除此轻应用")}
             </button>
           </div>
         </div>

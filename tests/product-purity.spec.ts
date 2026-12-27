@@ -265,11 +265,14 @@ test.describe("Phase 3B Product Purity, Three-Tier Headerless Shell (R5-R12), 3-
     await expect(page.locator("[data-settings-trigger-mobile]")).toBeVisible();
     await page.keyboard.press("Escape");
 
-    // Back to desktop -> verify ZH sidebar Everyday labels (常用 / 最近 / 新建 PApp)
+    // Back to desktop -> verify ZH sidebar Everyday labels (常用 / 最近 / 新建轻应用)
     await page.setViewportSize({ width: 1440, height: 920 });
     await expect(sidebar).toContainText("常用");
     await expect(sidebar).toContainText("最近");
-    await expect(sidebar.locator("[data-new-view]")).toHaveText("新建 PApp");
+    await expect(sidebar.locator("[data-new-view]")).toHaveText("新建轻应用");
+    await expect(sidebar).toContainText("还没有固定的轻应用");
+    await expect(sidebar).toContainText("还没有打开的轻应用");
+    await expect(sidebar).not.toContainText(/新建 PApp|此 PApp|的 PApp/);
     await assertClean("ZH main screen");
 
     // Open Explore examples (ShowcasePanel) in ZH -> verify clean

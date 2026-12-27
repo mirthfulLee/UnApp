@@ -51,7 +51,7 @@ export function Transcript({ task, close }: { task: Task; close: () => void }) {
         <p>
           {local(
             "No recorded conversation for this PApp.",
-            "此 PApp 暂无对话记录。",
+            "此轻应用暂无对话记录。",
           )}
         </p>
       )}

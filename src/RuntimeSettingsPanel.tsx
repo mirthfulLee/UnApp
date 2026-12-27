@@ -993,7 +993,7 @@ export function RuntimeSettingsPanel({
                 <p className="rtHint">
                   {local(
                     "Choose which AI assistants can be picked in each PApp. Switching in one PApp won't affect others.",
-                    "选择在每个 PApp 中启用哪些 AI 助手；每个 PApp 均可独立切换，互不影响。",
+                    "选择在每个轻应用中启用哪些 AI 助手；每个轻应用均可独立切换，互不影响。",
                   )}
                 </p>
 
@@ -1012,13 +1012,13 @@ export function RuntimeSettingsPanel({
                       <span>
                         {local(
                           "Default assistant for new PApps",
-                          "新建 PApp 的默认助手",
+                          "新建轻应用的默认助手",
                         )}
                       </span>
                       <select
                         aria-label={local(
                           "Default assistant for new PApps",
-                          "新建 PApp 的默认助手",
+                          "新建轻应用的默认助手",
                         )}
                         data-default-agent-select=""
                         disabled={

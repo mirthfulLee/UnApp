@@ -298,7 +298,7 @@ export function BookmarkHistoryModal({
             <p className="bmEmpty">
               {local(
                 "Automatic history steps will appear here as this PApp evolves.",
-                "随着 PApp 演化，这里会自动记录最近 12 步轻量历史节点。",
+                "随着轻应用演化，这里会自动记录最近 12 步轻量历史节点。",
               )}
             </p>
           ) : (

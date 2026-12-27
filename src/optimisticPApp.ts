@@ -24,7 +24,7 @@ export function deriveProvisionalPAppTitle(prompt: string): string {
     .replace(CONTROL_CHARS_RE, "")
     .replace(/\s+/g, " ")
     .trim();
-  if (!clean) return local("New PApp", "新 PApp");
+  if (!clean) return local("New PApp", "新轻应用");
 
   // Take first clause before sentence terminator if multi-sentence
   const firstClause = clean.split(/[。！？!?\n]/)[0]?.trim() || clean;
@@ -55,7 +55,7 @@ export function deriveProvisionalPAppTitle(prompt: string): string {
 }
 
 function buildPlaceholderSpec(title: string): Spec {
-  const safeTitle = title.trim().slice(0, 24) || "PApp";
+  const safeTitle = title.trim().slice(0, 24) || local("PApp", "轻应用");
   return {
     title: safeTitle,
     layout: "cards",

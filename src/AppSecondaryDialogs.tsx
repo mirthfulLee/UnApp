@@ -89,7 +89,7 @@ export function PinPAppDialog({
 
   return (
     <Modal
-      title={local("Pin PApp", "固定此 PApp") + " · " + displayName(task)}
+      title={local("Pin PApp", "固定此轻应用") + " · " + displayName(task)}
       close={close}
     >
       <div className="settingsList">
@@ -354,7 +354,7 @@ export function ResetWorkspaceDialog({
       <p>
         {local(
           "All PApps, scenes, habits, schedules, and drafts in this workspace will be cleared back to a clean empty workspace. Saved service connections stay intact.",
-          "当前工作区中的所有 PApp、场景、习惯、日程与草稿都会清空并回到空白工作区，此操作无法撤销。已保存的服务连接不受影响。",
+          "当前工作区中的所有轻应用、场景、习惯、日程与草稿都会清空并回到空白工作区，此操作无法撤销。已保存的服务连接不受影响。",
         )}
       </p>
       <div className="actions">
@@ -445,7 +445,7 @@ export function HistoryPAppsDialog({
       <div className="recents historyList">
         {archived.map((t) => renderItem(t))}
         {!archived.length && (
-          <p>{local("No closed PApps", "暂无已归档的 PApp")}</p>
+          <p>{local("No closed PApps", "暂无已归档的轻应用")}</p>
         )}
       </div>
     </Modal>

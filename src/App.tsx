@@ -1257,7 +1257,7 @@ export function App() {
 
   const recentLabel = local("Recent", "最近");
   const pinned = local("Pinned", "常用");
-  const newLabel = local("New PApp", "新建 PApp");
+  const newLabel = local("New PApp", "新建轻应用");
   const history = local("History", "历史记录");
   const opened = s.tasks.filter((t) => !t.archived);
   const ordered = [...opened].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
@@ -1289,8 +1289,8 @@ export function App() {
   const pinnedScene = scenes.find((x) => x.original === task?.id);
   const pinLabel =
     task?.pin || pinnedScene
-      ? local("Unpin PApp", "取消固定")
-      : local("Pin PApp", "固定此 PApp");
+      ? local("Unpin PApp", "取消固定此轻应用")
+      : local("Pin PApp", "固定此轻应用");
   const settings = local("Settings", "设置");
   const closeTask = local("Close to history", "关闭并归档");
 
@@ -1367,7 +1367,7 @@ export function App() {
     },
     {
       id: "deletePApp",
-      label: local("Delete PApp", "删除此 PApp"),
+      label: local("Delete PApp", "删除此轻应用"),
       disabled: !task,
       run: () => {
         if (task) requestDeletePApp(task);
@@ -1381,7 +1381,7 @@ export function App() {
     },
     {
       id: "fork",
-      label: local("Fork PApp", "分叉此 PApp"),
+      label: local("Fork PApp", "分叉此轻应用"),
       disabled: !task,
       run: () =>
         task &&
@@ -1391,7 +1391,7 @@ export function App() {
     },
     {
       id: "forkSplit",
-      label: local("Fork PApp in split view", "分叉此 PApp 并在分屏中打开"),
+      label: local("Fork PApp in split view", "分叉此轻应用并在分屏中打开"),
       disabled: !task,
       run: () =>
         task &&
@@ -1402,7 +1402,7 @@ export function App() {
     },
     {
       id: "share",
-      label: local("Share PApp (.html)", "分享此 PApp (.html)"),
+      label: local("Share PApp (.html)", "分享此轻应用 (.html)"),
       disabled: !leftRenderedTask,
       run: () => {
         if (leftRenderedTask) {
@@ -1785,14 +1785,14 @@ export function App() {
           </button>
         ))}
         {!pins.length && !scenes.length && (
-          <small>{local("No pinned PApps yet", "还没有固定的 PApp")}</small>
+          <small>{local("No pinned PApps yet", "还没有固定的轻应用")}</small>
         )}
         <div className="spaceTitle">
           <h2>{recentLabel}</h2>
         </div>
         {ordered.map((t) => row(t))}
         {!opened.length && (
-          <small>{local("No recent PApps", "还没有打开的 PApp")}</small>
+          <small>{local("No recent PApps", "还没有打开的轻应用")}</small>
         )}
       </div>
     </nav>
@@ -2202,7 +2202,7 @@ export function App() {
                             [
                               local(
                                 "Build an interactive project & schedule tracker",
-                                "做一个交互式项目进度与日程 PApp",
+                                "做一个交互式项目进度与日程轻应用",
                               ),
                               PanelsTopLeft,
                             ],

@@ -1012,7 +1012,7 @@ export function CrossAppBriefing({
       data-papp-active-screen={activeRouteEntry.kind}
       aria-label={local(
         "Interactive PApp summary & recommendations",
-        "互动 PApp 实时概览与推荐",
+        "互动轻应用实时概览与推荐",
       )}
     >
       {/* Sleek Intra-PApp Route Bar (hidden at root when no forward history) */}

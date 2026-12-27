@@ -162,7 +162,7 @@ const HEARTBEAT_LABELS_EN = [
 ];
 const HEARTBEAT_LABELS_ZH = [
   "正在构思交互结构并编排模块…",
-  "正在生成专属互动 PApp 视图…",
+  "正在生成专属互动轻应用视图…",
   "正在打磨细节与数据联动…",
 ];
 
@@ -974,7 +974,7 @@ export const privateBridge: Plugin = {
                 emitResearchProgress({
                   stage: "synthesize",
                   label: "Updating interactive PApp with PA…",
-                  labelZh: "PA 正在协同更新当前互动应用…",
+                  labelZh: "PA 正在协同更新当前轻应用…",
                 });
                 let actuateUsage: string | undefined;
                 const actuated = await actuatePAppWithProvider(provider, cmd, {
@@ -1089,7 +1089,7 @@ export const privateBridge: Plugin = {
                     : {
                         stage: "synthesize",
                         label: "Building interactive PApp…",
-                        labelZh: "正在生成互动 PApp 界面…",
+                        labelZh: "正在生成互动轻应用界面…",
                       },
                 );
               }

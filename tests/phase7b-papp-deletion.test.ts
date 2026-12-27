@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { active, blankWorkspace, createList, openTask, type Task } from "../src/model.ts";
 import {
   clearUnpinnedRecentTasks,
@@ -257,11 +258,47 @@ test("Deleting the last PApp persists empty state to SQLite and never resurrects
   }
 });
 
-test("shareSnapshot standalone HTML footer carries official PApp attribution in EN and ZH", () => {
+test("shareSnapshot standalone HTML footer carries official PApp / 轻应用 attribution in EN and ZH", () => {
   const ws = blankWorkspace();
   const list = createList(ws, "Weekend Plan", ["Museum"]);
   const enHtml = generateShareSnapshotHtml(list, { language: "en" });
   const zhHtml = generateShareSnapshotHtml(list, { language: "zh" });
   assert.match(enHtml, /Shared PApp · Built with UnApp/);
-  assert.match(zhHtml, /分享的 PApp · 由 UnApp 生成/);
+  assert.match(zhHtml, /分享的轻应用 · 由 UnApp 生成/);
+  assert.doesNotMatch(zhHtml, /分享的 PApp/);
+});
+
+test("Simplified Chinese UI & bridge copy uses official name「轻应用」with zero untranslated PApp leaks", () => {
+  const filesToAudit = [
+    "src/App.tsx",
+    "src/AppSecondaryDialogs.tsx",
+    "src/BookmarkHistoryModal.tsx",
+    "src/CommandsPalette.tsx",
+    "src/Composer.tsx",
+    "src/CrossAppBriefing.tsx",
+    "src/DeleteConfirmModal.tsx",
+    "src/PAppBuildingStage.tsx",
+    "src/PreparePanelView.tsx",
+    "src/RuntimeSettingsPanel.tsx",
+    "src/SidebarContextMenus.tsx",
+    "src/SurfaceActionMenu.tsx",
+    "src/TranscriptModal.tsx",
+    "src/UiChoices.tsx",
+    "src/optimisticPApp.ts",
+    "src/pappContract.ts",
+    "src/shareSnapshot.ts",
+    "bridge/preview.ts",
+    "bridge/crossAppResearch.ts",
+  ];
+  const forbiddenZhPApp =
+    /(?:新建|固定此|取消固定此|分叉此|分享此|删除此|此|所有|每个|已有|现有|固定的|打开的|已归档的|互动|分享的|正在构建|正在生成|搜索命令、)\s*PApps?/;
+
+  for (const rel of filesToAudit) {
+    const content = readFileSync(rel, "utf8");
+    assert.doesNotMatch(
+      content,
+      forbiddenZhPApp,
+      `Found untranslated Chinese PApp string in ${rel}; use 「轻应用」 instead`,
+    );
+  }
 });

@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Changed
+- **Official Simplified Chinese Naming「轻应用」for `PApp` Across Chinese UI & Documentation**:
+  - Adopted **`轻应用`** as the official Simplified Chinese name for **`PApp`** across all Simplified Chinese (`zh` / `zh-CN`) user-facing UI touchpoints (sidebar creation & empty states, context menus, top-right surface menu, `⌘K` command palette, delete confirmation dialogs, building stage, settings, standalone `.html` share footer, and bridge streaming status labels) while keeping English UI strings on **`PApp` / `PApps`** and keeping all code/protocol/storage/DOM identifiers unchanged.
+  - Updated `README.zh-CN.md` and `docs/*.zh-CN.md` to introduce **`轻应用（PApp，Personal Agent App）`** consistently in conceptual overviews and use **`轻应用`** idiomatically throughout Chinese prose, tables, headings, and shortcut guides.
 - **Clean-Slate Workspace Schema v2, Server-Authoritative SQLite Sync & Hot-Reload Resilience (`src/model.ts`, `src/storage/index.ts`, `bridge/workspaceDb.ts`, `src/ErrorBoundary.tsx`, `src/main.tsx`, `src/leafletMap.ts`)**:
   - Upgraded persisted workspace storage to **Workspace Schema v2** (`UNAPP_WORKSPACE_SCHEMA_VERSION = 2`) with a clean zero-task Welcome Screen on fresh start and workspace reset (`blankWorkspace()`), moving prototype fixture builders into `src/demoFixtures.ts`.
   - Enforced server-authoritative SQLite hydration (`StorageController.connectAndHydrate()`) so fresh browser contexts read existing partitioned SQLite state instead of overwriting it, and added deterministic canonical digest deduplication (`computeSaveDigest`) to skip redundant `PUT /api/workspace/state` writes.

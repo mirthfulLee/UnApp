@@ -191,7 +191,7 @@ test("Classic archetypes + Delta in Chinese (ZH): inbox, board and explore end-t
   await p.locator("[data-settings-trigger]").click();
   await p.locator('[data-runtime-lang="zh"]').click();
   await p.keyboard.press("Escape");
-  await expect(p.locator("[data-new-view]")).toHaveText("新建 PApp");
+  await expect(p.locator("[data-new-view]")).toHaveText("新建轻应用");
 
   // 1. GitHub 通知收件箱 + 优先级筛选 + 紧凑表格
   await send(p, "做个 GitHub 通知收件箱，加一个优先级筛选，按紧凑表格展示", true, true);

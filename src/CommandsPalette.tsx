@@ -53,10 +53,10 @@ export function Commands({
             role="combobox"
             placeholder={local(
               "Search commands, PApps, and snapshots",
-              "搜索命令、PApp 和快照",
+              "搜索命令、轻应用和快照",
             )}
             aria-expanded="true"
-            aria-label={local("Search commands and PApps", "搜索命令和 PApp")}
+            aria-label={local("Search commands and PApps", "搜索命令和轻应用")}
             aria-controls="actions"
             aria-activedescendant={current ? "cmd-" + index : undefined}
             value={query}

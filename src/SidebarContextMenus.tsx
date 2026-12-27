@@ -174,7 +174,7 @@ export function PAppContextMenu({
       ref={menuRef}
       className="ctxMenuPopover"
       role="menu"
-      aria-label={local("PApp actions", "PApp 操作") + " · " + taskTitle}
+      aria-label={local("PApp actions", "轻应用操作") + " · " + taskTitle}
       data-papp-context-menu={taskId}
       style={style}
       onContextMenu={(e) => e.preventDefault()}
@@ -189,8 +189,8 @@ export function PAppContextMenu({
         {isPinned ? <PinOff size={15} /> : <Pin size={15} />}
         <span>
           {isPinned
-            ? local("Unpin PApp", "取消固定")
-            : local("Pin PApp", "固定此 PApp")}
+            ? local("Unpin PApp", "取消固定此轻应用")
+            : local("Pin PApp", "固定此轻应用")}
         </span>
       </button>
       <button
@@ -234,7 +234,7 @@ export function PAppContextMenu({
         onClick={() => run(onFork)}
       >
         <GitBranch size={15} />
-        <span>{local("Fork PApp", "分叉此 PApp")}</span>
+        <span>{local("Fork PApp", "分叉此轻应用")}</span>
       </button>
       {canOpenInSplit && (
         <button
@@ -257,7 +257,7 @@ export function PAppContextMenu({
         onClick={() => run(onDelete)}
       >
         <Trash2 size={15} />
-        <span>{local("Delete PApp…", "删除此 PApp…")}</span>
+        <span>{local("Delete PApp…", "删除此轻应用…")}</span>
       </button>
     </div>,
     document.body,

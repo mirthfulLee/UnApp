@@ -34,7 +34,7 @@ export function PreparePanel({
             {d.kind === "mini"
               ? local(
                   "Building the PApp. You can edit now and review before saving.",
-                  "正在生成 PApp。可先编辑，完成后核对再保存。",
+                  "正在生成轻应用。可先编辑，完成后核对再保存。",
                 )
               : local(
                   "Waiting for results. Changing inputs discards the pending results without sending another query.",

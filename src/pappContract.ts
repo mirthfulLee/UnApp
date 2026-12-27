@@ -904,7 +904,7 @@ export function applyPAppActions(
         ? `PA 已为你${parts.join("，")}`
         : `PA updated: ${parts.join("; ")}`
       : lang === "zh"
-        ? "PA 已更新当前应用视图"
+        ? "PA 已更新当前轻应用"
         : "PA updated this PApp";
 
   const summary = explicitSummary || fallbackSummary;

@@ -19,18 +19,18 @@ export function DeleteConfirmModal({
 
   const title =
     target.kind === "papp"
-      ? local("Delete PApp", "删除此 PApp")
+      ? local("Delete PApp", "删除此轻应用")
       : local("Delete PA", "删除此 PA");
 
   const message =
     target.kind === "papp"
       ? local(
           `Delete "${target.title}"? This PApp will be permanently removed.`,
-          `确认删除「${target.title}」？删除后将无法恢复。`,
+          `确认删除轻应用「${target.title}」？删除后将无法恢复。`,
         )
       : local(
           `Delete "${target.name}" and all of its PApps? This PA and its data will be permanently removed.`,
-          `确认删除「${target.name}」及其所有 PApp？删除后将无法恢复。`,
+          `确认删除「${target.name}」及其所有轻应用？删除后将无法恢复。`,
         );
 
   const handleConfirm = async () => {

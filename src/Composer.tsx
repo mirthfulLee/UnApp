@@ -268,7 +268,7 @@ export function Composer({
     const item =
       s.tasks.find((t) => t.id === id) ??
       (shellTaskId ? s.tasks.find((t) => t.id === shellTaskId) : undefined);
-    return item ? displayName(item) : local("New PApp", "新 PApp");
+    return item ? displayName(item) : local("New PApp", "新轻应用");
   };
   const running = q.running;
   const isViewingRunningBuild = Boolean(
@@ -381,7 +381,7 @@ export function Composer({
           <span>
             {local(
               `${paPaused.name} is paused. Existing PApps stay interactive; resume to send new prompts.`,
-              `「${paPaused.name}」已暂停。现有 PApp 仍可交互；恢复后即可继续发送新指令。`,
+              `「${paPaused.name}」已暂停。现有轻应用仍可交互；恢复后即可继续发送新指令。`,
             )}
           </span>
           <div className="composerReadOnlyActions">

@@ -50,7 +50,7 @@ const MORPH_CHART_RE =
   /(?:做成(?:数据)?图表(?:看板|分析)?|可视化分析|指标趋势面板|chart\s+dashboard|data\s+breakdown\s+chart|visualize\s+as\s+(?:a\s+)?chart)/i;
 
 const MORPH_EXPLICIT_REDESIGN_RE =
-  /(?:重新设计(?:界面|应用)?|换一种界面|换个交互形态|重做这个(?:界面|应用|PApp)|改造(?:成|为)|转换(?:成|为)|升级(?:成|为)|进入下一阶段|redesign\s+(?:this|the)\s+(?:ui|interface|app|view)|transform\s+into|convert\s+into|morph\s+into|rebuild\s+as\s+(?:a|an)\s+)/i;
+  /(?:重新设计(?:界面|应用)?|换一种界面|换个交互形态|重做这个(?:界面|应用|轻应用|PApp)|改造(?:成|为)|转换(?:成|为)|升级(?:成|为)|进入下一阶段|redesign\s+(?:this|the)\s+(?:ui|interface|app|view)|transform\s+into|convert\s+into|morph\s+into|rebuild\s+as\s+(?:a|an)\s+)/i;
 
 /**
  * Classifies a follow-up turn on an existing PApp into `"refine"` vs `"morph"`.
