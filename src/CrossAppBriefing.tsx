@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ArrowUpDown,
   Bike,
@@ -24,16 +32,13 @@ import {
   Wind,
   X,
 } from "lucide-react";
-import L from "leaflet";
-import "leaflet/dist/leaflet.css";
-import { useLeafletMap } from "./leafletMap";
 import { lang, local } from "./i18n.ts";
 import type {
   CrossAppPrefetchedData,
+  PAppComposition,
   PAppInteractionState,
   PAppTravelMode,
   PAppViewMode,
-  ResearchAnchor,
   ResearchVenueRecommendation,
 } from "./crossAppResearchTypes.ts";
 import {
@@ -71,7 +76,9 @@ import {
   resolveDefaults,
   savePAppPreference,
 } from "./uiChoices.ts";
+import { dedupeCardTags, isPromptEchoText } from "./pappMedia.ts";
 import { PAppRouteBar } from "./PAppRouteBar.tsx";
+import { CrossAppMapCanvas } from "./CrossAppMapCanvas.tsx";
 import {
   CrossAppCompareScreen,
   CrossAppDetailScreen,
@@ -80,141 +87,11 @@ import {
 } from "./CrossAppBriefingScreens.tsx";
 import "./crossAppBriefing.css";
 
-const MODE_COLOR: Record<PAppTravelMode, string> = {
-  driving: "#1d5fd1",
-  cycling: "#0f8c67",
-  walking: "#c9661e",
-};
-
-function CrossAppMapCanvas({
-  anchor,
-  venues,
-  selectedId,
-  hoveredId,
-  shortlistedIds,
-  route,
-  compact,
-  tall,
-  onSelectVenue,
-}: {
-  anchor: ResearchAnchor;
-  venues: readonly ResearchVenueRecommendation[];
-  selectedId?: string;
-  hoveredId?: string;
-  shortlistedIds: readonly string[];
-  route?: RoutePlanResult | null;
-  compact?: boolean;
-  tall?: boolean;
-  onSelectVenue: (v: ResearchVenueRecommendation) => void;
-}) {
-  const onSelectRef = useRef(onSelectVenue);
-  onSelectRef.current = onSelectVenue;
-  const { containerRef, mapRef, layerRef } = useLeafletMap({
-    center: [anchor.lat, anchor.lng],
-    zoom: 13,
-    withTiles: true,
-  });
-
-  useEffect(() => {
-    const map = mapRef.current;
-    const layer = layerRef.current;
-    if (!map || !layer) return;
-
-    layer.clearLayers();
-    const bounds: [number, number][] = [[anchor.lat, anchor.lng]];
-
-    if (route && route.geometry.length >= 2) {
-      const color =
-        MODE_COLOR[
-          route.mode === "walking" || route.mode === "cycling"
-            ? route.mode
-            : "driving"
-        ];
-      L.polyline(route.geometry, {
-        color: "#ffffff",
-        weight: 9,
-        opacity: 0.9,
-        interactive: false,
-      }).addTo(layer);
-      L.polyline(route.geometry, {
-        color,
-        weight: 4.5,
-        opacity: 0.95,
-      }).addTo(layer);
-      for (const pt of route.geometry) bounds.push(pt);
-    }
-
-    L.circleMarker([anchor.lat, anchor.lng], {
-      radius: 10,
-      fillColor: "#117a5b",
-      fillOpacity: 1,
-      color: "#ffffff",
-      weight: 3,
-    })
-      .bindTooltip(
-        local(`Start · ${anchor.label}`, `起点 · ${anchor.label}`),
-        { permanent: true, direction: "top", offset: [0, -6] },
-      )
-      .addTo(layer);
-
-    const shortlistSet = new Set(shortlistedIds);
-    venues.forEach((v, idx) => {
-      if (typeof v.lat !== "number" || typeof v.lng !== "number") return;
-      const isSelected = v.id === selectedId;
-      const isHovered = v.id === hoveredId;
-      const isStarred = shortlistSet.has(v.id);
-      const fillColor = isSelected
-        ? "#c54524"
-        : isHovered
-          ? "#d97706"
-          : isStarred
-            ? "#b45309"
-            : "#2d68c4";
-      const marker = L.circleMarker([v.lat, v.lng], {
-        radius: isSelected || isHovered ? 10.5 : 8,
-        fillColor,
-        fillOpacity: 0.96,
-        color: "#ffffff",
-        weight: isSelected || isHovered ? 3 : 2,
-      });
-      const title = v.title || v.name;
-      const label =
-        typeof v.distanceKm === "number"
-          ? `${idx + 1}. ${title} (${v.distanceKm} km)`
-          : `${idx + 1}. ${title}`;
-      marker.bindTooltip(label, {
-        permanent: isSelected || isHovered || venues.length <= 5,
-        direction: "top",
-        offset: [0, -6],
-      });
-      marker.on("click", () => onSelectRef.current(v));
-      marker.addTo(layer);
-      bounds.push([v.lat, v.lng]);
-    });
-
-    map.invalidateSize({ animate: false });
-    if (bounds.length === 1) {
-      map.setView(bounds[0], 14, { animate: false });
-    } else {
-      map.fitBounds(L.latLngBounds(bounds), {
-        padding: [36, 36],
-        maxZoom: 15,
-        animate: false,
-      });
-    }
-  }, [anchor, venues, selectedId, hoveredId, shortlistedIds, route]);
-
-  return (
-    <div
-      className={
-        "cabMapCanvas" + (compact ? " compact" : "") + (tall ? " tall" : "")
-      }
-      ref={containerRef}
-      data-cross-app-map=""
-      aria-label={local("Recommended places map", "周边推荐地点地图")}
-    />
-  );
-}
+const PAppCompositionView = lazy(() =>
+  import("./PAppComponentBlocks.tsx").then((m) => ({
+    default: m.PAppCompositionView,
+  })),
+);
 
 export function CrossAppBriefing({
   research,
@@ -749,7 +626,11 @@ export function CrossAppBriefing({
     });
   };
 
-  const takeaway = isZh ? research.takeawayZh : research.takeawayEn;
+  const rawTakeaway = isZh ? research.takeawayZh : research.takeawayEn;
+  const takeaway =
+    rawTakeaway && !isPromptEchoText(rawTakeaway, research.query)
+      ? rawTakeaway
+      : undefined;
   const headline =
     research.headline ||
     research.anchor?.displayName ||
@@ -757,6 +638,33 @@ export function CrossAppBriefing({
     local("Interactive Picks", "实时综合推荐");
   const activeSources = research.sources.filter((s) => s.status !== "skipped");
   const shortlistCount = interaction.shortlistedIds.length;
+  const hasExplicitComposition = Boolean(
+    research.composition && research.composition.blocks.length > 0,
+  );
+  const effectiveComposition: PAppComposition | undefined = useMemo(() => {
+    if (!hasExplicitComposition || !research.composition) return undefined;
+    const base = research.composition;
+    const hasMapBlock = base.blocks.some((b) => b.type === "spatial-map");
+    if (
+      interaction.viewMode === "map" &&
+      research.anchor &&
+      geocodedAll.length > 0 &&
+      !hasMapBlock
+    ) {
+      return {
+        ...base,
+        layoutTopology: "split-explorer",
+        blocks: [...base.blocks, { type: "spatial-map", id: "map-auto" }],
+      };
+    }
+    return base;
+  }, [
+    hasExplicitComposition,
+    research.composition,
+    interaction.viewMode,
+    research.anchor,
+    geocodedAll.length,
+  ]);
   const showSplitMap =
     interaction.viewMode === "map" &&
     Boolean(research.anchor) &&
@@ -864,15 +772,18 @@ export function CrossAppBriefing({
 
           <p className="cabRecSummary">{cardSummary}</p>
 
-          {rec.tags && rec.tags.length > 0 && (
-            <div className="cabTagRow">
-              {rec.tags.slice(0, 3).map((tag) => (
-                <span key={tag} className="cabMicroTag">
-                  #{tag}
-                </span>
-              ))}
-            </div>
-          )}
+          {(() => {
+            const cleanTags = dedupeCardTags(rec, 2);
+            return cleanTags.length > 0 ? (
+              <div className="cabTagRow">
+                {cleanTags.map((tag) => (
+                  <span key={tag} className="cabMicroTag">
+                    #{tag}
+                  </span>
+                ))}
+              </div>
+            ) : null;
+          })()}
         </div>
 
         <div className="cabRecActions" onClick={(e) => e.stopPropagation()}>
@@ -962,6 +873,7 @@ export function CrossAppBriefing({
           shortlistedIds={interaction.shortlistedIds}
           route={route}
           onSelectVenue={(v) => openDetailScreen(v)}
+          onHoverVenue={setHoveredId}
         />
 
         <div className="cabRouteBar">
@@ -1003,6 +915,232 @@ export function CrossAppBriefing({
     );
   };
 
+  const controlsBarNode =
+    allItems.length > 0 ? (
+      <div className="cabControlBar" data-papp-controls="true">
+        <div className="cabControlTop">
+          <div
+            className="cabSegmented"
+            role="tablist"
+            aria-label={local("View mode", "切换视图")}
+          >
+            <button
+              type="button"
+              role="tab"
+              data-papp-mode="cards"
+              aria-selected={interaction.viewMode === "cards"}
+              className={
+                "cabSegBtn" + (interaction.viewMode === "cards" ? " on" : "")
+              }
+              onClick={() => setViewMode("cards")}
+            >
+              <LayoutGrid size={13.5} />
+              {local("Cards", "精选卡片")}
+            </button>
+            {geocodedAll.length > 0 && (
+              <button
+                type="button"
+                role="tab"
+                data-papp-mode="map"
+                aria-selected={interaction.viewMode === "map"}
+                className={
+                  "cabSegBtn" + (interaction.viewMode === "map" ? " on" : "")
+                }
+                onClick={() => setViewMode("map")}
+              >
+                <MapIcon size={13.5} />
+                {local("Map", "地图联动")}
+              </button>
+            )}
+            <button
+              type="button"
+              role="tab"
+              data-papp-mode="shortlist"
+              aria-selected={interaction.viewMode === "shortlist"}
+              className={
+                "cabSegBtn" +
+                (interaction.viewMode === "shortlist" ? " on" : "")
+              }
+              onClick={() => setViewMode("shortlist")}
+            >
+              <Star size={13.5} />
+              {local("Shortlist", "已选候选")}
+              {shortlistCount > 0 && (
+                <span className="cabCountPill">{shortlistCount}</span>
+              )}
+            </button>
+          </div>
+
+          <div className="cabControlRight">
+            {shortlistCount >= 2 && (
+              <button
+                type="button"
+                className="primary cabActionBtn cabCompareLaunchBtn"
+                data-papp-open-compare=""
+                onClick={openCompareScreen}
+              >
+                <Columns2 size={13.5} />
+                {local(
+                  `Compare Selected (${shortlistCount}) →`,
+                  `对比已选 (${shortlistCount}) →`,
+                )}
+              </button>
+            )}
+
+            {hasDistances && (
+              <div className="cabSortWrap">
+                <ArrowUpDown size={13} color="var(--sub)" />
+                <button
+                  type="button"
+                  className={
+                    "cabChip" +
+                    (interaction.sortBy !== "distance" ? " on" : "")
+                  }
+                  data-papp-sort="recommended"
+                  onClick={() => setSortBy("recommended")}
+                >
+                  {local("Recommended", "综合推荐")}
+                </button>
+                <button
+                  type="button"
+                  className={
+                    "cabChip" +
+                    (interaction.sortBy === "distance" ? " on" : "")
+                  }
+                  data-papp-sort="distance"
+                  onClick={() => setSortBy("distance")}
+                >
+                  {local("Nearest", "距离最近")}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {(categories.length > 1 || hasSpatialEnv) && (
+          <div className="cabFilterRow">
+            {categories.length > 1 && (
+              <div
+                className="cabChipGroup"
+                aria-label={local("Category filter", "分类筛选")}
+              >
+                <button
+                  type="button"
+                  className={
+                    "cabChip" + (!interaction.activeCategoryFilter ? " on" : "")
+                  }
+                  onClick={() =>
+                    updateInteraction((prev) => ({
+                      ...prev,
+                      activeCategoryFilter: "",
+                    }))
+                  }
+                >
+                  {local("All", "全部")} ({allItems.length})
+                </button>
+                {categories.map(([cat, count]) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    className={
+                      "cabChip" +
+                      (interaction.activeCategoryFilter === cat ? " on" : "")
+                    }
+                    onClick={() =>
+                      updateInteraction((prev) => ({
+                        ...prev,
+                        activeCategoryFilter:
+                          prev.activeCategoryFilter === cat ? "" : cat,
+                      }))
+                    }
+                  >
+                    {cat} ({count})
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {hasSpatialEnv && (
+              <div
+                className="cabChipGroup"
+                aria-label={local("Environment filter", "场景筛选")}
+              >
+                {(
+                  [
+                    ["all", local("Any setting", "不限室内外")],
+                    ["indoor", local("Indoor", "室内")],
+                    ["outdoor", local("Outdoor", "户外")],
+                    ["mixed", local("Mixed", "室内外")],
+                  ] as const
+                ).map(([envVal, label]) => (
+                  <button
+                    key={envVal}
+                    type="button"
+                    data-papp-env={envVal}
+                    className={
+                      "cabChip" +
+                      (interaction.activeEnvFilter === envVal ? " on" : "")
+                    }
+                    onClick={() =>
+                      updateInteraction((prev) => ({
+                        ...prev,
+                        activeEnvFilter: envVal,
+                      }))
+                    }
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    ) : null;
+
+  const shortlistBarNode =
+    interaction.viewMode === "shortlist" && shortlistCount > 0 ? (
+      <div className="cabShortlistBar">
+        <span>
+          <Compass size={14} color="#11816a" />
+          {isZh
+            ? `已选 ${shortlistCount} 项候选，可并排对比或交给 PA 编排行程`
+            : `${shortlistCount} shortlisted — compare side by side or ask PA to plan`}
+        </span>
+        <div className="cabShortlistBarBtns">
+          {shortlistCount >= 2 && (
+            <button
+              type="button"
+              className="secondary cabActionBtn"
+              onClick={openCompareScreen}
+            >
+              <Columns2 size={13} />
+              {local(
+                `Compare (${shortlistCount}) →`,
+                `并排对比 (${shortlistCount}) →`,
+              )}
+            </button>
+          )}
+          {onAskPa && (
+            <button
+              type="button"
+              className="primary cabActionBtn"
+              onClick={() =>
+                onAskPa(
+                  isZh
+                    ? "按我已选的候选项目，帮我规划一个顺路的下午加晚上行程并更新顶部建议"
+                    : "Plan an efficient itinerary from my shortlisted picks and update the banner summary",
+                )
+              }
+            >
+              <Send size={12.5} />
+              {local("Ask PA to plan itinerary", "让 PA 按已选安排行程")}
+            </button>
+          )}
+        </div>
+      </div>
+    ) : null;
+
   return (
     <section
       className={"cabRoot" + (effectiveDensity === "compact" ? " compact" : "")}
@@ -1010,6 +1148,8 @@ export function CrossAppBriefing({
       data-papp-view-mode={interaction.viewMode}
       data-papp-density={effectiveDensity}
       data-papp-active-screen={activeRouteEntry.kind}
+      data-papp-mood={effectiveComposition?.moodPalette ?? "forest-sage"}
+      data-papp-topology={effectiveComposition?.layoutTopology ?? "bento-mosaic"}
       aria-label={local(
         "Interactive PApp summary & recommendations",
         "互动轻应用实时概览与推荐",
@@ -1139,415 +1279,240 @@ export function CrossAppBriefing({
           onAskPa={onAskPa}
         />
       ) : (
-        /* Screen 1: Clean Home / Discovery Screen (ZERO inline bottom detail/route boxes) */
+        /* Screen 1: Composable PApp Home Screen (8 Block Templates + 5 Moods + 5 Topologies) */
         <div className="cabHomeScreen" data-papp-screen="home">
-          {(weather || takeaway || research.anchor) && (
-            <div
-              className="cabHeroCard"
-              {...(weather ? { "data-cross-app-weather": "" } : {})}
-            >
-              <div className="cabHeroTop">
-                <div className="cabHeroLead">
-                  <div className="cabHeroTitleRow">
-                    <strong className="cabHeroTitle">
-                      <Sparkles size={15} color="#11816a" />
-                      {headline}
-                    </strong>
-                    {!weather && research.anchor && (
-                      <span className="cabBadge dist">
-                        <MapPin size={11.5} />
-                        {research.anchor.displayName}
-                      </span>
-                    )}
-                    {weather && weather.today && weather.tomorrow && (
-                      <div
-                        className="cabDaySwitch"
-                        role="tablist"
-                        aria-label={local("Forecast day", "切换预报日期")}
-                      >
+          {effectiveComposition ? (
+            <Suspense fallback={null}>
+              <PAppCompositionView
+                composition={effectiveComposition}
+                research={research}
+                headline={headline}
+                isZh={isZh}
+                weatherDayKey={weatherDayKey}
+                onWeatherDayKeyChange={setWeatherDayKey}
+                allItems={allItems}
+                visibleItems={visibleItems}
+                geocodedAll={geocodedAll}
+                visibleGeocoded={visibleGeocoded}
+                activeRouteItemId={activeRouteItemId}
+                detailItemId={detailItem?.id}
+                hoveredId={hoveredId}
+                shortlistedIds={interaction.shortlistedIds}
+                travelMode={travelMode}
+                route={route}
+                routeLoading={routeLoading}
+                selectedVenue={selectedVenue}
+                controlsNode={controlsBarNode}
+                shortlistBarNode={shortlistBarNode}
+                onHover={setHoveredId}
+                onToggleShortlist={toggleShortlist}
+                onOpenDetail={openDetailScreen}
+                onOpenRoute={openRouteScreen}
+                onOpenReader={openReaderScreen}
+                onComputeRoute={(v, m) => void computeRoute(v, m)}
+                onResetAllFilters={() =>
+                  updateInteraction((prev) => ({
+                    ...prev,
+                    activeCategoryFilter: "",
+                    activeEnvFilter: "all",
+                    viewMode:
+                      prev.viewMode === "shortlist" ? "cards" : prev.viewMode,
+                  }))
+                }
+              />
+            </Suspense>
+          ) : (
+            <>
+              {(weather || takeaway || research.anchor) && (
+                <div
+                  className="cabHeroCard"
+                  {...(weather ? { "data-cross-app-weather": "" } : {})}
+                >
+                  <div className="cabHeroTop">
+                    <div className="cabHeroLead">
+                      <div className="cabHeroTitleRow">
+                        <strong className="cabHeroTitle">
+                          <Sparkles size={15} color="#11816a" />
+                          {headline}
+                        </strong>
+                        {!weather && research.anchor && (
+                          <span className="cabBadge dist">
+                            <MapPin size={11.5} />
+                            {research.anchor.displayName}
+                          </span>
+                        )}
+                        {weather && weather.today && weather.tomorrow && (
+                          <div
+                            className="cabDaySwitch"
+                            role="tablist"
+                            aria-label={local("Forecast day", "切换预报日期")}
+                          >
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={weatherDayKey === "today"}
+                              className={
+                                "cabDayBtn" + (weatherDayKey === "today" ? " on" : "")
+                              }
+                              onClick={() => setWeatherDayKey("today")}
+                            >
+                              {local("Today", "今日")}
+                            </button>
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={weatherDayKey === "tomorrow"}
+                              className={
+                                "cabDayBtn" +
+                                (weatherDayKey === "tomorrow" ? " on" : "")
+                              }
+                              onClick={() => setWeatherDayKey("tomorrow")}
+                            >
+                              {local("Tomorrow", "明日")}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      {takeaway && <p className="cabTakeaway">{takeaway}</p>}
+                    </div>
+
+                    {weather && targetDay && (
+                      <div className="cabWeatherPill">
+                        <CloudSun size={22} color="#11816a" />
+                        <div style={{ display: "grid", gap: 1 }}>
+                          <span className="cabTempRange">
+                            {targetDay.tempMin}°–{targetDay.tempMax}°{weather.unit}
+                          </span>
+                          <span style={{ fontSize: 12, color: "var(--sub)" }}>
+                            {isZh
+                              ? targetDay.conditionZh || targetDay.condition
+                              : targetDay.conditionEn || targetDay.condition}
+                            {targetDay.date ? ` · ${targetDay.date.slice(5)}` : ""}
+                          </span>
+                        </div>
                         <button
                           type="button"
-                          role="tab"
-                          aria-selected={weatherDayKey === "today"}
-                          className={
-                            "cabDayBtn" + (weatherDayKey === "today" ? " on" : "")
-                          }
-                          onClick={() => setWeatherDayKey("today")}
+                          className="cabExpandBtn"
+                          aria-expanded={weatherExpanded}
+                          aria-label={local("Toggle weather details", "展开或收起天气详情")}
+                          onClick={() => setWeatherExpanded((v) => !v)}
                         >
-                          {local("Today", "今日")}
-                        </button>
-                        <button
-                          type="button"
-                          role="tab"
-                          aria-selected={weatherDayKey === "tomorrow"}
-                          className={
-                            "cabDayBtn" +
-                            (weatherDayKey === "tomorrow" ? " on" : "")
-                          }
-                          onClick={() => setWeatherDayKey("tomorrow")}
-                        >
-                          {local("Tomorrow", "明日")}
+                          {weatherExpanded ? (
+                            <ChevronUp size={15} />
+                          ) : (
+                            <ChevronDown size={15} />
+                          )}
                         </button>
                       </div>
                     )}
                   </div>
-                  {takeaway && <p className="cabTakeaway">{takeaway}</p>}
-                </div>
 
-                {weather && targetDay && (
-                  <div className="cabWeatherPill">
-                    <CloudSun size={22} color="#11816a" />
-                    <div style={{ display: "grid", gap: 1 }}>
-                      <span className="cabTempRange">
-                        {targetDay.tempMin}°–{targetDay.tempMax}°{weather.unit}
-                      </span>
-                      <span style={{ fontSize: 12, color: "var(--sub)" }}>
-                        {isZh
-                          ? targetDay.conditionZh || targetDay.condition
-                          : targetDay.conditionEn || targetDay.condition}
-                        {targetDay.date ? ` · ${targetDay.date.slice(5)}` : ""}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      className="cabExpandBtn"
-                      aria-expanded={weatherExpanded}
-                      aria-label={local("Toggle weather details", "展开或收起天气详情")}
-                      onClick={() => setWeatherExpanded((v) => !v)}
-                    >
-                      {weatherExpanded ? (
-                        <ChevronUp size={15} />
-                      ) : (
-                        <ChevronDown size={15} />
+                  {weather && targetDay && (
+                    <div className="cabWeatherMeta">
+                      {typeof targetDay.precipitationProb === "number" && (
+                        <span>
+                          <Droplets size={13} />
+                          {local("Rain", "降水")} {targetDay.precipitationProb}%
+                        </span>
                       )}
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {weather && targetDay && (
-                <div className="cabWeatherMeta">
-                  {typeof targetDay.precipitationProb === "number" && (
-                    <span>
-                      <Droplets size={13} />
-                      {local("Rain", "降水")} {targetDay.precipitationProb}%
-                    </span>
-                  )}
-                  {typeof targetDay.windSpeedMax === "number" && (
-                    <span>
-                      <Wind size={13} />
-                      {local("Wind", "风速")} {targetDay.windSpeedMax} km/h
-                    </span>
-                  )}
-                  {typeof weather.current?.temperature === "number" && (
-                    <span>
-                      {local("Now", "当前")} {weather.current.temperature}°
-                      {weather.unit}
-                    </span>
-                  )}
-                  {(isZh ? targetDay.comfortHintZh : targetDay.comfortHintEn) && (
-                    <span className="cabComfortInline">
-                      {isZh ? targetDay.comfortHintZh : targetDay.comfortHintEn}
-                    </span>
-                  )}
-                </div>
-              )}
-
-              {weatherExpanded && weather?.daily && weather.daily.length > 0 && (
-                <div className="cabWeatherForecastStrip">
-                  {weather.daily.slice(0, 4).map((day) => (
-                    <div key={day.date} className="cabForecastDay">
-                      <span>
-                        {day.date.slice(5)}{" "}
-                        {isZh ? day.weekdayZh || "" : day.weekdayEn || ""}
-                      </span>
-                      <strong>
-                        {day.tempMin}°–{day.tempMax}°{weather.unit}
-                      </strong>
-                      <small>
-                        {isZh
-                          ? day.conditionZh || day.condition
-                          : day.conditionEn || day.condition}
-                      </small>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {allItems.length > 0 && (
-            <div className="cabControlBar" data-papp-controls="true">
-              <div className="cabControlTop">
-                <div
-                  className="cabSegmented"
-                  role="tablist"
-                  aria-label={local("View mode", "切换视图")}
-                >
-                  <button
-                    type="button"
-                    role="tab"
-                    data-papp-mode="cards"
-                    aria-selected={interaction.viewMode === "cards"}
-                    className={
-                      "cabSegBtn" + (interaction.viewMode === "cards" ? " on" : "")
-                    }
-                    onClick={() => setViewMode("cards")}
-                  >
-                    <LayoutGrid size={13.5} />
-                    {local("Cards", "精选卡片")}
-                  </button>
-                  {geocodedAll.length > 0 && (
-                    <button
-                      type="button"
-                      role="tab"
-                      data-papp-mode="map"
-                      aria-selected={interaction.viewMode === "map"}
-                      className={
-                        "cabSegBtn" + (interaction.viewMode === "map" ? " on" : "")
-                      }
-                      onClick={() => setViewMode("map")}
-                    >
-                      <MapIcon size={13.5} />
-                      {local("Map", "地图联动")}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    role="tab"
-                    data-papp-mode="shortlist"
-                    aria-selected={interaction.viewMode === "shortlist"}
-                    className={
-                      "cabSegBtn" +
-                      (interaction.viewMode === "shortlist" ? " on" : "")
-                    }
-                    onClick={() => setViewMode("shortlist")}
-                  >
-                    <Star size={13.5} />
-                    {local("Shortlist", "已选候选")}
-                    {shortlistCount > 0 && (
-                      <span className="cabCountPill">{shortlistCount}</span>
-                    )}
-                  </button>
-                </div>
-
-                <div className="cabControlRight">
-                  {shortlistCount >= 2 && (
-                    <button
-                      type="button"
-                      className="primary cabActionBtn cabCompareLaunchBtn"
-                      data-papp-open-compare=""
-                      onClick={openCompareScreen}
-                    >
-                      <Columns2 size={13.5} />
-                      {local(
-                        `Compare Selected (${shortlistCount}) →`,
-                        `对比已选 (${shortlistCount}) →`,
+                      {typeof targetDay.windSpeedMax === "number" && (
+                        <span>
+                          <Wind size={13} />
+                          {local("Wind", "风速")} {targetDay.windSpeedMax} km/h
+                        </span>
                       )}
-                    </button>
+                      {typeof weather.current?.temperature === "number" && (
+                        <span>
+                          {local("Now", "当前")} {weather.current.temperature}°
+                          {weather.unit}
+                        </span>
+                      )}
+                      {(isZh ? targetDay.comfortHintZh : targetDay.comfortHintEn) && (
+                        <span className="cabComfortInline">
+                          {isZh ? targetDay.comfortHintZh : targetDay.comfortHintEn}
+                        </span>
+                      )}
+                    </div>
                   )}
 
-                  {hasDistances && (
-                    <div className="cabSortWrap">
-                      <ArrowUpDown size={13} color="var(--sub)" />
-                      <button
-                        type="button"
-                        className={
-                          "cabChip" +
-                          (interaction.sortBy !== "distance" ? " on" : "")
-                        }
-                        data-papp-sort="recommended"
-                        onClick={() => setSortBy("recommended")}
-                      >
-                        {local("Recommended", "综合推荐")}
-                      </button>
-                      <button
-                        type="button"
-                        className={
-                          "cabChip" +
-                          (interaction.sortBy === "distance" ? " on" : "")
-                        }
-                        data-papp-sort="distance"
-                        onClick={() => setSortBy("distance")}
-                      >
-                        {local("Nearest", "距离最近")}
-                      </button>
+                  {weatherExpanded && weather?.daily && weather.daily.length > 0 && (
+                    <div className="cabWeatherForecastStrip">
+                      {weather.daily.slice(0, 4).map((day) => (
+                        <div key={day.date} className="cabForecastDay">
+                          <span>
+                            {day.date.slice(5)}{" "}
+                            {isZh ? day.weekdayZh || "" : day.weekdayEn || ""}
+                          </span>
+                          <strong>
+                            {day.tempMin}°–{day.tempMax}°{weather.unit}
+                          </strong>
+                          <small>
+                            {isZh
+                              ? day.conditionZh || day.condition
+                              : day.conditionEn || day.condition}
+                          </small>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>
-              </div>
-
-              <div className="cabFilterRow">
-                {categories.length > 1 && (
-                  <div
-                    className="cabChipGroup"
-                    aria-label={local("Category filter", "分类筛选")}
-                  >
-                    <button
-                      type="button"
-                      className={
-                        "cabChip" + (!interaction.activeCategoryFilter ? " on" : "")
-                      }
-                      onClick={() =>
-                        updateInteraction((prev) => ({
-                          ...prev,
-                          activeCategoryFilter: "",
-                        }))
-                      }
-                    >
-                      {local("All", "全部")} ({allItems.length})
-                    </button>
-                    {categories.map(([cat, count]) => (
-                      <button
-                        key={cat}
-                        type="button"
-                        className={
-                          "cabChip" +
-                          (interaction.activeCategoryFilter === cat ? " on" : "")
-                        }
-                        onClick={() =>
-                          updateInteraction((prev) => ({
-                            ...prev,
-                            activeCategoryFilter:
-                              prev.activeCategoryFilter === cat ? "" : cat,
-                          }))
-                        }
-                      >
-                        {cat} ({count})
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {hasSpatialEnv && (
-                  <div
-                    className="cabChipGroup"
-                    aria-label={local("Environment filter", "场景筛选")}
-                  >
-                    {(
-                      [
-                        ["all", local("Any setting", "不限室内外")],
-                        ["indoor", local("Indoor", "室内")],
-                        ["outdoor", local("Outdoor", "户外")],
-                        ["mixed", local("Mixed", "室内外")],
-                      ] as const
-                    ).map(([envVal, label]) => (
-                      <button
-                        key={envVal}
-                        type="button"
-                        data-papp-env={envVal}
-                        className={
-                          "cabChip" +
-                          (interaction.activeEnvFilter === envVal ? " on" : "")
-                        }
-                        onClick={() =>
-                          updateInteraction((prev) => ({
-                            ...prev,
-                            activeEnvFilter: envVal,
-                          }))
-                        }
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {interaction.viewMode === "shortlist" && shortlistCount > 0 && (
-            <div className="cabShortlistBar">
-              <span>
-                <Compass size={14} color="#11816a" />
-                {isZh
-                  ? `已选 ${shortlistCount} 项候选，可并排对比或交给 PA 编排行程`
-                  : `${shortlistCount} shortlisted — compare side by side or ask PA to plan`}
-              </span>
-              <div className="cabShortlistBarBtns">
-                {shortlistCount >= 2 && (
-                  <button
-                    type="button"
-                    className="secondary cabActionBtn"
-                    onClick={openCompareScreen}
-                  >
-                    <Columns2 size={13} />
-                    {local(
-                      `Compare (${shortlistCount}) →`,
-                      `并排对比 (${shortlistCount}) →`,
-                    )}
-                  </button>
-                )}
-                {onAskPa && (
-                  <button
-                    type="button"
-                    className="primary cabActionBtn"
-                    onClick={() =>
-                      onAskPa(
-                        isZh
-                          ? "按我已选的候选项目，帮我规划一个顺路的下午加晚上行程并更新顶部建议"
-                          : "Plan an efficient itinerary from my shortlisted picks and update the banner summary",
-                      )
-                    }
-                  >
-                    <Send size={12.5} />
-                    {local("Ask PA to plan itinerary", "让 PA 按已选安排行程")}
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {allItems.length > 0 && (
-            <div className={showSplitMap ? "cabSplitLayout" : "cabMainStack"}>
-              <div className="cabCardsPane">
-                {visibleItems.length > 0 ? (
-                  <div
-                    className={
-                      "cabRecGrid" + (showSplitMap ? " singleCol" : "")
-                    }
-                    data-cross-app-recommendations=""
-                  >
-                    {visibleItems.map((rec, idx) => renderCard(rec, idx))}
-                  </div>
-                ) : (
-                  <div className="cabEmptyState">
-                    <p>
-                      {interaction.viewMode === "shortlist"
-                        ? local(
-                            "No shortlisted picks yet. Click ☆ on any card to shortlist it.",
-                            "暂无已选候选。点击任一卡片右上角的 ☆ 即可加入候选清单。",
-                          )
-                        : local(
-                            "No items match the current filters.",
-                            "当前筛选条件下暂无匹配项。",
-                          )}
-                    </p>
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={() =>
-                        updateInteraction((prev) => ({
-                          ...prev,
-                          activeCategoryFilter: "",
-                          activeEnvFilter: "all",
-                          viewMode:
-                            prev.viewMode === "shortlist"
-                              ? "cards"
-                              : prev.viewMode,
-                        }))
-                      }
-                    >
-                      {local("Reset filters", "重置筛选")}
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {showSplitMap && (
-                <div className="cabMapStickyPane">{renderSplitMapPanel()}</div>
               )}
-            </div>
+
+              {controlsBarNode}
+              {shortlistBarNode}
+
+              {allItems.length > 0 && (
+                <div className={showSplitMap ? "cabSplitLayout" : "cabMainStack"}>
+                  <div className="cabCardsPane">
+                    {visibleItems.length > 0 ? (
+                      <div
+                        className={
+                          "cabRecGrid" + (showSplitMap ? " singleCol" : "")
+                        }
+                        data-cross-app-recommendations=""
+                      >
+                        {visibleItems.map((rec, idx) => renderCard(rec, idx))}
+                      </div>
+                    ) : (
+                      <div className="cabEmptyState">
+                        <p>
+                          {interaction.viewMode === "shortlist"
+                            ? local(
+                                "No shortlisted picks yet. Click ☆ on any card to shortlist it.",
+                                "暂无已选候选。点击任一卡片右上角的 ☆ 即可加入候选清单。",
+                              )
+                            : local(
+                                "No items match the current filters.",
+                                "当前筛选条件下暂无匹配项。",
+                              )}
+                        </p>
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() =>
+                            updateInteraction((prev) => ({
+                              ...prev,
+                              activeCategoryFilter: "",
+                              activeEnvFilter: "all",
+                              viewMode:
+                                prev.viewMode === "shortlist"
+                                  ? "cards"
+                                  : prev.viewMode,
+                            }))
+                          }
+                        >
+                          {local("Reset filters", "重置筛选")}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {showSplitMap && (
+                    <div className="cabMapStickyPane">{renderSplitMapPanel()}</div>
+                  )}
+                </div>
+              )}
+            </>
           )}
 
           {(activeSources.length > 0 || research.guides.length > 0) && (

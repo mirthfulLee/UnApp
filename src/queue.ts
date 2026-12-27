@@ -217,6 +217,13 @@ export function commitRun(
           : now.paQuestions && !morphCheck.isMorph
             ? { paQuestions: now.paQuestions }
             : {}),
+        ...(before.paNote !== changed.paNote
+          ? changed.paNote
+            ? { paNote: changed.paNote }
+            : {}
+          : now.paNote && !morphCheck.isMorph
+            ? { paNote: now.paNote }
+            : {}),
       };
       if (!merged.alias) delete merged.alias;
       if (morphCheck.isMorph) {
@@ -241,6 +248,10 @@ export function commitRun(
       !same(before.paQuestions, changed.paQuestions)
     ) {
       next.tasks[index].paQuestions = changed.paQuestions;
+    }
+    if (before.paNote !== changed.paNote) {
+      if (changed.paNote) next.tasks[index].paNote = changed.paNote;
+      else delete next.tasks[index].paNote;
     }
   }
 

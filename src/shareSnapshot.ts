@@ -1,5 +1,10 @@
 import { getLanguage } from "./i18n.ts";
 import type { Task } from "./model.ts";
+import type {
+  CrossAppPrefetchedData,
+  PAppMoodPalette,
+  PAppVisualMotif,
+} from "./crossAppResearchTypes.ts";
 import { measure, tree, type Mini } from "./studio.ts";
 
 export type ShareFieldEntry = {
@@ -18,6 +23,7 @@ export type ShareItem = {
   done?: boolean;
   important?: boolean;
   summary?: string;
+  visualMotif?: PAppVisualMotif;
   href?: string;
   fields: ShareFieldEntry[];
 };
@@ -38,6 +44,7 @@ export type ShareSnapshotPayload = {
   lang: "zh" | "en";
   title: string;
   subtitle?: string;
+  moodPalette?: PAppMoodPalette;
   snapshotName?: string;
   exportedAt: string;
   kindLabel: string;
@@ -52,11 +59,12 @@ export type ShareSnapshotPayload = {
 
 const SENSITIVE_PATH_RE =
   /(?:file:\/\/[^\s"'<>|;,)}\]]+|\/(?:Users|home|private\/var|var\/folders|Volumes|root|etc|tmp)\/[^\s"'<>|;,)}\]]+|[A-Za-z]:\\[^\s"'<>|;,)}\]]+)/gi;
+const LOCAL_MEDIA_PROXY_RE = /\/api\/media\/image\?[^\s"'<>|;,)}\]]+/gi;
 const SENSITIVE_TOKEN_RE =
   /(?:\bBearer\s+[A-Za-z0-9._~+/=-]{8,}|\b(?:sk|pk|rk|ghp|gho|ghu|ghs|glpat|xox[baprs])-[A-Za-z0-9_-]{8,}|\bghp_[A-Za-z0-9]{10,}|\b(?:api[_-]?key|access[_-]?token|secret|cookie|authorization)\s*[:=]\s*\S+|\b(?:javascript|vbscript):[^\s"'<>|;,)}\]]+)/gi;
 
 /**
- * Strips any local filesystem paths, auth tokens, cookies, or secrets from
+ * Strips any local filesystem paths, local media proxy paths, auth tokens, cookies, or secrets from
  * arbitrary text before embedding into a shareable HTML snapshot.
  */
 export function scrubSensitiveText(raw: unknown): string {
@@ -64,6 +72,7 @@ export function scrubSensitiveText(raw: unknown): string {
   const str = String(raw).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
   return str
     .replace(SENSITIVE_PATH_RE, "[redacted]")
+    .replace(LOCAL_MEDIA_PROXY_RE, "[offline-art-cover]")
     .replace(SENSITIVE_TOKEN_RE, "[redacted]")
     .trim();
 }
@@ -568,16 +577,122 @@ function buildGenericPayload(
   };
 }
 
+function buildResearchPayload(
+  task: Task,
+  research: CrossAppPrefetchedData,
+  lang: "zh" | "en",
+  snapshotName?: string,
+): ShareSnapshotPayload {
+  const title =
+    scrubSensitiveText(task.alias || research.headline || task.title) ||
+    (lang === "zh" ? "轻应用快照" : "PApp Snapshot");
+  const takeaway = scrubSensitiveText(
+    lang === "zh" ? research.takeawayZh || research.takeawayEn : research.takeawayEn || research.takeawayZh,
+  );
+  const categories = new Set<string>();
+  const items: ShareItem[] = research.recommendations.map((rec, idx) => {
+    const itemTitle = scrubSensitiveText(rec.title || rec.name) || `#${idx + 1}`;
+    const cat = scrubSensitiveText(rec.category) || (lang === "zh" ? "精选" : "Pick");
+    categories.add(cat);
+    const dist = scrubSensitiveText(
+      lang === "zh" ? rec.proximityLabelZh : rec.proximityLabelEn,
+    );
+    const fit = scrubSensitiveText(
+      rec.contextFit || (lang === "zh" ? rec.weatherFitZh : rec.weatherFitEn),
+    );
+    const summary = scrubSensitiveText(rec.summary || rec.highlights || "");
+    const fields: ShareFieldEntry[] = [
+      { label: lang === "zh" ? "分类" : "Category", value: cat },
+    ];
+    if (dist) {
+      fields.push({ label: lang === "zh" ? "距离与位置" : "Distance", value: dist });
+    }
+    if (fit) {
+      fields.push({ label: lang === "zh" ? "场景适配" : "Fit", value: fit });
+    }
+    if (rec.bestTime) {
+      fields.push({
+        label: lang === "zh" ? "建议时段" : "Best time",
+        value: scrubSensitiveText(rec.bestTime),
+      });
+    }
+    if (rec.tips) {
+      fields.push({
+        label: lang === "zh" ? "贴士" : "Tips",
+        value: scrubSensitiveText(rec.tips),
+      });
+    }
+    if (rec.detailHighlights?.length) {
+      fields.push({
+        label: lang === "zh" ? "核心亮点" : "Highlights",
+        value: rec.detailHighlights.map(scrubSensitiveText).filter(Boolean).join(" · "),
+      });
+    }
+    const href = sanitizeSafeHref(rec.sources?.[0]?.url || rec.sourceUrl);
+    return {
+      id: rec.id || `pick-${idx + 1}`,
+      title: itemTitle,
+      ...(dist ? { subtitle: dist } : {}),
+      badge: cat,
+      category: cat,
+      ...(typeof rec.distanceKm === "number"
+        ? { highlight: `${rec.distanceKm} km`, numericValue: rec.distanceKm }
+        : fit
+          ? { highlight: fit }
+          : {}),
+      ...(summary ? { summary } : {}),
+      visualMotif: rec.visualMotif ?? "architecture",
+      ...(href ? { href } : {}),
+      fields,
+    };
+  });
+
+  const metrics: ShareMetric[] = [
+    { label: lang === "zh" ? "精选条目" : "Picks", value: String(items.length) },
+    { label: lang === "zh" ? "分类数" : "Categories", value: String(categories.size) },
+  ];
+  if (research.anchor?.label) {
+    metrics.push({
+      label: lang === "zh" ? "参考位置" : "Location",
+      value: scrubSensitiveText(research.anchor.label),
+    });
+  }
+
+  return {
+    version: 1,
+    lang,
+    title,
+    ...(takeaway ? { subtitle: takeaway } : {}),
+    ...(research.composition?.moodPalette
+      ? { moodPalette: research.composition.moodPalette }
+      : {}),
+    ...(snapshotName ? { snapshotName: scrubSensitiveText(snapshotName) } : {}),
+    exportedAt: new Date().toISOString().slice(0, 10),
+    kindLabel: lang === "zh" ? "互动轻应用快照" : "Interactive PApp Snapshot",
+    layout: "cards",
+    filterLabel: lang === "zh" ? "分类" : "Category",
+    filterOptions: Array.from(categories),
+    metrics,
+    items,
+  };
+}
+
 /**
  * Produces a 100% sanitized, self-contained JSON payload from any UnApp Task.
  * Excludes all personal paths, window model/agent info, conversation history,
- * credentials, and internal host metadata.
+ * credentials, local media proxy URLs, and internal host metadata.
  */
 export function buildShareSnapshotPayload(
   task: Task,
   opts?: { snapshotName?: string; language?: "zh" | "en" },
 ): ShareSnapshotPayload {
   const lang = opts?.language ?? (getLanguage() === "zh" ? "zh" : "en");
+  if (
+    (task.kind === "mini" || task.kind === "decision") &&
+    task.research?.recommendations?.length
+  ) {
+    return buildResearchPayload(task, task.research, lang, opts?.snapshotName);
+  }
   if (task.kind === "mini") return buildMiniPayload(task, lang, opts?.snapshotName);
   if (task.kind === "list") return buildListPayload(task, lang, opts?.snapshotName);
   if (task.kind === "plan") return buildPlanPayload(task, lang, opts?.snapshotName);
@@ -628,9 +743,40 @@ export function generateShareSnapshotHtml(
       --accent: #10735f;
       --accent-dark: #095a4b;
       --tint: #e4f3ed;
+      --hero-bg: #ffffff;
       --line: #e2e8e5;
       --shadow: 0 2px 10px rgba(20, 44, 38, 0.06);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+    }
+    body[data-mood="warm-amber"] {
+      --accent: #c46218;
+      --accent-dark: #96440a;
+      --tint: #fdebd8;
+      --hero-bg: linear-gradient(135deg, #fff9f2 0%, #fef1e0 100%);
+    }
+    body[data-mood="forest-sage"] {
+      --accent: #12785e;
+      --accent-dark: #0a5643;
+      --tint: #e4f5ec;
+      --hero-bg: linear-gradient(135deg, #f2fbf6 0%, #e4f5ec 100%);
+    }
+    body[data-mood="ocean-indigo"] {
+      --accent: #3955c6;
+      --accent-dark: #263b96;
+      --tint: #e7edff;
+      --hero-bg: linear-gradient(135deg, #f3f6ff 0%, #e7edff 100%);
+    }
+    body[data-mood="coral-rose"] {
+      --accent: #c94362;
+      --accent-dark: #992b45;
+      --tint: #fde9ee;
+      --hero-bg: linear-gradient(135deg, #fff5f7 0%, #fde9ee 100%);
+    }
+    body[data-mood="clean-slate"] {
+      --accent: #2b6578;
+      --accent-dark: #1c4958;
+      --tint: #e9f2f5;
+      --hero-bg: linear-gradient(135deg, #f5f9fb 0%, #e9f2f5 100%);
     }
     * { box-sizing: border-box; }
     body {
@@ -647,11 +793,23 @@ export function generateShareSnapshotHtml(
       padding: 28px 18px 56px;
     }
     .hero {
-      background: var(--card);
+      background: var(--hero-bg);
       border: 1px solid var(--line);
       border-radius: 16px;
       padding: 22px 24px;
       box-shadow: var(--shadow);
+    }
+    .motifBanner {
+      width: 100%;
+      height: 76px;
+      border-radius: 10px;
+      overflow: hidden;
+      margin-bottom: 4px;
+    }
+    .motifBanner svg {
+      width: 100%;
+      height: 100%;
+      display: block;
     }
     .heroTop {
       display: flex;
@@ -997,7 +1155,54 @@ export function generateShareSnapshotHtml(
     (function () {
       var rawEl = document.getElementById("unapp-snapshot-data");
       var data = JSON.parse(rawEl ? rawEl.textContent || "{}" : "{}");
+      if (data.moodPalette) document.body.setAttribute("data-mood", data.moodPalette);
       var zh = data.lang === "zh";
+      var MOTIF_COLORS = {
+        dining: ["#fff3e4", "#fbd9b6", "#c46218"],
+        architecture: ["#eef2ff", "#d6e0fb", "#3955c6"],
+        nature: ["#eaf7f0", "#c5ead7", "#12785e"],
+        tech: ["#eaf1ff", "#cdddf9", "#2d52c9"],
+        transit: ["#e8f6f7", "#c6e7eb", "#16768a"],
+        health: ["#ecf8f5", "#cdebe3", "#1a8474"],
+        culture: ["#fff0f3", "#fad1dc", "#c94362"],
+        commerce: ["#fdf2ee", "#f8d8cb", "#c85634"]
+      };
+      function makeMotifBanner(motif) {
+        var cols = MOTIF_COLORS[motif] || MOTIF_COLORS.architecture;
+        var wrap = el("div", "motifBanner");
+        wrap.setAttribute("data-offline-motif", motif);
+        var ns = "http://www.w3.org/2000/svg";
+        var svg = document.createElementNS(ns, "svg");
+        svg.setAttribute("viewBox", "0 0 320 96");
+        svg.setAttribute("preserveAspectRatio", "xMidYMid slice");
+        var r = document.createElementNS(ns, "rect");
+        r.setAttribute("width", "320");
+        r.setAttribute("height", "96");
+        r.setAttribute("fill", cols[0]);
+        svg.appendChild(r);
+        var c1 = document.createElementNS(ns, "circle");
+        c1.setAttribute("cx", "268");
+        c1.setAttribute("cy", "18");
+        c1.setAttribute("r", "56");
+        c1.setAttribute("fill", cols[1]);
+        svg.appendChild(c1);
+        var c2 = document.createElementNS(ns, "circle");
+        c2.setAttribute("cx", "52");
+        c2.setAttribute("cy", "84");
+        c2.setAttribute("r", "42");
+        c2.setAttribute("fill", cols[2]);
+        c2.setAttribute("opacity", "0.18");
+        svg.appendChild(c2);
+        var c3 = document.createElementNS(ns, "circle");
+        c3.setAttribute("cx", "160");
+        c3.setAttribute("cy", "48");
+        c3.setAttribute("r", "16");
+        c3.setAttribute("fill", cols[2]);
+        c3.setAttribute("opacity", "0.24");
+        svg.appendChild(c3);
+        wrap.appendChild(svg);
+        return wrap;
+      }
       var state = {
         query: "",
         filter: "",
@@ -1274,6 +1479,7 @@ export function generateShareSnapshotHtml(
           var card = el("button", "card");
           card.type = "button";
           card.setAttribute("data-share-item", item.id);
+          if (item.visualMotif) card.appendChild(makeMotifBanner(item.visualMotif));
           var head = el("div", "cardHead");
           head.appendChild(el("span", "cardTitle", item.title));
           if (item.highlight) head.appendChild(el("span", "cardHighlight", item.highlight));

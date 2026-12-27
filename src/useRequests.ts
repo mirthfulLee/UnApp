@@ -94,11 +94,13 @@ export function useRequests(
   const [error, warn] = useState("");
   const [lastFailed, setLastFailed] = useState<{ text: string; source: string } | null>(null);
   const [review, ask] = useState<Pending>();
+  const [resolvingReview, setResolvingReview] = useState(false);
   const [revision, revise] = useState<{ id: string; text: string }>();
   const current = useRef<LocalAgent | null>(null);
   const first = jobs[0];
   const held = !!first && first.id === revision?.id;
-  const running = ready && !paused && !review && !held ? first : undefined;
+  const running =
+    ready && !paused && !review && !resolvingReview && !held ? first : undefined;
 
   const publish = (n: Workspace, opts?: PersistOptions) => {
     agent.setState(n);
@@ -677,8 +679,9 @@ export function useRequests(
     requestAnimationFrame(() => finishUi(id, path));
   }
   function resolve(approved: boolean) {
-    if (!review) return;
+    if (!review || resolvingReview) return;
     const pendingReview = review;
+    setResolvingReview(true);
     ask(undefined);
     void (async () => {
       try {
@@ -690,6 +693,8 @@ export function useRequests(
         );
       } catch (e) {
         settle(pendingReview.job, (e as Error).message);
+      } finally {
+        setResolvingReview(false);
       }
     })();
   }

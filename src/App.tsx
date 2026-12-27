@@ -1382,6 +1382,7 @@ export function App() {
     <Composer
       s={s}
       targetTaskId={isSplitOpen ? focusedLiveTask?.id : undefined}
+      paAvatar={{ src: meAvatar.src, name: team.me.name }}
       paPaused={
         isPaPaused
           ? {

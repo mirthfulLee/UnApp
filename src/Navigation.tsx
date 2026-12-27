@@ -18,7 +18,13 @@ import {
 } from "lucide-react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import "./mapLabelLayout.css";
 import { DEFAULT_TILE_URL, useLeafletMap } from "./leafletMap";
+import {
+  computeMapLabelLayout,
+  type MapLabelPinInput,
+  type MapLabelPlacement,
+} from "./mapLabelLayout";
 import { local } from "./i18n.ts";
 import type { Controls } from "./Explorer";
 import { PAppRouteBar } from "./PAppRouteBar.tsx";
@@ -106,6 +112,11 @@ function InteractivePlacesMap({
 }) {
   const tileRef = useRef<L.TileLayer | null>(null);
   const [tileFailed, setTileFailed] = useState(false);
+  const [localHoveredId, setLocalHoveredId] = useState<string | undefined>();
+  const [labelPlacements, setLabelPlacements] = useState<MapLabelPlacement[]>([]);
+  const pinInputsRef = useRef<
+    Array<{ id: string; lat: number; lng: number; label: string; priority: number }>
+  >([]);
 
   const onSelectRef = useRef(onSelectPlace);
   onSelectRef.current = onSelectPlace;
@@ -128,6 +139,47 @@ function InteractivePlacesMap({
       });
     },
   });
+
+  const hoveredRef = useRef(localHoveredId);
+  hoveredRef.current = localHoveredId;
+
+  const recomputeNavLabels = useCallback(() => {
+    const map = mapRef.current;
+    const el = containerRef.current;
+    if (!map || !el) return;
+    const width = el.clientWidth;
+    const height = el.clientHeight;
+    if (width <= 0 || height <= 0) return;
+    const curHover = hoveredRef.current;
+    const inputs: MapLabelPinInput[] = pinInputsRef.current.map((p) => {
+      const pt = map.latLngToContainerPoint([p.lat, p.lng]);
+      const isHovered = p.id === curHover;
+      return {
+        id: p.id,
+        x: pt.x,
+        y: pt.y,
+        label: p.label,
+        priority: isHovered ? 10_000 : p.priority,
+        pinRadius: 14,
+        forceVisible: isHovered,
+      };
+    });
+    setLabelPlacements(computeMapLabelLayout(inputs, { width, height, padding: 8 }));
+  }, [containerRef, mapRef]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const onMove = () => recomputeNavLabels();
+    map.on("move zoom zoomend moveend resize", onMove);
+    return () => {
+      map.off("move zoom zoomend moveend resize", onMove);
+    };
+  }, [mapRef, recomputeNavLabels]);
+
+  useEffect(() => {
+    recomputeNavLabels();
+  }, [localHoveredId, recomputeNavLabels]);
 
   useEffect(() => () => { tileRef.current = null; }, []);
 
@@ -159,6 +211,13 @@ function InteractivePlacesMap({
 
     layer.clearLayers();
     const fitCoords: [number, number][] = [];
+    const nextPinInputs: Array<{
+      id: string;
+      lat: number;
+      lng: number;
+      label: string;
+      priority: number;
+    }> = [];
 
     if (level === "route" && route && route.geometry.length >= 2) {
       const modeColor =
@@ -192,9 +251,14 @@ function InteractivePlacesMap({
         fillOpacity: 1,
         color: "#ffffff",
         weight: 3,
-      })
-        .bindTooltip(local("Start", "起"), { permanent: true, direction: "top" })
-        .addTo(layer);
+      }).addTo(layer);
+      nextPinInputs.push({
+        id: "__start__",
+        lat: startPt[0],
+        lng: startPt[1],
+        label: local("Start", "起点"),
+        priority: 4000,
+      });
 
       L.circleMarker(endPt, {
         radius: 9,
@@ -202,9 +266,14 @@ function InteractivePlacesMap({
         fillOpacity: 1,
         color: "#ffffff",
         weight: 3,
-      })
-        .bindTooltip(local("Dest", "终"), { permanent: true, direction: "top" })
-        .addTo(layer);
+      }).addTo(layer);
+      nextPinInputs.push({
+        id: "__dest__",
+        lat: endPt[0],
+        lng: endPt[1],
+        label: selectedPlace?.name || local("Dest", "终点"),
+        priority: 5000,
+      });
     } else if (level === "route" && origin && selectedPlace) {
       const pts: [number, number][] = [
         [origin.lat, origin.lng],
@@ -216,18 +285,28 @@ function InteractivePlacesMap({
         fillOpacity: 1,
         color: "#ffffff",
         weight: 3,
-      })
-        .bindTooltip(local("Start", "起"), { permanent: true, direction: "top" })
-        .addTo(layer);
+      }).addTo(layer);
+      nextPinInputs.push({
+        id: "__start__",
+        lat: pts[0][0],
+        lng: pts[0][1],
+        label: local("Start", "起点"),
+        priority: 4000,
+      });
       L.circleMarker(pts[1], {
         radius: 9,
         fillColor: "#c54524",
         fillOpacity: 1,
         color: "#ffffff",
         weight: 3,
-      })
-        .bindTooltip(selectedPlace.name, { permanent: true, direction: "top" })
-        .addTo(layer);
+      }).addTo(layer);
+      nextPinInputs.push({
+        id: selectedPlace.id,
+        lat: pts[1][0],
+        lng: pts[1][1],
+        label: selectedPlace.name,
+        priority: 5000,
+      });
       fitCoords.push(...pts);
     } else {
       // Level 1 (list) or Level 2 (detail): show place markers (clickable!)
@@ -236,7 +315,7 @@ function InteractivePlacesMap({
         : selectedPlace
           ? [selectedPlace]
           : [];
-      for (const place of visiblePlaces) {
+      visiblePlaces.forEach((place, idx) => {
         const isSelected = selectedPlace?.id === place.id;
         const marker = L.circleMarker([place.lat, place.lng], {
           radius: isSelected ? 11 : 8,
@@ -246,19 +325,26 @@ function InteractivePlacesMap({
           weight: isSelected ? 3.5 : 2.5,
           className: isSelected ? "unapp-place-marker active" : "unapp-place-marker",
         });
-        marker.bindTooltip(place.name, {
-          permanent: isSelected || visiblePlaces.length <= 5,
-          direction: "top",
-          offset: [0, -6],
-        });
+        marker.on("mouseover", () => setLocalHoveredId(place.id));
+        marker.on("mouseout", () =>
+          setLocalHoveredId((cur) => (cur === place.id ? undefined : cur)),
+        );
         marker.on("click", () => onSelectRef.current(place));
         marker.addTo(layer);
+        nextPinInputs.push({
+          id: place.id,
+          lat: place.lat,
+          lng: place.lng,
+          label: `${idx + 1}. ${place.name}`,
+          priority: isSelected ? 5000 : 2000 - idx,
+        });
         if (level === "list" || isSelected) {
           fitCoords.push([place.lat, place.lng]);
         }
-      }
+      });
     }
 
+    pinInputsRef.current = nextPinInputs;
     map.invalidateSize({ animate: false });
     if (fitCoords.length === 1) {
       map.setView(fitCoords[0], 15, { animate: false });
@@ -269,16 +355,39 @@ function InteractivePlacesMap({
         animate: false,
       });
     }
-  }, [places, selectedPlace, route, origin, level]);
+    requestAnimationFrame(() => recomputeNavLabels());
+  }, [places, selectedPlace, route, origin, level, recomputeNavLabels]);
 
   return (
-    <div className="ddMapCanvasWrap">
+    <div className="ddMapCanvasWrap" style={{ position: "relative" }}>
       <div
         className="ddMapCanvas exMap"
         ref={containerRef}
         data-map-canvas=""
         aria-label={local("Interactive map", "交互地点与路线地图")}
       />
+      <div className="cabMapLabelLayer" aria-hidden="true">
+        {labelPlacements
+          .filter((p) => p.visible)
+          .map((p) => (
+            <div
+              key={p.id}
+              className={
+                `cabMapLabel dir-${p.direction}` +
+                (p.id === localHoveredId ? " hovered" : "")
+              }
+              data-map-label-id={p.id}
+              data-map-label-dir={p.direction}
+              style={{
+                left: `${Math.round(p.rect.left)}px`,
+                top: `${Math.round(p.rect.top)}px`,
+                maxWidth: `${Math.max(48, Math.round(p.rect.right - p.rect.left))}px`,
+              }}
+            >
+              {p.compactLabel}
+            </div>
+          ))}
+      </div>
       {tileFailed && (
         <div className="ddMapOverlayBar">
           <span>

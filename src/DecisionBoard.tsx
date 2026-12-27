@@ -66,7 +66,6 @@ export function DecisionBoard({
   return (
     <article className="decision">
       <h1>{t.title}</h1>
-      <p className="question">{t.goal}</p>
       {t.routingNote && <p className="routingNote">{t.routingNote}</p>}
       <section className="verdict">
         {summary && <b>{l("Summary", "综合建议")}</b>}

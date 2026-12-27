@@ -58,6 +58,9 @@ const ContextUsageRing = lazy(() =>
 const PaQuestionBar = lazy(() =>
   import("./PaQuestionPopover").then((m) => ({ default: m.PaQuestionBar })),
 );
+const PaCompanionNote = lazy(() =>
+  import("./PaQuestionPopover").then((m) => ({ default: m.PaCompanionNote })),
+);
 
 function fit(el: HTMLTextAreaElement) {
   const scroll = el.scrollTop;
@@ -156,6 +159,7 @@ export function Composer({
   focusTargetLabel,
   readOnlyNotice,
   paPaused,
+  paAvatar,
 }: {
   s: Workspace;
   q: Requests;
@@ -174,6 +178,10 @@ export function Composer({
   paPaused?: {
     name: string;
     onResume: () => void;
+  };
+  paAvatar?: {
+    src: string;
+    name: string;
   };
 }) {
   const effectiveTaskId = targetTaskId !== undefined ? targetTaskId : s.active;
@@ -384,6 +392,34 @@ export function Composer({
         (item) => item.status !== "answered" && item.status !== "dismissed",
       ),
   );
+  const effectivePaNote = (
+    task?.paNote ||
+    (task && "research" in task ? task.research?.paNote : undefined) ||
+    ""
+  ).trim();
+  const showPaCompanionNote = Boolean(
+    !showPaQuestionPill &&
+      task &&
+      !task.building &&
+      !running &&
+      !readOnlyNotice &&
+      !paPaused &&
+      effectivePaNote,
+  );
+
+  function dismissPaNote() {
+    if (!effectiveTaskId) return;
+    q.edit((n) => {
+      const target = n.tasks.find((t) => t.id === effectiveTaskId);
+      if (target) {
+        delete target.paNote;
+        if ("research" in target && target.research?.paNote) {
+          target.research = { ...target.research };
+          delete target.research.paNote;
+        }
+      }
+    });
+  }
 
   function dismissPaQuestions() {
     if (!effectiveTaskId) return;
@@ -420,6 +456,15 @@ export function Composer({
             allQuestions={task.paQuestions}
             onConfirm={confirmPaQuestions}
             onDismiss={dismissPaQuestions}
+          />
+        </Suspense>
+      )}
+      {showPaCompanionNote && (
+        <Suspense fallback={null}>
+          <PaCompanionNote
+            note={effectivePaNote}
+            paAvatar={paAvatar}
+            onDismiss={dismissPaNote}
           />
         </Suspense>
       )}

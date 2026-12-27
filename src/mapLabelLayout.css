@@ -1,0 +1,117 @@
+/* Shared Leaflet pin markers, 4-way collision-avoiding labels & touch-action rules */
+
+.cabMapCanvasOuter {
+  position: relative;
+  width: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: #edf3f4;
+  isolation: isolate;
+}
+
+.cabMapCanvasOuter .cabMapCanvas {
+  border: 0;
+  border-radius: 0;
+}
+
+.leaflet-container {
+  touch-action: none !important;
+  overscroll-behavior: contain;
+}
+
+.cabMapPinIcon {
+  background: transparent;
+  border: 0;
+}
+
+.cabMapPinDot {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #ffffff;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.28);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+  user-select: none;
+}
+
+.cabMapPinDot.anchor {
+  background: #0f766e;
+  font-size: 11px;
+}
+
+.cabMapPinDot.venue {
+  background: var(--papp-accent, #2d68c4);
+}
+
+.cabMapPinDot.starred {
+  background: #c27803;
+}
+
+.cabMapPinDot.selected {
+  background: #c54524;
+  transform: scale(1.1);
+  box-shadow: 0 4px 12px rgba(197, 69, 36, 0.38);
+}
+
+.cabMapPinDot.hovered {
+  background: #d97706;
+  transform: scale(1.14);
+  box-shadow: 0 4px 14px rgba(217, 119, 6, 0.42);
+}
+
+.cabMapLabelLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 460;
+}
+
+.cabMapLabel {
+  position: absolute;
+  box-sizing: border-box;
+  height: 26px;
+  line-height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.96);
+  color: #182725;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  transition: opacity 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+}
+
+.cabMapLabel.anchor {
+  background: rgba(15, 118, 110, 0.95);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+.cabMapLabel.selected {
+  border-color: #c54524;
+  color: #9a2f15;
+  background: #fff7f5;
+  z-index: 480;
+}
+
+.cabMapLabel.hovered {
+  border-color: #d97706;
+  color: #7c3a04;
+  background: #fffbeb;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.22);
+  z-index: 500;
+}

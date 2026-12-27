@@ -1,0 +1,1158 @@
+/* ==========================================================================
+   Phase 17B (R63): 5 Scene Mood Palettes, 5 Layout Topologies & 8 Component
+   Templates (lazy-loaded with CrossAppBriefing / PAppComponentBlocks)
+   ========================================================================== */
+
+/* 1. Five Refined Scene Mood Palettes */
+.cabRoot[data-papp-mood="warm-amber"] {
+  --papp-accent: #c46218;
+  --papp-accent-strong: #96440a;
+  --papp-accent-soft: rgba(196, 98, 24, 0.1);
+  --papp-accent-border: rgba(196, 98, 24, 0.28);
+  --papp-hero-bg: linear-gradient(135deg, #fff9f2 0%, #fef1e0 55%, #fbe8cf 100%);
+  --papp-chip-bg: rgba(196, 98, 24, 0.11);
+  --papp-chip-ink: #8a3f09;
+}
+
+.cabRoot[data-papp-mood="forest-sage"] {
+  --papp-accent: #12785e;
+  --papp-accent-strong: #0a5643;
+  --papp-accent-soft: rgba(18, 120, 94, 0.1);
+  --papp-accent-border: rgba(18, 120, 94, 0.26);
+  --papp-hero-bg: linear-gradient(135deg, #f2fbf6 0%, #e4f5ec 55%, #edf8f3 100%);
+  --papp-chip-bg: rgba(18, 120, 94, 0.11);
+  --papp-chip-ink: #0b523f;
+}
+
+.cabRoot[data-papp-mood="ocean-indigo"] {
+  --papp-accent: #3955c6;
+  --papp-accent-strong: #263b96;
+  --papp-accent-soft: rgba(57, 85, 198, 0.1);
+  --papp-accent-border: rgba(57, 85, 198, 0.26);
+  --papp-hero-bg: linear-gradient(135deg, #f3f6ff 0%, #e7edff 55%, #eef2ff 100%);
+  --papp-chip-bg: rgba(57, 85, 198, 0.11);
+  --papp-chip-ink: #24388c;
+}
+
+.cabRoot[data-papp-mood="coral-rose"] {
+  --papp-accent: #c94362;
+  --papp-accent-strong: #992b45;
+  --papp-accent-soft: rgba(201, 67, 98, 0.1);
+  --papp-accent-border: rgba(201, 67, 98, 0.26);
+  --papp-hero-bg: linear-gradient(135deg, #fff5f7 0%, #fde9ee 55%, #fef1f4 100%);
+  --papp-chip-bg: rgba(201, 67, 98, 0.11);
+  --papp-chip-ink: #8c263e;
+}
+
+.cabRoot[data-papp-mood="clean-slate"] {
+  --papp-accent: #2b6578;
+  --papp-accent-strong: #1c4958;
+  --papp-accent-soft: rgba(43, 101, 120, 0.1);
+  --papp-accent-border: rgba(43, 101, 120, 0.25);
+  --papp-hero-bg: linear-gradient(135deg, #f5f9fb 0%, #e9f2f5 55%, #f0f6f8 100%);
+  --papp-chip-bg: rgba(43, 101, 120, 0.11);
+  --papp-chip-ink: #1b4654;
+}
+
+:root[data-theme="dark"] .cabRoot[data-papp-mood] {
+  --papp-hero-bg: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--papp-accent) 18%, #151c20) 0%,
+    #182024 100%
+  );
+  --papp-chip-ink: #eef4f2;
+}
+
+.cabRoot[data-papp-mood] .cabChip.on {
+  background: var(--papp-accent-soft);
+  border-color: var(--papp-accent);
+  color: var(--papp-accent-strong);
+}
+
+.cabRoot[data-papp-mood] .cabChip:hover {
+  border-color: var(--papp-accent);
+}
+
+.cabRoot[data-papp-mood] .cabCountPill,
+.cabRoot[data-papp-mood] .cabDayBtn.on {
+  background: var(--papp-accent);
+}
+
+.cabRoot[data-papp-mood] .cabRecCard:hover {
+  border-color: var(--papp-accent-border);
+}
+
+.cabRoot[data-papp-mood] .cabRecCard.active {
+  border-color: var(--papp-accent);
+  box-shadow: 0 0 0 2px var(--papp-accent-soft);
+}
+
+.pappAccentIcon {
+  color: var(--papp-accent, #11816a);
+  flex: none;
+}
+
+/* 2. Topology Containers */
+.pappTopoContainer {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.cabRoot.compact .pappTopoContainer {
+  gap: 12px;
+}
+
+.pappBentoAuxRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+@media (min-width: 820px) {
+  .pappBentoAuxRow.twoCol {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+    align-items: start;
+  }
+}
+
+.pappJourneyStage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (min-width: 920px) {
+  .pappJourneyStage.paired {
+    grid-template-columns: minmax(0, 1.05fr) minmax(320px, 0.95fr);
+  }
+  .pappJourneySide {
+    position: sticky;
+    top: 12px;
+  }
+}
+
+.pappSplitLeft {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* 3. Shared Block Shell */
+.pappBlockSection {
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 16px 18px;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+}
+
+.pappBlockHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pappBlockHeader h3 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  letter-spacing: -0.01em;
+}
+
+/* 4. Block: hero-spotlight */
+.pappHeroSpotlight {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+  border: 1px solid var(--papp-accent-border, var(--line));
+  background: var(--papp-hero-bg, linear-gradient(135deg, #f3faf7 0%, #eef4ff 100%));
+  padding: 18px 20px;
+  display: grid;
+  gap: 12px;
+  box-shadow: 0 6px 22px rgba(15, 23, 42, 0.04);
+}
+
+.pappHeroBackdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.pappHeroBackdrop img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.2;
+  filter: saturate(1.08);
+}
+
+.pappHeroScrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(255, 255, 255, 0.78) 55%,
+    rgba(255, 255, 255, 0.56) 100%
+  );
+}
+
+.pappHeroInner,
+.pappHeroWeatherMeta,
+.pappHeroForecast {
+  position: relative;
+  z-index: 1;
+}
+
+.pappHeroInner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 18px;
+}
+
+.pappHeroMain {
+  display: grid;
+  gap: 8px;
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.pappHeroHeaderRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.pappHeroHeading {
+  margin: 0;
+  font-size: clamp(18px, 2.2vw, 22px);
+  font-weight: 750;
+  line-height: 1.28;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.pappHeroAnchorPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.8);
+  border: 1px solid var(--papp-accent-border, var(--line));
+  color: var(--papp-chip-ink, var(--ink));
+}
+
+.pappHeroInsight {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--ink);
+  max-width: 68ch;
+}
+
+.pappHeroChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding-top: 2px;
+}
+
+.pappHeroChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  color: var(--ink);
+  backdrop-filter: blur(6px);
+}
+
+.pappHeroChip small {
+  color: var(--sub);
+  font-size: 11.5px;
+}
+
+.pappHeroChip strong {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.pappHeroChip.tone-accent {
+  background: var(--papp-chip-bg, rgba(17, 129, 106, 0.1));
+  border-color: var(--papp-accent-border, transparent);
+}
+
+.pappHeroChip.tone-accent strong {
+  color: var(--papp-chip-ink, var(--ink));
+}
+
+.pappHeroChip.tone-positive {
+  background: rgba(16, 146, 100, 0.12);
+  border-color: rgba(16, 146, 100, 0.24);
+}
+
+.pappHeroChip.tone-positive strong {
+  color: #0b5d42;
+}
+
+.pappHeroWeather {
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(8px);
+}
+
+/* 5. Block: visual-card-catalog + VisualMotifCover */
+.pappCatalogSection {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pappCatalogGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(272px, 100%), 1fr));
+  gap: 14px;
+}
+
+.pappCatalogGrid.singleCol {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.pappCatalogGrid.variant-gallery {
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: 16px;
+}
+
+.pappCatalogGrid.variant-shelf {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding-bottom: 6px;
+}
+
+.pappCatalogGrid.variant-shelf .pappVisualCard {
+  flex: 0 0 min(300px, 84vw);
+  scroll-snap-align: start;
+}
+
+.pappVisualCard {
+  padding: 0;
+  gap: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.pappVisualCard:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.08);
+}
+
+@media (min-width: 720px) {
+  .pappCatalogGrid.variant-bento .pappVisualCard.featured {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(260px, 1.05fr) minmax(0, 1.15fr);
+  }
+  .pappCatalogGrid.variant-bento .pappVisualCard.featured .pappCardMedia {
+    aspect-ratio: auto;
+    height: 100%;
+    min-height: 210px;
+  }
+}
+
+.pappCardMedia {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--soft, #f3f5f6);
+  flex: none;
+}
+
+.pappVisualCard.gallery .pappCardMedia {
+  aspect-ratio: 16 / 10;
+}
+
+.pappCardMedia.compact {
+  width: 100%;
+  aspect-ratio: 16 / 8.5;
+  border-radius: 10px;
+}
+
+.pappCardImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.3s ease;
+}
+
+.pappVisualCard:hover .pappCardImg {
+  transform: scale(1.03);
+}
+
+.pappMotifCover {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.pappMotifSvg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.pappMediaOverlay {
+  position: absolute;
+  inset: 0;
+  padding: 10px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(15, 23, 42, 0.22) 0%,
+    rgba(15, 23, 42, 0) 42%
+  );
+}
+
+.pappMediaTopLeft,
+.pappMediaTopRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.pappMediaPinBadge {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--papp-accent, #2d68c4);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.26);
+  border: 2px solid rgba(255, 255, 255, 0.92);
+}
+
+.pappMediaCatPill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.9);
+  color: #1c2b29;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
+}
+
+.pappMediaStarBtn {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.9);
+  color: #5b6866;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
+}
+
+.pappMediaStarBtn:hover,
+.pappMediaStarBtn.on {
+  color: #d97706;
+  background: #ffffff;
+}
+
+.pappVisualCardBody {
+  padding: 13px 15px 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+}
+
+.pappCardTitleRow h3 {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 700;
+  line-height: 1.32;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+
+/* Mini Score Progress Bars */
+.pappCardScoreBars {
+  display: grid;
+  gap: 5px;
+  padding-top: 2px;
+}
+
+.pappMiniBarRow {
+  display: grid;
+  grid-template-columns: minmax(48px, auto) 1fr auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.pappMiniBarLabel {
+  color: var(--sub);
+  white-space: nowrap;
+}
+
+.pappMiniBarTrack {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+  min-width: 48px;
+}
+
+.pappMiniBarFill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--papp-accent, #11816a);
+  transition: width 0.25s ease;
+}
+
+.pappMiniBarVal {
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 6. Block: metric-bento */
+.pappMetricGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+  gap: 10px;
+}
+
+.pappMetricTile {
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: var(--soft, #f8faf9);
+  padding: 12px 14px;
+  display: grid;
+  gap: 8px;
+}
+
+.pappMetricTile.tone-accent {
+  background: var(--papp-accent-soft, rgba(17, 129, 106, 0.08));
+  border-color: var(--papp-accent-border, var(--line));
+}
+
+.pappMetricTile.tone-positive {
+  background: rgba(16, 146, 100, 0.08);
+  border-color: rgba(16, 146, 100, 0.24);
+}
+
+.pappMetricTile.tone-warning {
+  background: rgba(217, 119, 6, 0.08);
+  border-color: rgba(217, 119, 6, 0.24);
+}
+
+.pappMetricTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pappMetricText {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pappMetricLabel {
+  font-size: 11.5px;
+  color: var(--sub);
+  font-weight: 500;
+}
+
+.pappMetricValue {
+  font-size: 20px;
+  font-weight: 750;
+  line-height: 1.2;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.pappMetricRange {
+  font-size: 11px;
+  color: var(--sub);
+}
+
+.pappMetricRing {
+  width: 42px;
+  height: 42px;
+  flex: none;
+}
+
+.pappRingTrack {
+  fill: none;
+  stroke: rgba(15, 23, 42, 0.1);
+  stroke-width: 4;
+}
+
+.pappRingFill {
+  fill: none;
+  stroke: var(--papp-accent, #11816a);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+
+.pappMetricTile.tone-positive .pappRingFill,
+.pappMetricTile.tone-positive .pappMetricBarFill {
+  stroke: #109264;
+  background: #109264;
+}
+
+.pappMetricTile.tone-warning .pappRingFill,
+.pappMetricTile.tone-warning .pappMetricBarFill {
+  stroke: #d97706;
+  background: #d97706;
+}
+
+.pappRingPct {
+  font-size: 10px;
+  font-weight: 700;
+  fill: var(--ink);
+}
+
+.pappMetricBarTrack {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.09);
+  overflow: hidden;
+}
+
+.pappMetricBarFill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--papp-accent, #11816a);
+}
+
+/* 7. Block: comparison-arena */
+.pappArenaScroll {
+  overflow-x: auto;
+  margin: 0 -4px;
+  padding: 0 4px 4px;
+  max-width: 100%;
+}
+
+.pappArenaTable {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  min-width: 460px;
+  font-size: 13px;
+}
+
+.pappArenaTable th,
+.pappArenaTable td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.pappArenaDimCol,
+.pappArenaDimLabel {
+  width: 116px;
+  color: var(--sub);
+  font-weight: 600;
+  font-size: 12px;
+  background: var(--soft, #f9fbfa);
+}
+
+.pappArenaCandCol {
+  min-width: 150px;
+}
+
+.pappArenaCandHead {
+  display: grid;
+  gap: 7px;
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface, #ffffff);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.pappArenaCandHead:hover {
+  border-color: var(--papp-accent, #11816a);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+}
+
+.pappArenaCandInfo {
+  display: grid;
+  gap: 2px;
+}
+
+.pappArenaCandTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.pappArenaCandTop strong {
+  font-size: 13.5px;
+  color: var(--ink);
+  line-height: 1.3;
+}
+
+.pappArenaCandCat {
+  font-size: 11px;
+  color: var(--sub);
+}
+
+.pappArenaCell {
+  color: var(--ink);
+  line-height: 1.45;
+}
+
+.pappArenaScoreBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pappArenaScoreBar strong {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pappArenaVerdict {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: var(--papp-accent-soft, rgba(17, 129, 106, 0.09));
+  border: 1px solid var(--papp-accent-border, rgba(17, 129, 106, 0.22));
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--papp-accent-strong, var(--ink));
+  line-height: 1.5;
+}
+
+/* 8. Block: step-timeline */
+.pappTimelineList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.pappTimelineStep {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  transition: background 0.14s ease;
+}
+
+.pappTimelineStep.linked {
+  cursor: pointer;
+}
+
+.pappTimelineStep.linked:hover {
+  background: var(--papp-accent-soft, rgba(17, 129, 106, 0.06));
+}
+
+.pappTimelineRail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.pappTimelineNode {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--papp-accent, #11816a);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  box-shadow: 0 2px 8px var(--papp-accent-soft, rgba(17, 129, 106, 0.25));
+}
+
+.pappTimelineLine {
+  width: 2px;
+  flex: 1;
+  min-height: 22px;
+  margin: 4px 0;
+  background: var(--papp-accent-border, var(--line));
+  border-radius: 2px;
+}
+
+.pappTimelineBody {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 10px;
+  min-width: 0;
+}
+
+.pappTimelineTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.pappTimelineStepLabel {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--papp-chip-bg, rgba(17, 129, 106, 0.1));
+  color: var(--papp-chip-ink, var(--ink));
+}
+
+.pappTimelineTop h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.pappTimelineBody p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--sub);
+}
+
+.pappTimelineLinkBtn {
+  justify-self: start;
+  margin-top: 2px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--papp-accent-border, var(--line));
+  background: var(--surface, #ffffff);
+  color: var(--papp-accent-strong, var(--ink));
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+}
+
+.pappTimelineLinkBtn:hover {
+  background: var(--papp-accent-soft);
+}
+
+/* 9. Block: interactive-checklist */
+.pappProgressPill {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--papp-chip-bg, rgba(17, 129, 106, 0.1));
+  color: var(--papp-chip-ink, var(--ink));
+  font-variant-numeric: tabular-nums;
+}
+
+.pappChecklistTrack {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+}
+
+.pappChecklistFill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--papp-accent, #11816a);
+  transition: width 0.2s ease;
+}
+
+.pappChecklistItems {
+  display: grid;
+  gap: 6px;
+}
+
+.pappCheckItem {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--soft, #fafcfb);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.pappCheckItem:hover {
+  border-color: var(--papp-accent-border, var(--line));
+  background: var(--surface, #ffffff);
+}
+
+.pappCheckItem.checked {
+  border-color: var(--papp-accent-border, var(--line));
+  background: var(--papp-accent-soft, rgba(17, 129, 106, 0.06));
+}
+
+.pappCheckBox {
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 6px;
+  border: 1.5px solid #b8c4c0;
+  background: #ffffff;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.pappCheckBox.on {
+  border-color: var(--papp-accent, #11816a);
+  background: var(--papp-accent, #11816a);
+}
+
+.pappCheckText {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.pappCheckText strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.pappChecklistBlock[data-checklist-mode="checklist"] .pappCheckItem.checked .pappCheckText strong {
+  text-decoration: line-through;
+  opacity: 0.72;
+}
+
+.pappCheckText small {
+  font-size: 11.5px;
+  color: var(--sub);
+}
+
+.pappFilterToggleRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.pappFilterPill {
+  border: 1px solid var(--line);
+  background: var(--surface, #ffffff);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.pappFilterPill.on {
+  background: var(--papp-accent, #11816a);
+  border-color: var(--papp-accent, #11816a);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.pappSubtleResetBtn {
+  font-size: 12px;
+  color: var(--sub);
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+.pappSubtleResetBtn:hover {
+  background: var(--soft, #f3f5f6);
+  color: var(--ink);
+}
+
+.pappCalcStepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--soft, #f5f7f8);
+}
+
+.pappStepIconBtn {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--surface, #ffffff);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+
+.pappCalcCount {
+  font-size: 12.5px;
+  font-weight: 700;
+  min-width: 28px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.pappCalcWeight {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
+.pappCalcTotalBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--papp-accent-soft, rgba(17, 129, 106, 0.09));
+  border: 1px solid var(--papp-accent-border, var(--line));
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.pappCalcTotalBar strong {
+  font-size: 18px;
+  font-weight: 750;
+  color: var(--papp-accent-strong, var(--ink));
+  font-variant-numeric: tabular-nums;
+}
+
+/* 10. Block: accordion-guide */
+.pappAccordionList {
+  display: grid;
+  gap: 8px;
+}
+
+.pappAccordionItem {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--soft, #fafcfb);
+}
+
+.pappAccordionItem.open {
+  background: var(--surface, #ffffff);
+  border-color: var(--papp-accent-border, var(--line));
+}
+
+.pappAccordionTrigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pappAccordionHeadText {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pappAccordionHeadText strong {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.pappAccordionHeadText small {
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.pappAccordionBullets {
+  margin: 0;
+  padding: 0 16px 12px 30px;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink);
+}
+
+@media (max-width: 520px) {
+  .pappHeroSpotlight {
+    padding: 14px 14px;
+    border-radius: 14px;
+  }
+  .pappBlockSection {
+    padding: 13px 13px;
+    border-radius: 13px;
+  }
+  .pappArenaTable {
+    min-width: 340px;
+  }
+}

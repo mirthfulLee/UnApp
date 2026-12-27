@@ -28,6 +28,58 @@ import {
 } from "./popoverPosition";
 import "./paQuestionPopover.css";
 
+export function PaCompanionNote({
+  note,
+  paAvatar,
+  onDismiss,
+}: {
+  note: string;
+  paAvatar?: { src: string; name: string };
+  onDismiss: () => void;
+}) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const cleanNote = note.trim();
+  if (!cleanNote) return null;
+
+  const fallbackInitial = (paAvatar?.name?.trim()[0] || "P").toUpperCase();
+
+  return (
+    <div
+      className="paCompanionNote"
+      data-pa-companion-note="true"
+      role="note"
+      aria-label={local("PA companion note", "PA 贴心附言")}
+    >
+      <span className="paCompanionAvatar" aria-hidden="true">
+        {paAvatar?.src && !imgFailed ? (
+          <img
+            src={paAvatar.src}
+            alt=""
+            className="paCompanionAvatarImg"
+            data-pa-companion-avatar="true"
+            onError={() => setImgFailed(true)}
+          />
+        ) : (
+          <span className="paCompanionAvatarFallback">{fallbackInitial}</span>
+        )}
+      </span>
+      <span className="paCompanionText" title={cleanNote}>
+        {cleanNote}
+      </span>
+      <button
+        type="button"
+        className="paCompanionDismiss"
+        data-pa-companion-dismiss=""
+        aria-label={local("Dismiss note", "关闭附言")}
+        title={local("Dismiss", "关闭")}
+        onClick={onDismiss}
+      >
+        <X size={12.5} />
+      </button>
+    </div>
+  );
+}
+
 export function PaQuestionBar({
   taskId,
   allQuestions,
