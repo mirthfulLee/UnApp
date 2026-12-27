@@ -288,13 +288,14 @@ test.describe("Phase 9B: Right-Edge Turn & Colored Snapshot Scrubber Rail, Role-
     await expect(tick1).toHaveAttribute("data-has-snapshot", "false");
     await expect(tick2).toHaveAttribute("data-has-snapshot", "false");
 
-    // Hover ordinary turn tick (index 1) -> floating preview card opens with adjacent context & ZERO speaker role headers
+    // Hover ordinary turn tick (index 1) -> floating preview card opens with ONLY the focused turn & ZERO speaker role headers (R69)
     await tick1.hover();
     const previewCard = page.locator("[data-timeline-preview-card]");
     await expect(previewCard).toBeVisible();
-    await expect(previewCard.locator('[data-timeline-adjacent="prev"]')).toBeVisible();
-    await expect(previewCard.locator('[data-timeline-adjacent="next"]')).toBeVisible();
+    await expect(previewCard.locator("[data-timeline-adjacent]")).toHaveCount(0);
     await expect(previewCard).toContainText("Turn Kerry Center into a half-day itinerary");
+    await expect(previewCard).not.toContainText("Find indoor spots near West Lake");
+    await expect(previewCard).not.toContainText("Switch layout to table");
     const ordinaryCardText = await previewCard.innerText();
     expect(ordinaryCardText).not.toMatch(/^(?:You|你|PA|Assistant)\b/m);
     expect(ordinaryCardText).not.toMatch(/\b(?:You|Assistant)\b/);
@@ -306,10 +307,11 @@ test.describe("Phase 9B: Right-Edge Turn & Colored Snapshot Scrubber Rail, Role-
     expect(cardBox!.y).toBeGreaterThanOrEqual(8);
     expect(cardBox!.x + cardBox!.width).toBeLessThanOrEqual(1360 - 8);
 
-    // Save snapshot directly from ordinary turn's floating card (1-click Save snapshot)
+    // Save snapshot directly from ordinary turn's floating card (1-click Save snapshot -> toggles to Remove snapshot, R70)
     await previewCard.locator("[data-timeline-save-snapshot-btn]").click();
     await expect(tick1).toHaveAttribute("data-has-snapshot", "true");
     await expect(tick1).toHaveAttribute("data-snapshot-source", "user");
+    await expect(previewCard.locator("[data-timeline-remove-snapshot-btn]")).toBeVisible();
 
     // Hover PA auto-snapshot tick (index 0) -> shows colored [data-timeline-snapshot-badge]
     await tick0.hover();

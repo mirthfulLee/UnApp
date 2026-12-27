@@ -25,16 +25,20 @@ import {
   Play,
   X,
 } from "lucide-react";
-import { local, tr } from "./i18n";
+import { getLanguage, local, tr } from "./i18n";
 import { type Workspace } from "./model";
-import { displayName } from "./workspace";
-import { labels, type Mode, type PAQuestion } from "./protocol";
+import { type Mode, type PAQuestion } from "./protocol";
 import {
   formatAttachmentSummary,
   revokeAttachmentUrl,
   revokeAttachmentUrls,
   type DraftAttachment,
 } from "./attachments";
+import { formatComposerRequestPreview } from "./composerRequestPreview";
+import {
+  ComposerRequestPreviewPopover,
+  useRequestHoverPreview,
+} from "./ComposerRequestPreviewPopover";
 import { IconButton } from "./ui";
 import type { Requests } from "./useRequests";
 import {
@@ -282,12 +286,6 @@ export function Composer({
   }
 
   const { field } = useMessage(value, set, submit);
-  const source = (id: string, shellTaskId?: string) => {
-    const item =
-      s.tasks.find((t) => t.id === id) ??
-      (shellTaskId ? s.tasks.find((t) => t.id === shellTaskId) : undefined);
-    return item ? displayName(item) : local("New PApp", "新轻应用");
-  };
   // R64: Strictly scope progress banner, queued outbox, errors & busy controls
   // to the currently focused PApp (never leak background PApp A into Welcome or idle PApp B).
   const scopedRunning = effectiveTaskId
@@ -295,9 +293,6 @@ export function Composer({
     : undefined;
   const scopedPending = effectiveTaskId ? q.getQueuedFor(effectiveTaskId) : [];
   const scopedError = q.getErrorFor(effectiveTaskId);
-  const scopedProgress = effectiveTaskId
-    ? q.getStreamProgressFor(effectiveTaskId)
-    : "";
   const scopedRetry = q.getRetryLastFailedFor(effectiveTaskId);
   const scopedHeld = Boolean(
     effectiveTaskId &&
@@ -307,14 +302,22 @@ export function Composer({
   const isViewingRunningBuild = Boolean(
     task?.building && scopedRunning && scopedRunning.shellTaskId === task.id,
   );
+  // R68: Strip redundant "{AgentLabel} · {SurfaceTitle} · {StageLabel}" prefix so
+  // the user's actual request gets full horizontal width, and show full multi-line text on hover.
+  const runningPreview =
+    scopedRunning && !scopedError && !isViewingRunningBuild
+      ? formatComposerRequestPreview({
+          text: scopedRunning.text,
+          attachments: q.getAttachmentsFor(scopedRunning.id),
+          lang: getLanguage(),
+        })
+      : null;
+  const runningHover = useRequestHoverPreview(runningPreview?.fullText ?? "");
+  const isRunningStatus = Boolean(runningPreview);
   const msg =
     scopedError ||
-    (scopedRunning && !isViewingRunningBuild
-      ? labels[scopedRunning.mode] +
-        " · " +
-        source(scopedRunning.source, scopedRunning.shellTaskId) +
-        " · " +
-        (scopedProgress || tr("正在处理…") + " " + scopedRunning.text)
+    (runningPreview
+      ? runningPreview.inlineText || local("Processing request…", "处理请求中…")
       : scopedHeld && !q.paused
         ? local("Waiting for your edit", "正在等待编辑完成")
         : task
@@ -532,20 +535,34 @@ export function Composer({
       )}
       {msg && (
         <div
-          role="status"
-          className={"response" + (scopedRunning && !scopedError ? " processing" : "")}
-          data-composer-status={
-            scopedRunning && !scopedError ? "running" : scopedError ? "error" : "note"
+          ref={
+            isRunningStatus
+              ? (el) => {
+                  runningHover.triggerRef.current = el;
+                }
+              : undefined
           }
+          role="status"
+          tabIndex={isRunningStatus ? 0 : undefined}
+          aria-describedby={
+            isRunningStatus && runningHover.open
+              ? runningHover.popoverId
+              : undefined
+          }
+          className={"response" + (isRunningStatus ? " processing" : "")}
+          data-composer-status={
+            isRunningStatus ? "running" : scopedError ? "error" : "note"
+          }
+          {...(isRunningStatus ? runningHover.triggerHandlers : {})}
         >
           {scopedError ? (
             <AlertCircle size={15} />
-          ) : scopedRunning ? (
+          ) : isRunningStatus ? (
             <LoaderCircle size={15} className="spin" />
           ) : (
             <Info size={15} />
           )}
-          <span title={msg}>{msg}</span>
+          <span title={isRunningStatus ? undefined : msg}>{msg}</span>
           {scopedError && scopedRetry && (
             <button
               type="button"
@@ -557,6 +574,19 @@ export function Composer({
             </button>
           )}
         </div>
+      )}
+      {isRunningStatus && runningPreview && (
+        <ComposerRequestPreviewPopover
+          open={runningHover.open}
+          popoverId={runningHover.popoverId}
+          fullText={runningPreview.fullText}
+          kind="running"
+          triggerRef={runningHover.triggerRef}
+          popoverRef={runningHover.popoverRef}
+          onEnter={runningHover.openNow}
+          onLeave={runningHover.scheduleClose}
+          onClose={runningHover.closeNow}
+        />
       )}
       {attachError && (
         <div
@@ -606,7 +636,6 @@ export function Composer({
             q={q}
             pending={pending}
             showResume={Boolean(q.paused && (!flight || !flight.failed.length))}
-            source={source}
           />
         </Suspense>
       )}

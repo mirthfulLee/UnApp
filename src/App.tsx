@@ -54,6 +54,7 @@ import {
   getTaskCheckpoints,
   getTaskSnapshots,
   materializeCheckpointTask,
+  removeTaskSnapshot,
   saveTaskSnapshot,
 } from "./checkpoints";
 import { clearEphemeralMiniRows } from "./attachments";
@@ -2647,11 +2648,18 @@ export function App() {
                   leftRenderedTask &&
                   !task.building &&
                   ((task.turns?.length ?? 0) > 0 ||
-                    (task.checkpoints?.length ?? 0) > 0) && (
+                    (task.checkpoints?.length ?? 0) > 0 ||
+                    Boolean(queue.getRunningFor(task.id))) && (
                     <Lazy>
                       <PAppTimelineRail
                         task={task}
                         pane="left"
+                        inFlightTurn={(() => {
+                          const runningJob = queue.getRunningFor(task.id);
+                          return runningJob
+                            ? { id: runningJob.id, prompt: runningJob.text }
+                            : null;
+                        })()}
                         activePreviewId={activeLeftCheckpoint?.id}
                         onSelectPreview={(cpId) =>
                           setLeftPreview(
@@ -2666,6 +2674,25 @@ export function App() {
                                 checkpointId: cpId,
                                 source: "user",
                               });
+                          });
+                        }}
+                        onRemoveSnapshot={(cpId) => {
+                          if (
+                            leftPreview?.taskId === task.id &&
+                            leftPreview.checkpointId === cpId
+                          ) {
+                            setLeftPreview(null);
+                          }
+                          if (
+                            splitRight?.kind === "bookmark" &&
+                            splitRight.taskId === task.id &&
+                            splitRight.checkpointId === cpId
+                          ) {
+                            handleCloseSplit();
+                          }
+                          update((n) => {
+                            const cur = n.tasks.find((x) => x.id === task.id);
+                            if (cur) removeTaskSnapshot(cur, cpId);
                           });
                         }}
                         onForkCheckpoint={(cpId) =>
@@ -2715,11 +2742,18 @@ export function App() {
                     rail={
                       !rightLiveTask.building &&
                       ((rightLiveTask.turns?.length ?? 0) > 0 ||
-                        (rightLiveTask.checkpoints?.length ?? 0) > 0) ? (
+                        (rightLiveTask.checkpoints?.length ?? 0) > 0 ||
+                        Boolean(queue.getRunningFor(rightLiveTask.id))) ? (
                         <Lazy>
                           <PAppTimelineRail
                             task={rightLiveTask}
                             pane="right"
+                            inFlightTurn={(() => {
+                              const runningJob = queue.getRunningFor(rightLiveTask.id);
+                              return runningJob
+                                ? { id: runningJob.id, prompt: runningJob.text }
+                                : null;
+                            })()}
                             activePreviewId={rightCheckpoint?.id}
                             onSelectPreview={(cpId) =>
                               setSplitRight(
@@ -2745,6 +2779,30 @@ export function App() {
                                     checkpointId: cpId,
                                     source: "user",
                                   });
+                              });
+                            }}
+                            onRemoveSnapshot={(cpId) => {
+                              if (
+                                leftPreview?.taskId === rightLiveTask.id &&
+                                leftPreview.checkpointId === cpId
+                              ) {
+                                setLeftPreview(null);
+                              }
+                              if (
+                                splitRight?.kind === "bookmark" &&
+                                splitRight.taskId === rightLiveTask.id &&
+                                splitRight.checkpointId === cpId
+                              ) {
+                                setSplitRight({
+                                  kind: "task",
+                                  taskId: rightLiveTask.id,
+                                });
+                              }
+                              update((n) => {
+                                const cur = n.tasks.find(
+                                  (x) => x.id === rightLiveTask.id,
+                                );
+                                if (cur) removeTaskSnapshot(cur, cpId);
                               });
                             }}
                             onForkCheckpoint={(cpId) =>

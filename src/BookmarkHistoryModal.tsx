@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   Camera,
+  CameraOff,
   Check,
   Columns2,
   Eye,
@@ -8,7 +9,6 @@ import {
   History,
   Pencil,
   Sparkles,
-  Trash2,
   X,
 } from "lucide-react";
 import { local, locale } from "./i18n";
@@ -269,13 +269,14 @@ export function BookmarkHistoryModal({
                           </button>
                           <button
                             type="button"
-                            className="icon"
+                            className="secondary bmMiniBtn"
                             data-snapshot-remove-btn={cp.id}
-                            aria-label={local("Remove snapshot", "移除快照")}
-                            title={local("Remove snapshot", "移除快照")}
+                            aria-label={local("Remove snapshot", "取消快照")}
+                            title={local("Remove snapshot", "取消快照")}
                             onClick={() => onRemoveSnapshot(cp.id)}
                           >
-                            <Trash2 size={14} />
+                            <CameraOff size={13} />
+                            {local("Remove snapshot", "取消快照")}
                           </button>
                         </div>
                       </div>
@@ -334,7 +335,17 @@ export function BookmarkHistoryModal({
                         </small>
                       </div>
                       <div className="bmCardActions">
-                        {!cpName && (
+                        {cpName ? (
+                          <button
+                            type="button"
+                            className="secondary bmMiniBtn"
+                            data-checkpoint-remove-snapshot-btn={cp.id}
+                            onClick={() => onRemoveSnapshot(cp.id)}
+                          >
+                            <CameraOff size={13} />
+                            {local("Remove snapshot", "取消快照")}
+                          </button>
+                        ) : (
                           <button
                             type="button"
                             className="secondary bmMiniBtn"

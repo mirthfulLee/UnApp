@@ -9,8 +9,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Check, FileText, FolderOpen, Pencil, Play, Settings, X } from "lucide-react";
-import { local } from "./i18n";
-import { labels } from "./protocol";
+import { getLanguage, local } from "./i18n";
 import type { DraftAttachment } from "./attachments";
 import type { Job } from "./queue";
 import type { Requests } from "./useRequests";
@@ -19,6 +18,11 @@ import {
   computePopoverPosition,
   type PopoverGeometry,
 } from "./popoverPosition";
+import { formatComposerRequestPreview } from "./composerRequestPreview";
+import {
+  ComposerRequestPreviewPopover,
+  useRequestHoverPreview,
+} from "./ComposerRequestPreviewPopover";
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -365,16 +369,72 @@ export function ComposerFolderPopover({
   );
 }
 
+function QueuedRequestRow({
+  q,
+  job,
+  index,
+}: {
+  q: Requests;
+  job: Job;
+  index: number;
+}) {
+  const preview = formatComposerRequestPreview({
+    text: job.text,
+    attachments: q.getAttachmentsFor(job.id),
+    lang: getLanguage(),
+  });
+  const hover = useRequestHoverPreview(preview.fullText);
+
+  return (
+    <div className="row" data-queued-request-row={job.id}>
+      <span
+        ref={(el) => {
+          hover.triggerRef.current = el;
+        }}
+        className="outboxRequestTrigger"
+        data-queued-request-trigger=""
+        tabIndex={0}
+        aria-describedby={hover.open ? hover.popoverId : undefined}
+        {...hover.triggerHandlers}
+      >
+        {index + 1}. {preview.inlineText}
+      </span>
+      <ComposerRequestPreviewPopover
+        open={hover.open}
+        popoverId={hover.popoverId}
+        fullText={preview.fullText}
+        kind="queued"
+        triggerRef={hover.triggerRef}
+        popoverRef={hover.popoverRef}
+        onEnter={hover.openNow}
+        onLeave={hover.scheduleClose}
+        onClose={hover.closeNow}
+      />
+      <IconButton
+        label={local("Edit request", "编辑请求")}
+        disabled={!!q.revision}
+        onClick={() => q.beginRevision(job)}
+      >
+        <Pencil />
+      </IconButton>
+      <IconButton
+        label={local("Remove request", "移除请求")}
+        onClick={() => q.remove(job.id)}
+      >
+        <X />
+      </IconButton>
+    </div>
+  );
+}
+
 export function ComposerOutbox({
   q,
   pending,
   showResume,
-  source,
 }: {
   q: Requests;
   pending: readonly Job[];
   showResume: boolean;
-  source: (id: string, shellTaskId?: string) => string;
 }) {
   return (
     <div
@@ -398,28 +458,10 @@ export function ComposerOutbox({
             key={job.id}
             q={q}
             text={q.revision.text}
-            title={`${i + 1}. ${labels[job.mode]} · ${source(job.source, job.shellTaskId)}`}
+            title={`${local("Edit queued request", "编辑排队请求")} #${i + 1}`}
           />
         ) : (
-          <div key={job.id} className="row">
-            <span title={job.text}>
-              {i + 1}. {labels[job.mode]} · {source(job.source, job.shellTaskId)} ·{" "}
-              {job.text}
-            </span>
-            <IconButton
-              label={local("Edit request", "编辑请求")}
-              disabled={!!q.revision}
-              onClick={() => q.beginRevision(job)}
-            >
-              <Pencil />
-            </IconButton>
-            <IconButton
-              label={local("Remove request", "移除请求")}
-              onClick={() => q.remove(job.id)}
-            >
-              <X />
-            </IconButton>
-          </div>
+          <QueuedRequestRow key={job.id} q={q} job={job} index={i} />
         ),
       )}
     </div>

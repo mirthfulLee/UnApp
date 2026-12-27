@@ -298,7 +298,13 @@ export function removeTaskSnapshot(task: Task, checkpointId: string): boolean {
   if (task.lastPaAutoSnapshot?.checkpointId === checkpointId) {
     delete task.lastPaAutoSnapshot;
   }
-  task.checkpoints = pruneTaskCheckpoints(list);
+  const turnTotal = Array.isArray(task.turns) ? task.turns.length : 0;
+  const isOrphanedOutsideTurns =
+    turnTotal > 0 && (target.turnCount <= 0 || target.turnCount > turnTotal);
+  const nextList = isOrphanedOutsideTurns
+    ? list.filter((cp) => cp.id !== checkpointId)
+    : list;
+  task.checkpoints = pruneTaskCheckpoints(nextList);
   return true;
 }
 

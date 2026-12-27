@@ -1,15 +1,19 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
 } from "react";
 import { createPortal } from "react-dom";
 import {
   Camera,
+  CameraOff,
   Eye,
   GitBranch,
+  LoaderCircle,
   RotateCcw,
   Sparkles,
 } from "lucide-react";
@@ -17,11 +21,17 @@ import { local, locale } from "./i18n";
 import type { Task } from "./model";
 import {
   buildTimelineRailNodes,
+  shouldHoldTimelineSwitch,
+  type TimelineInFlightTurn,
+  type TimelinePointerPoint,
   type TimelineRailNode,
 } from "./timelineRailData";
 import "./timelineRail.css";
 
-export { buildTimelineRailNodes, type TimelineRailNode };
+export { buildTimelineRailNodes, type TimelineRailNode, type TimelineInFlightTurn };
+
+const CLOSE_DELAY_MS = 200;
+const AIM_HOLD_MS = 180;
 
 function formatShortTime(ts: number): string {
   try {
@@ -34,37 +44,51 @@ function formatShortTime(ts: number): string {
   }
 }
 
-function clampPopoverPosition(anchorRect: DOMRect, railRect: DOMRect): {
+function clampPopoverPosition(
+  anchorRect: DOMRect,
+  railRect: DOMRect,
+  cardHeight = 168,
+): {
   top: number;
   left: number;
 } {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const cardWidth = Math.min(336, Math.max(240, vw - 64));
-  const estimatedHeight = 228;
+  const height = Math.max(88, Math.min(cardHeight, vh - 24));
   const gap = 10;
-  const left = Math.max(12, Math.min(railRect.left - cardWidth - gap, vw - cardWidth - 12));
-  const centeredTop = anchorRect.top + anchorRect.height / 2 - estimatedHeight / 2;
-  const top = Math.max(12, Math.min(centeredTop, vh - estimatedHeight - 12));
+  const left = Math.max(
+    12,
+    Math.min(railRect.left - cardWidth - gap, vw - cardWidth - 12),
+  );
+  const centeredTop = anchorRect.top + anchorRect.height / 2 - height / 2;
+  const top = Math.max(12, Math.min(centeredTop, vh - height - 12));
   return { top, left };
 }
 
 export function PAppTimelineRail({
   task,
   pane = "left",
+  inFlightTurn,
   activePreviewId,
   onSelectPreview,
   onSaveSnapshot,
+  onRemoveSnapshot,
   onForkCheckpoint,
 }: {
   task: Task;
   pane?: "left" | "right";
+  inFlightTurn?: TimelineInFlightTurn | null;
   activePreviewId?: string;
   onSelectPreview: (checkpointId: string | null) => void;
   onSaveSnapshot: (checkpointId: string, name: string) => void;
+  onRemoveSnapshot?: (checkpointId: string) => void;
   onForkCheckpoint: (checkpointId: string) => void;
 }) {
-  const nodes = useMemo(() => buildTimelineRailNodes(task), [task]);
+  const nodes = useMemo(
+    () => buildTimelineRailNodes(task, { inFlightTurn }),
+    [task, inFlightTurn],
+  );
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
   const [pinned, setPinned] = useState(false);
   const [cardPos, setCardPos] = useState<{ top: number; left: number } | null>(
@@ -73,6 +97,8 @@ export function PAppTimelineRail({
   const railRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const closeTimerRef = useRef<number | null>(null);
+  const aimTimerRef = useRef<number | null>(null);
+  const lastPointerRef = useRef<TimelinePointerPoint | null>(null);
 
   const clearCloseTimer = useCallback(() => {
     if (closeTimerRef.current !== null) {
@@ -81,21 +107,40 @@ export function PAppTimelineRail({
     }
   }, []);
 
+  const clearAimTimer = useCallback(() => {
+    if (aimTimerRef.current !== null) {
+      window.clearTimeout(aimTimerRef.current);
+      aimTimerRef.current = null;
+    }
+  }, []);
+
   const scheduleClose = useCallback(() => {
+    clearAimTimer();
     clearCloseTimer();
     closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      lastPointerRef.current = null;
       setPinned(false);
       setActiveIdx(null);
-    }, 150);
-  }, [clearCloseTimer]);
+    }, CLOSE_DELAY_MS);
+  }, [clearAimTimer, clearCloseTimer]);
 
-  useEffect(() => clearCloseTimer, [clearCloseTimer]);
+  useEffect(
+    () => () => {
+      clearCloseTimer();
+      clearAimTimer();
+    },
+    [clearAimTimer, clearCloseTimer],
+  );
 
   // Reset hover state when switching tasks or if node count shrinks
   useEffect(() => {
+    clearAimTimer();
+    clearCloseTimer();
+    lastPointerRef.current = null;
     setActiveIdx(null);
     setPinned(false);
-  }, [task.id]);
+  }, [clearAimTimer, clearCloseTimer, task.id]);
 
   useEffect(() => {
     if (activeIdx !== null && activeIdx >= nodes.length) {
@@ -112,24 +157,33 @@ export function PAppTimelineRail({
     );
     const railRect = railEl.getBoundingClientRect();
     const anchorRect = tickEl ? tickEl.getBoundingClientRect() : railRect;
-    setCardPos(clampPopoverPosition(anchorRect, railRect));
+    const measuredH = cardRef.current?.offsetHeight || 168;
+    setCardPos(clampPopoverPosition(anchorRect, railRect, measuredH));
   }, []);
 
   const openTick = useCallback(
     (idx: number, shouldPin = false) => {
+      clearAimTimer();
       clearCloseTimer();
       setActiveIdx(idx);
       if (shouldPin) setPinned(true);
       positionForTick(idx);
     },
-    [clearCloseTimer, positionForTick],
+    [clearAimTimer, clearCloseTimer, positionForTick],
   );
+
+  // Re-clamp vertical alignment once the actual card height mounts/changes
+  useLayoutEffect(() => {
+    if (activeIdx === null) return;
+    positionForTick(activeIdx);
+  }, [activeIdx, nodes, positionForTick]);
 
   // Close on Escape or outside click when pinned
   useEffect(() => {
     if (activeIdx === null) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        clearAimTimer();
         setPinned(false);
         setActiveIdx(null);
       }
@@ -143,6 +197,7 @@ export function PAppTimelineRail({
       ) {
         return;
       }
+      clearAimTimer();
       setPinned(false);
       setActiveIdx(null);
     };
@@ -157,18 +212,50 @@ export function PAppTimelineRail({
       document.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("resize", onResize);
     };
-  }, [activeIdx, positionForTick]);
+  }, [activeIdx, clearAimTimer, positionForTick]);
 
   if (nodes.length === 0) return null;
 
   const focusedNode = activeIdx !== null ? nodes[activeIdx] : undefined;
-  const prevNode = activeIdx !== null && activeIdx > 0 ? nodes[activeIdx - 1] : undefined;
-  const nextNode =
-    activeIdx !== null && activeIdx < nodes.length - 1
-      ? nodes[activeIdx + 1]
-      : undefined;
+
+  const handleTickMouseEnter = (
+    idx: number,
+    e: ReactMouseEvent<HTMLButtonElement>,
+  ) => {
+    const curr: TimelinePointerPoint = { x: e.clientX, y: e.clientY };
+    const prev = lastPointerRef.current;
+    lastPointerRef.current = curr;
+
+    // Diagonal pointer-aim stability (R69): if moving leftward from the current tick
+    // toward the open preview card, hold the active tick briefly instead of flipping
+    // immediately when grazing a neighbor tick.
+    if (
+      activeIdx !== null &&
+      activeIdx !== idx &&
+      cardRef.current &&
+      shouldHoldTimelineSwitch(prev, curr, cardRef.current.getBoundingClientRect())
+    ) {
+      clearCloseTimer();
+      clearAimTimer();
+      aimTimerRef.current = window.setTimeout(() => {
+        aimTimerRef.current = null;
+        openTick(idx, false);
+      }, AIM_HOLD_MS);
+      return;
+    }
+
+    openTick(idx, false);
+  };
+
+  const handleRailMouseMove = (e: ReactMouseEvent<HTMLDivElement>) => {
+    lastPointerRef.current = { x: e.clientX, y: e.clientY };
+  };
 
   const handleTickClick = (node: TimelineRailNode) => {
+    if (node.inFlight) {
+      openTick(node.index, true);
+      return;
+    }
     // Clicking the latest tick while in Snapshot preview returns to live latest PApp state
     if (node.isLatest && activePreviewId) {
       onSelectPreview(null);
@@ -223,7 +310,9 @@ export function PAppTimelineRail({
         role="navigation"
         aria-label={local("Turn & snapshot timeline", "交互与快照时间轴")}
         onMouseEnter={clearCloseTimer}
+        onMouseMove={handleRailMouseMove}
         onMouseLeave={() => {
+          clearAimTimer();
           if (!pinned) scheduleClose();
         }}
       >
@@ -235,6 +324,7 @@ export function PAppTimelineRail({
         {nodes.map((node) => {
           const isSnapshot = Boolean(node.snapshot);
           const isPaSnapshot = node.snapshotSource === "pa";
+          const isInFlight = Boolean(node.inFlight);
           const isActive = activePreviewId
             ? node.snapshot?.id === activePreviewId ||
               node.checkpoint?.id === activePreviewId
@@ -251,16 +341,18 @@ export function PAppTimelineRail({
                 "pappTimelineTick" +
                 (isSnapshot ? " snapshot" : "") +
                 (isPaSnapshot ? " paSnapshot" : "") +
+                (isInFlight ? " inFlight" : "") +
                 (isActive ? " active" : "") +
                 (isHovered ? " hovered" : "")
               }
               data-timeline-tick={String(node.index)}
               data-has-snapshot={isSnapshot ? "true" : "false"}
               data-snapshot-source={isSnapshot ? node.snapshotSource : undefined}
+              data-in-flight={isInFlight ? "true" : undefined}
               data-active={isActive ? "true" : "false"}
               aria-label={label}
               aria-current={isActive ? "step" : undefined}
-              onMouseEnter={() => openTick(node.index, false)}
+              onMouseEnter={(e) => handleTickMouseEnter(node.index, e)}
               onFocus={() => openTick(node.index, false)}
               onClick={() => handleTickClick(node)}
             >
@@ -281,57 +373,34 @@ export function PAppTimelineRail({
         createPortal(
           <div
             ref={cardRef}
-            className="timelinePreviewCard"
+            className={
+              "timelinePreviewCard" +
+              (focusedNode.snapshot
+                ? focusedNode.snapshotSource === "pa"
+                  ? " hasPaSnapshot"
+                  : " hasSnapshot"
+                : focusedNode.inFlight
+                  ? " isInFlight"
+                  : "")
+            }
             data-timeline-preview-card=""
             data-preview-index={String(focusedNode.index)}
+            data-in-flight={focusedNode.inFlight ? "true" : undefined}
             role="dialog"
             aria-label={local("Turn preview", "节点预览")}
             style={{
               top: `${cardPos.top}px`,
               left: `${cardPos.left}px`,
             }}
-            onMouseEnter={clearCloseTimer}
+            onMouseEnter={() => {
+              clearAimTimer();
+              clearCloseTimer();
+            }}
             onMouseLeave={() => {
               if (!pinned) scheduleClose();
             }}
           >
-            {prevNode && (
-              <button
-                type="button"
-                className="timelineAdjacentItem"
-                data-timeline-adjacent="prev"
-                onClick={() => openTick(prevNode.index, pinned)}
-              >
-                <span
-                  className={
-                    "timelineAdjacentDot" +
-                    (prevNode.snapshot
-                      ? prevNode.snapshotSource === "pa"
-                        ? " paSnapshot"
-                        : " snapshot"
-                      : "")
-                  }
-                  aria-hidden="true"
-                />
-                <span className="timelineAdjacentText">
-                  {prevNode.snapshotName
-                    ? `${prevNode.snapshotName} · ${prevNode.prompt}`
-                    : prevNode.prompt}
-                </span>
-              </button>
-            )}
-
-            <div
-              className={
-                "timelineFocusCard" +
-                (focusedNode.snapshot
-                  ? focusedNode.snapshotSource === "pa"
-                    ? " hasPaSnapshot"
-                    : " hasSnapshot"
-                  : "")
-              }
-              data-timeline-focus-card=""
-            >
+            <div className="timelineFocusCard" data-timeline-focus-card="">
               <div className="timelineFocusMeta">
                 {focusedNode.snapshot && focusedNode.snapshotName && (
                   <span
@@ -355,6 +424,15 @@ export function PAppTimelineRail({
                     )}
                   </span>
                 )}
+                {focusedNode.inFlight && (
+                  <span
+                    className="timelineInFlightBadge"
+                    data-timeline-in-flight-badge=""
+                  >
+                    <LoaderCircle size={11} className="spin" />
+                    <span>{local("Generating…", "生成中…")}</span>
+                  </span>
+                )}
                 <span className="timelineTimeLabel">
                   #{focusedNode.turnNumber ?? focusedNode.index + 1}
                   {focusedNode.at ? ` · ${formatShortTime(focusedNode.at)}` : ""}
@@ -371,128 +449,118 @@ export function PAppTimelineRail({
                 </p>
               )}
 
-              {(focusedNode.snapshot ||
-                focusedNode.checkpoint ||
-                (focusedNode.isLatest && activePreviewId)) && (
-                <div className="timelineActionsRow">
-                  {focusedNode.isLatest && activePreviewId ? (
-                    <button
-                      type="button"
-                      className="timelineActionBtn primaryAction"
-                      data-timeline-return-latest=""
-                      onClick={() => {
-                        onSelectPreview(null);
-                        setPinned(false);
-                        setActiveIdx(null);
-                      }}
-                    >
-                      <RotateCcw size={12} />
-                      {local("Return to latest", "返回最新")}
-                    </button>
-                  ) : focusedNode.snapshot ? (
-                    <>
+              {!focusedNode.inFlight &&
+                (focusedNode.snapshot ||
+                  focusedNode.checkpoint ||
+                  (focusedNode.isLatest && activePreviewId)) && (
+                  <div className="timelineActionsRow">
+                    {focusedNode.isLatest && activePreviewId ? (
                       <button
                         type="button"
                         className="timelineActionBtn primaryAction"
-                        data-timeline-preview-btn=""
+                        data-timeline-return-latest=""
                         onClick={() => {
-                          onSelectPreview(focusedNode.snapshot!.id);
+                          onSelectPreview(null);
                           setPinned(false);
                           setActiveIdx(null);
                         }}
                       >
-                        <Eye size={12} />
-                        {local("Preview", "预览快照")}
+                        <RotateCcw size={12} />
+                        {local("Return to latest", "返回最新")}
                       </button>
-                      <button
-                        type="button"
-                        className="timelineActionBtn"
-                        data-timeline-fork-btn=""
-                        onClick={() => {
-                          onForkCheckpoint(focusedNode.snapshot!.id);
-                          setPinned(false);
-                          setActiveIdx(null);
-                        }}
-                      >
-                        <GitBranch size={12} />
-                        {local("Fork", "分叉")}
-                      </button>
-                    </>
-                  ) : focusedNode.checkpoint ? (
-                    <>
-                      {!focusedNode.isLatest && (
+                    ) : focusedNode.snapshot ? (
+                      <>
+                        {!focusedNode.isLatest && (
+                          <button
+                            type="button"
+                            className="timelineActionBtn primaryAction"
+                            data-timeline-preview-btn=""
+                            onClick={() => {
+                              onSelectPreview(focusedNode.snapshot!.id);
+                              setPinned(false);
+                              setActiveIdx(null);
+                            }}
+                          >
+                            <Eye size={12} />
+                            {local("Preview", "预览快照")}
+                          </button>
+                        )}
+                        {onRemoveSnapshot && (
+                          <button
+                            type="button"
+                            className="timelineActionBtn"
+                            data-timeline-remove-snapshot-btn=""
+                            onClick={() => {
+                              onRemoveSnapshot(focusedNode.snapshot!.id);
+                            }}
+                          >
+                            <CameraOff size={12} />
+                            {local("Remove snapshot", "取消快照")}
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="timelineActionBtn"
-                          data-timeline-preview-btn=""
+                          data-timeline-fork-btn=""
                           onClick={() => {
-                            onSelectPreview(focusedNode.checkpoint!.id);
+                            onForkCheckpoint(focusedNode.snapshot!.id);
                             setPinned(false);
                             setActiveIdx(null);
                           }}
                         >
-                          <Eye size={12} />
-                          {local("Preview", "预览")}
+                          <GitBranch size={12} />
+                          {local("Fork", "分叉")}
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        className="timelineActionBtn"
-                        data-timeline-save-snapshot-btn=""
-                        onClick={() => {
-                          onSaveSnapshot(
-                            focusedNode.checkpoint!.id,
-                            defaultSnapshotNameFor(focusedNode),
-                          );
-                        }}
-                      >
-                        <Camera size={12} />
-                        {local("Save snapshot", "存为快照")}
-                      </button>
-                      <button
-                        type="button"
-                        className="timelineActionBtn"
-                        data-timeline-fork-btn=""
-                        onClick={() => {
-                          onForkCheckpoint(focusedNode.checkpoint!.id);
-                          setPinned(false);
-                          setActiveIdx(null);
-                        }}
-                      >
-                        <GitBranch size={12} />
-                        {local("Fork", "分叉")}
-                      </button>
-                    </>
-                  ) : null}
-                </div>
-              )}
+                      </>
+                    ) : focusedNode.checkpoint ? (
+                      <>
+                        {!focusedNode.isLatest && (
+                          <button
+                            type="button"
+                            className="timelineActionBtn"
+                            data-timeline-preview-btn=""
+                            onClick={() => {
+                              onSelectPreview(focusedNode.checkpoint!.id);
+                              setPinned(false);
+                              setActiveIdx(null);
+                            }}
+                          >
+                            <Eye size={12} />
+                            {local("Preview", "预览")}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="timelineActionBtn"
+                          data-timeline-save-snapshot-btn=""
+                          onClick={() => {
+                            onSaveSnapshot(
+                              focusedNode.checkpoint!.id,
+                              defaultSnapshotNameFor(focusedNode),
+                            );
+                          }}
+                        >
+                          <Camera size={12} />
+                          {local("Save snapshot", "存为快照")}
+                        </button>
+                        <button
+                          type="button"
+                          className="timelineActionBtn"
+                          data-timeline-fork-btn=""
+                          onClick={() => {
+                            onForkCheckpoint(focusedNode.checkpoint!.id);
+                            setPinned(false);
+                            setActiveIdx(null);
+                          }}
+                        >
+                          <GitBranch size={12} />
+                          {local("Fork", "分叉")}
+                        </button>
+                      </>
+                    ) : null}
+                  </div>
+                )}
             </div>
-
-            {nextNode && (
-              <button
-                type="button"
-                className="timelineAdjacentItem"
-                data-timeline-adjacent="next"
-                onClick={() => openTick(nextNode.index, pinned)}
-              >
-                <span
-                  className={
-                    "timelineAdjacentDot" +
-                    (nextNode.snapshot
-                      ? nextNode.snapshotSource === "pa"
-                        ? " paSnapshot"
-                        : " snapshot"
-                      : "")
-                  }
-                  aria-hidden="true"
-                />
-                <span className="timelineAdjacentText">
-                  {nextNode.snapshotName
-                    ? `${nextNode.snapshotName} · ${nextNode.prompt}`
-                    : nextNode.prompt}
-                </span>
-              </button>
-            )}
           </div>,
           document.body,
         )}

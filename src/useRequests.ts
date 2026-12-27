@@ -1024,6 +1024,8 @@ export function useRequests(
     errorByTarget[targetTaskId] ?? "";
   const getStreamingFor = (targetTaskId: string): StreamingSurface | null =>
     targetTaskId ? (streamingByTarget[targetTaskId] ?? null) : null;
+  const getAttachmentsFor = (jobId: string): readonly DraftAttachment[] | undefined =>
+    jobAttachmentsRef.current.get(jobId);
   const isTaskRunning = (taskId: string): boolean =>
     Boolean(taskId) && jobs.some((j) => isJobForTask(j, taskId));
   const getRetryLastFailedFor = (targetTaskId: string) => {
@@ -1049,6 +1051,7 @@ export function useRequests(
     getStreamProgressFor,
     getErrorFor,
     getStreamingFor,
+    getAttachmentsFor,
     isTaskRunning,
     getRetryLastFailedFor,
     runningJobs,

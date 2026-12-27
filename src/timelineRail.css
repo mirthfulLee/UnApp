@@ -96,6 +96,24 @@
   background: #334155;
 }
 
+.pappTimelineTick.inFlight .pappTimelineTickBar {
+  width: 16px;
+  height: 4px;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px rgba(16, 115, 95, 0.22);
+  animation: timelinePulse 1.4s ease-in-out infinite;
+}
+
+@keyframes timelinePulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
 /* Colored Snapshot Ticks: User Snapshot (Vivid Emerald) */
 .pappTimelineTick.snapshot .pappTimelineTickBar {
   width: 16px;
@@ -126,87 +144,49 @@
   box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.3);
 }
 
-/* Floating Portaled Hover / Scrub Preview Card */
+/* Single Focused Turn Floating Preview Card (R69) */
 .timelinePreviewCard {
   position: fixed;
   z-index: 1450;
   width: min(336px, calc(100vw - 64px));
-  padding: 8px;
-  border-radius: 14px;
+  padding: 11px 13px;
+  border-radius: 13px;
   border: 1px solid rgba(15, 23, 42, 0.09);
   background: rgba(255, 255, 255, 0.98);
   backdrop-filter: blur(12px);
   box-shadow:
     0 16px 38px rgba(15, 23, 42, 0.14),
     0 2px 8px rgba(15, 23, 42, 0.06);
-  display: grid;
-  gap: 6px;
   text-align: left;
 }
 
-.timelineAdjacentItem {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 7px;
-  padding: 5px 9px;
-  border-radius: 8px;
-  font-size: 12px;
-  color: var(--muted);
-  text-align: left;
-  min-width: 0;
-  opacity: 0.72;
+/* Transparent hover bridge across the gap between card right edge and rail */
+.timelinePreviewCard::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -14px;
+  width: 14px;
 }
 
-.timelineAdjacentItem:hover:not(:disabled) {
-  opacity: 1;
-  background: #f2f6f4;
-  color: var(--ink);
+.timelinePreviewCard.hasSnapshot {
+  border-color: rgba(16, 185, 129, 0.38);
+  background: linear-gradient(180deg, #f3fcf8 0%, #ffffff 48%);
 }
 
-.timelineAdjacentDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: #cbd5d1;
-  flex: none;
+.timelinePreviewCard.hasPaSnapshot {
+  border-color: rgba(245, 158, 11, 0.42);
+  background: linear-gradient(180deg, #fffbf0 0%, #ffffff 48%);
 }
 
-.timelineAdjacentDot.snapshot {
-  background: #10b981;
-}
-
-.timelineAdjacentDot.paSnapshot {
-  background: #f59e0b;
-}
-
-.timelineAdjacentText {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.timelinePreviewCard.isInFlight {
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--edge));
 }
 
 .timelineFocusCard {
   display: grid;
   gap: 6px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--edge);
-  background: #ffffff;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
-}
-
-.timelineFocusCard.hasSnapshot {
-  border-color: rgba(16, 185, 129, 0.38);
-  background: linear-gradient(180deg, #f3fcf8 0%, #ffffff 48%);
-}
-
-.timelineFocusCard.hasPaSnapshot {
-  border-color: rgba(245, 158, 11, 0.42);
-  background: linear-gradient(180deg, #fffbf0 0%, #ffffff 48%);
 }
 
 .timelineFocusMeta {
@@ -234,6 +214,19 @@
 .timelineSnapshotBadge.pa {
   background: #fef3c7;
   color: #92400e;
+}
+
+.timelineInFlightBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  background: var(--tint);
+  color: var(--dark);
 }
 
 .timelineSnapshotBadgeText {
@@ -290,7 +283,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding-top: 4px;
+  padding-top: 6px;
   border-top: 1px solid var(--line);
 }
 
