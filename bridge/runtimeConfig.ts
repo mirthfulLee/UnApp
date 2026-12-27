@@ -95,6 +95,7 @@ const storedAcpSchema = z.strictObject({
 const storedMobileCompanionSchema = z.strictObject({
   enabled: z.boolean().optional(),
   port: z.number().int().min(1024).max(65535).optional(),
+  externalUrl: z.string().trim().max(512).optional(),
 });
 
 export type StoredMobileCompanionConfig = z.infer<
@@ -557,7 +558,7 @@ export function writeServicePluginsConfig(
 
 export function readMobileCompanionConfig(
   env: NodeJS.ProcessEnv = process.env,
-): { enabled: boolean; port: number } {
+): { enabled: boolean; port: number; externalUrl?: string } {
   const cfg = readRuntimeConfigForEnv(env).mobileCompanion;
   const envPortRaw = env.UNAPP_COMPANION_PORT?.trim();
   let port = cfg?.port ?? DEFAULT_COMPANION_PORT;
@@ -567,16 +568,18 @@ export function readMobileCompanionConfig(
       port = parsed;
     }
   }
+  const externalUrl = cfg?.externalUrl?.trim();
   return {
     enabled: cfg?.enabled === true,
     port,
+    ...(externalUrl ? { externalUrl } : {}),
   };
 }
 
 export function writeMobileCompanionConfig(
-  nextMobile: { enabled: boolean; port: number },
+  nextMobile: { enabled: boolean; port: number; externalUrl?: string | null },
   env: NodeJS.ProcessEnv = process.env,
-): { enabled: boolean; port: number } {
+): { enabled: boolean; port: number; externalUrl?: string } {
   const checkedPort =
     Number.isInteger(nextMobile.port) &&
     nextMobile.port >= 1024 &&
@@ -584,7 +587,23 @@ export function writeMobileCompanionConfig(
       ? nextMobile.port
       : DEFAULT_COMPANION_PORT;
   const current = readRuntimeConfig(env);
-  const stored = { enabled: Boolean(nextMobile.enabled), port: checkedPort };
+  let resolvedExternalUrl = current.mobileCompanion?.externalUrl?.trim() || undefined;
+  if (nextMobile.externalUrl !== undefined) {
+    if (nextMobile.externalUrl === null || !nextMobile.externalUrl.trim()) {
+      resolvedExternalUrl = undefined;
+    } else {
+      const cleaned = validateHttpEndpointUrl(
+        nextMobile.externalUrl,
+        "External mobile connection URL",
+      );
+      resolvedExternalUrl = cleaned || undefined;
+    }
+  }
+  const stored: { enabled: boolean; port: number; externalUrl?: string } = {
+    enabled: Boolean(nextMobile.enabled),
+    port: checkedPort,
+    ...(resolvedExternalUrl ? { externalUrl: resolvedExternalUrl } : {}),
+  };
   writeRuntimeConfig(
     {
       ...current,

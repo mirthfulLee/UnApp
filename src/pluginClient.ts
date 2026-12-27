@@ -1,4 +1,5 @@
 import { notifyAuthRequired } from "./authClient.ts";
+import { apiFetch } from "./desktopLinkClient.ts";
 import { lang, local } from "./i18n.ts";
 import type {
   ArticleDetailResult,
@@ -27,7 +28,7 @@ export async function invokeZeroTokenPlugin<T = unknown>(
     const combinedSignal = signal
       ? AbortSignal.any([signal, AbortSignal.timeout(20_000)])
       : AbortSignal.timeout(20_000);
-    const res = await fetch("/api/plugins/invoke", {
+    const res = await apiFetch("/api/plugins/invoke", {
       method: "POST",
       credentials: "same-origin",
       redirect: "error",

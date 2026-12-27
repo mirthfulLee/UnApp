@@ -36,6 +36,7 @@ import {
   logoutAccessSession,
   notifyAuthRequired,
 } from "./authClient";
+import { apiFetch, type SavedDesktopLink } from "./desktopLinkClient";
 import { chooseLanguage, lang, local, tr } from "./i18n";
 import type { Profile } from "./identity";
 import type { PinRefreshInterval, Workspace } from "./model";
@@ -170,7 +171,7 @@ export type RuntimeSettingsSnapshot = {
 };
 
 async function fetchRuntimeSettings(): Promise<RuntimeSettingsSnapshot> {
-  const res = await fetch("/api/runtime/settings", {
+  const res = await apiFetch("/api/runtime/settings", {
     method: "GET",
     credentials: "same-origin",
     redirect: "error",
@@ -199,7 +200,7 @@ async function fetchRuntimeSettings(): Promise<RuntimeSettingsSnapshot> {
 async function postRuntimeSettings(
   payload: Record<string, unknown>,
 ): Promise<RuntimeSettingsSnapshot> {
-  const res = await fetch("/api/runtime/settings", {
+  const res = await apiFetch("/api/runtime/settings", {
     method: "POST",
     credentials: "same-origin",
     redirect: "error",
@@ -233,6 +234,8 @@ export type RuntimeSettingsPanelProps = {
   close: () => void;
   onSignedOut?: () => void;
   onCompanionDisconnected?: () => void;
+  onCompanionOpenConnectGate?: (prefillUrl?: string) => void;
+  onCompanionSwitchLink?: (link: SavedDesktopLink) => void;
   isRemoteCompanion?: boolean;
   onRuntimeUpdated?: (snap: RuntimeSettingsSnapshot) => void;
   currentProfile?: Profile;
@@ -272,6 +275,8 @@ export function RuntimeSettingsPanel({
   close,
   onSignedOut,
   onCompanionDisconnected,
+  onCompanionOpenConnectGate,
+  onCompanionSwitchLink,
   isRemoteCompanion,
   onRuntimeUpdated,
   currentProfile,
@@ -1701,6 +1706,12 @@ export function RuntimeSettingsPanel({
                 onDisconnectedSelf={() => {
                   close();
                   onCompanionDisconnected?.();
+                }}
+                onOpenConnectGate={(prefillUrl) => {
+                  onCompanionOpenConnectGate?.(prefillUrl);
+                }}
+                onSwitchSavedLink={(link) => {
+                  onCompanionSwitchLink?.(link);
                 }}
               />
             </Suspense>

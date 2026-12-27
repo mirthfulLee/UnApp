@@ -11,12 +11,12 @@
 }
 
 .pairGateCard {
-  width: min(400px, 100%);
+  width: min(420px, 100%);
   max-width: 100%;
   box-sizing: border-box;
   display: grid;
-  gap: 18px;
-  padding: 22px 20px;
+  gap: 16px;
+  padding: 20px 18px;
   border-radius: 18px;
   border: 1px solid #d9e5e0;
   background: #ffffff;
@@ -27,7 +27,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
+}
+
+.pairGateTopActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .pairGateBrand {
@@ -68,6 +74,19 @@
   color: #ffffff;
 }
 
+.pairGateCloseBtn {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid #d9e5e0;
+  background: #f5f9f7;
+  color: #4b615a;
+  cursor: pointer;
+}
+
 .pairGateHead {
   display: grid;
   gap: 6px;
@@ -85,6 +104,211 @@
   font-size: 13px;
   line-height: 1.5;
   color: #536862;
+}
+
+.pairGateHostCard {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 13px;
+  border-radius: 12px;
+  border: 1px solid #cce3db;
+  background: #f3faf7;
+  min-width: 0;
+}
+
+.pairGateHostMain {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pairGateHostTitleRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: #102a23;
+  font-size: 13.5px;
+}
+
+.pairGateHostTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #137763;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.pairGateHostOrigin {
+  color: #4b615a;
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.pairGateHostVerifyHint {
+  color: #536862;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.pairGateSwitchBtn {
+  flex: none;
+  height: 30px;
+  padding: 0 9px;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pairGateLinkBox {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid #d9e5e0;
+  background: #f8fbfa;
+}
+
+.pairGateLinkRow {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pairGateLinkRow .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.pairGateProbeBtn {
+  flex: none;
+  min-width: 64px;
+  height: 44px;
+  padding: 0 14px;
+  font-weight: 600;
+}
+
+.pairGateSavedWrap {
+  display: grid;
+  gap: 6px;
+}
+
+.pairGateSavedLabel {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #536862;
+}
+
+.pairGateSavedList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pairGateSavedPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid #d2e2dc;
+  background: #ffffff;
+  color: #102a23;
+  font-size: 12px;
+  cursor: pointer;
+  max-width: 100%;
+}
+
+.pairGateSavedPill small {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: #137763;
+  font-weight: 700;
+}
+
+.pairGateMethodTabs {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding: 3px;
+  border-radius: 11px;
+  border: 1px solid #d9e5e0;
+  background: #f5f9f7;
+}
+
+.pairGateMethodTabs button {
+  border: 0;
+  background: transparent;
+  color: #4b615a;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 7px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pairGateMethodTabs button.active {
+  background: #ffffff;
+  color: #102a23;
+  box-shadow: 0 1px 3px rgba(15, 42, 35, 0.1);
+}
+
+.pairGateMethodHint {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #536862;
+}
+
+.pairGateMatchWait {
+  display: grid;
+  gap: 12px;
+  text-align: center;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid #cce3db;
+  background: #f3faf7;
+}
+
+.pairGateMatchLabel {
+  font-size: 12px;
+  font-weight: 600;
+  color: #3a524b;
+}
+
+.pairGateMatchCode {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 34px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #102a23;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #cce3db;
+  background: #ffffff;
+}
+
+.pairGateMatchStatus {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: #137763;
+  font-weight: 600;
 }
 
 .pairGateAuto {
@@ -162,4 +386,8 @@
   min-height: 44px;
   font-size: 15px;
   font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
 }

@@ -1,4 +1,5 @@
 import { lang } from "./i18n.ts";
+import { apiFetch } from "./desktopLinkClient.ts";
 
 export type VaultSummaryInfo = {
   enabled: boolean;
@@ -69,7 +70,7 @@ export function notifyAuthRequired(): void {
 
 export async function fetchAuthStatus(): Promise<AuthStatusInfo | null> {
   try {
-    const res = await fetch("/api/auth/status", {
+    const res = await apiFetch("/api/auth/status", {
       method: "GET",
       credentials: "same-origin",
       redirect: "error",

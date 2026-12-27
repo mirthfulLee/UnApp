@@ -40,7 +40,7 @@ npm run desktop:win
 
 ## 2. Desktop Host + Mobile Companion Pairing & Sync
 
-UnApp supports using your Mac or Windows desktop app as the authoritative host while connecting your phone as a verified **Mobile Companion** over LAN Wi-Fi or Tailscale (`100.64.0.0/10`) — sharing the same PApps, SQLite state, and AI assistants in real time.
+UnApp supports using your Mac or Windows desktop app as the authoritative host while connecting your phone as a verified **Mobile Companion** over LAN Wi-Fi, Tailscale (`100.64.0.0/10`), or a custom reverse-proxy HTTPS domain — sharing the same PApps, SQLite state, and AI assistants in real time.
 
 ### How to Connect Your Phone
 1. Keep UnApp running on your Mac or Windows desktop.
@@ -48,14 +48,24 @@ UnApp supports using your Mac or Windows desktop app as the authoritative host w
 3. Toggle **Enable mobile connection** on:
    - By default, Mobile Companion is **OFF** and UnApp listens strictly on `127.0.0.1:4217`.
    - Toggling it ON starts a dynamic `0.0.0.0:<companionPort>` listener (default `4218`, configurable `1024–65535`) with **zero server restart**, and automatically discovers reachable LAN and Tailscale IPv4 addresses while filtering loopback, link-local, and virtual bridge interfaces (Docker, WSL, Hyper-V, VMware, VirtualBox).
-4. Scan the **pure-offline SVG QR code** with your phone camera, or open `http://<host-ip>:<port>` in your mobile browser and enter the **one-time 6-digit pairing code**.
+   - **Optional External Link / Custom Domain**: Enter your HTTPS reverse-proxy URL (e.g., `https://unapp.example.com`) to add a selectable **Custom link** capsule that generates an offline SVG QR code and copyable pairing URL for that domain.
+   - **Optional Remote Connection Key**: Configure an 8+ character personal key if you want unattended remote connection over a domain or Tailscale when away from your computer.
+4. Connect from your phone in either way:
+   - **Scan QR Code**: Scan the pure-offline SVG QR code directly with your phone camera, or open `http://<host-ip>:<port>` in your mobile browser.
+   - **Enter a Custom Desktop Link (Multi-Desktop Profiles)**: Open the mobile companion shell (or tap **Add / switch link** under **Settings → Mobile**), enter any natural desktop address (`unapp.example.com`, `https://unapp.example.com`, `mac.tailnet.ts.net:4218`, `<host-ip>:4218`, IPv6 `[fd7a:115c::1]:4218`, or a full `?pair=...` URL), and tap **Check**. Saved desktop profiles let you switch between multiple Mac/Windows hosts cleanly without cross-host workspace pollution.
 5. Optional: tap **Add to Home Screen** on iOS Safari or Android Chrome (`public/manifest.webmanifest` + app icons) for a full-screen mobile app feel.
 
-### Companion Connection & Security Protocol
-- **One-Time Short-Lived Pairing**: Each pairing ticket / 6-digit code expires after **5 minutes**, is consumed immediately on first successful pairing, and auto-invalidates with rate-limit cooldown after **5 failed attempts**.
-- **SHA-256 Hashed Device Sessions**: Paired devices receive a random 256-bit token stored on disk exclusively as a SHA-256 hash inside `companion-devices.json` (`0600`), authenticated via `HttpOnly; SameSite=Lax` cookie (`unapp_companion_device`) or `Authorization: Bearer <token>`.
-- **Fail-Closed Gate & Desktop-Only Admin**: Unpaired requests on the companion listener are restricted to `/api/companion/info`, `/api/companion/pair`, and the static pairing gate shell; all other `/api/*` endpoints return `401`. Sensitive host controls (runtime settings writes, plugin updates, pairing code generation, and device revocation) remain **Desktop Host Owner only** (`403 desktop_host_only` from mobile), and local folder paths are hidden on remote mobile views.
-- **Instant Revocation**: Revoke any individual phone or click **Disconnect all devices** from the desktop host to invalidate device tokens immediately.
+### Three-Layer Connection Matching & Security Protocol
+- **Layer 1 · Persistent 4-Character Host ID Probe (`GET /api/companion/challenge`)**: Each desktop host derives a persistent, unambiguous **4-character Host ID** (excluding `0/O/1/I/L`, e.g., `7K4P`) from its `0600` host identity. Before authenticating, the mobile client verifies the `unapp-companion-v1` protocol handshake and displays the desktop's name and 4-character Host ID so you never connect to the wrong host.
+- **Layer 2 · Three Complementary Verification Methods**:
+  - **4-Digit Bidirectional Session Match (`POST /api/companion/match/request` → `decide` → `poll`)**: Tap **Desktop confirm** on your phone to display the same 4-digit match code (e.g., `59 · 21`, valid for 120 seconds) on both phone and desktop **Settings → Mobile**, then click **Allow** on the desktop. Approval is bound to a private per-request `pollToken` and claimed once.
+  - **One-Time 6-Digit Pairing Code & QR Ticket (`POST /api/companion/pair`)**: Valid for **5 minutes**, consumed immediately on first use.
+  - **Remote Connection Key One-Time Challenge-Response**: The desktop stores only a one-way salted SHA-256 verifier in `0600` storage (never plaintext). The mobile client computes a pure-TypeScript HMAC-SHA256 proof over the single-use `challengeId` + `nonce` locally (working identically over plain HTTP LAN and HTTPS origins), so the key is never sent in plaintext and proofs cannot be replayed.
+- **Layer 3 · Brute-Force Lockout, Controlled CORS & Desktop-Only Admin**:
+  - **Rate-Limit Lockout**: 5 consecutive wrong codes or key proofs trigger automatic cooldown lockouts and invalidate the active pairing code/challenge.
+  - **SHA-256 Hashed Device Sessions & Cross-Origin Bearer Auth**: Paired devices receive a random 256-bit token stored on disk exclusively as a SHA-256 hash inside `companion-devices.json` (`0600`). Same-origin sessions use `HttpOnly; SameSite=Lax` cookies; cross-origin custom-link sessions authenticate via `Authorization: Bearer <token>` over controlled CORS without relying on third-party cookies.
+  - **Fail-Closed Gate & Strict CSRF Protection**: Unpaired requests on the companion listener are restricted to public handshake endpoints; all other `/api/*` endpoints return `401`. Sensitive host controls (`PUT /api/companion/settings`, `POST /api/companion/pairing`, `POST /api/companion/match/decide`, `DELETE /api/companion/devices*`, `POST /api/runtime/settings`, `POST /api/plugins/update`, `POST /api/auth/vault/clear`) remain strictly **Desktop Host Owner only** (`403`) and reject cross-origin calls.
+  - **Instant Selective Revocation**: Disconnecting any individual phone revokes its token immediately, and changing or clearing the Remote Connection Key automatically revokes sessions created with the old key while keeping LAN-paired devices intact.
 
 ---
 

@@ -121,10 +121,10 @@ export function isMultiDeviceEnvEnabled(
 export function isAllowedRequestHost(
   hostHeader: string | undefined,
   env: NodeJS.ProcessEnv = process.env,
-  opts?: { allowPrivateHost?: boolean },
+  opts?: { allowPrivateHost?: boolean; allowCompanionHost?: boolean },
 ): boolean {
   if (!hostHeader || /[\s\r\n\0/@]/.test(hostHeader)) return false;
-  if (!opts?.allowPrivateHost && !isMultiDeviceEnvEnabled(env)) {
+  if (!opts?.allowPrivateHost && !opts?.allowCompanionHost && !isMultiDeviceEnvEnabled(env)) {
     return hostHeader === "127.0.0.1:4217";
   }
   let parsed: URL;
@@ -141,6 +141,9 @@ export function isAllowedRequestHost(
     parsed.hash
   ) {
     return false;
+  }
+  if (opts?.allowCompanionHost && parsed.hostname.length > 0 && parsed.hostname.length <= 253) {
+    return true;
   }
   if (isPrivateOrTailscaleHost(parsed.hostname)) return true;
   const configuredBind = env.UNAPP_BIND_HOST?.trim().toLowerCase();
@@ -166,10 +169,10 @@ export function isAllowedRequestOrigin(
   originHeader: string | undefined,
   hostHeader: string | undefined,
   env: NodeJS.ProcessEnv = process.env,
-  opts?: { allowPrivateHost?: boolean },
+  opts?: { allowPrivateHost?: boolean; allowCompanionHost?: boolean },
 ): boolean {
   if (!originHeader || !hostHeader) return false;
-  if (!opts?.allowPrivateHost && !isMultiDeviceEnvEnabled(env)) {
+  if (!opts?.allowPrivateHost && !opts?.allowCompanionHost && !isMultiDeviceEnvEnabled(env)) {
     return hostHeader === "127.0.0.1:4217" && originHeader === "http://127.0.0.1:4217";
   }
   if (!isAllowedRequestHost(hostHeader, env, opts)) return false;

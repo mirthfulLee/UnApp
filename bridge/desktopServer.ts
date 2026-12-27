@@ -17,7 +17,7 @@ import { closeHosts } from "./host.ts";
 
 const DEFAULT_HEADERS: Record<string, string> = {
   "Content-Security-Policy":
-    "default-src 'self'; connect-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.de; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
+    "default-src 'self'; connect-src 'self' http: https:; img-src 'self' data: blob: https://tile.openstreetmap.de; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
   "Referrer-Policy": "no-referrer",
   "X-Content-Type-Options": "nosniff",
 };

@@ -51,17 +51,22 @@ import {
   allowedPlugins,
   allowedRuntimeSettings,
   allowedWorkspace,
+  applyCompanionCorsHeaders,
   beginSse,
   extractCompanionDeviceIdFromUrl,
   isAgentModelsUrl,
   isAgentUsageUrl,
   isAuthUrl,
   isCompanionUrl,
+  isCrossOriginRequest,
+  isDesktopHostOnlyApiUrl,
   isPluginsUrl,
+  isPublicCompanionHandshakeUrl,
   isRuntimeSettingsUrl,
   isStreamIntentUrl,
   isWorkspaceUrl,
   maxWorkspaceBytes,
+  parseValidCorsOrigin,
   parseViewportHint,
   readBody,
   send,
@@ -767,6 +772,7 @@ export const privateBridge: Plugin = {
     const initialCompanionCfg = readMobileCompanionConfig(process.env);
     let companionEnabled = initialCompanionCfg.enabled;
     let companionPort = initialCompanionCfg.port;
+    let companionExternalUrl = initialCompanionCfg.externalUrl ?? "";
 
     const resolvePrimaryPort = (): number | null => {
       const addr = server.httpServer?.address() as AddressInfo | null | undefined;
@@ -790,19 +796,28 @@ export const privateBridge: Plugin = {
     const buildCompanionStatusPayload = () => {
       const listener = companionServer.getStatus();
       const effectivePort = listener.actualPort ?? companionPort;
-      const addresses = companionManager.discoverAddresses(effectivePort);
+      const addresses = companionManager.discoverAddresses(
+        effectivePort,
+        companionExternalUrl || undefined,
+      );
+      const identity = companionManager.getHostIdentity();
       return {
         ok: true,
         enabled: companionEnabled,
         listening: listener.listening,
         port: companionPort,
         actualPort: listener.actualPort,
+        externalUrl: companionExternalUrl,
         error: listener.error,
-        desktopName: companionManager.getDesktopName(),
+        desktopName: identity.desktopName,
+        hostId: identity.hostId,
+        hostTag: identity.hostTag,
+        hasAccessKey: identity.hasAccessKey,
         addresses,
         activePairing: listener.listening
           ? companionManager.getActivePairing()
           : null,
+        pendingMatches: companionManager.listPendingMatchRequests(),
         devices: companionManager.listDevices(),
       };
     };
@@ -848,6 +863,7 @@ export const privateBridge: Plugin = {
 
       // 1. Lightweight handshake & session probe (public on companion port & desktop)
       if (pathname === "/api/companion/info" && req.method === "GET") {
+        const identity = companionManager.getHostIdentity();
         if (!ctx.isCompanionReq && ctx.isDesktopHost) {
           return send(res, {
             ok: true,
@@ -856,11 +872,14 @@ export const privateBridge: Plugin = {
             paired: true,
             requiresPairing: false,
             appName: "UnApp",
-            desktopName: companionManager.getDesktopName(),
+            desktopName: identity.desktopName,
+            hostId: identity.hostId,
+            hostTag: identity.hostTag,
+            hasAccessKey: identity.hasAccessKey,
           });
         }
-        const checked = companionManager.authenticateRequest(req, { touch: true });
-        if (checked.authenticated) {
+        if (ctx.companionAuth.authenticated) {
+          companionManager.authenticateRequest(req, { touch: true });
           return send(res, {
             ok: true,
             mode: "companion",
@@ -868,8 +887,11 @@ export const privateBridge: Plugin = {
             paired: true,
             requiresPairing: false,
             appName: "UnApp",
-            desktopName: companionManager.getDesktopName(),
-            device: checked.device,
+            desktopName: identity.desktopName,
+            hostId: identity.hostId,
+            hostTag: identity.hostTag,
+            hasAccessKey: identity.hasAccessKey,
+            device: ctx.companionAuth.device,
           });
         }
         return send(res, {
@@ -879,21 +901,34 @@ export const privateBridge: Plugin = {
           paired: false,
           requiresPairing: true,
           appName: "UnApp",
+          desktopName: identity.desktopName,
+          hostId: identity.hostId,
+          hostTag: identity.hostTag,
+          hasAccessKey: identity.hasAccessKey,
         });
       }
 
-      // 2. Complete pairing handshake (public unauthenticated POST on companion port)
+      // 1b. Host identity probe & one-time verification challenge
+      if (pathname === "/api/companion/challenge" && req.method === "GET") {
+        return send(res, companionManager.createChallenge());
+      }
+
+      // 2. Complete pairing handshake (public unauthenticated POST: code / ticket / access_key proof)
       if (pathname === "/api/companion/pair" && req.method === "POST") {
         try {
           const raw = await readBody(req, maxBytes);
           const body = JSON.parse(raw) as {
             ticket?: unknown;
             code?: unknown;
+            challengeId?: unknown;
+            proof?: unknown;
             deviceName?: unknown;
           };
           const result = companionManager.completePairing({
             ticket: body?.ticket,
             code: body?.code,
+            challengeId: body?.challengeId,
+            proof: body?.proof,
             deviceName: body?.deviceName,
             userAgent:
               typeof req.headers["user-agent"] === "string"
@@ -921,7 +956,9 @@ export const privateBridge: Plugin = {
               result.status,
             );
           }
-          res.setHeader("Set-Cookie", result.cookie);
+          if (!isCrossOriginRequest(req)) {
+            res.setHeader("Set-Cookie", result.cookie);
+          }
           return send(
             res,
             {
@@ -929,6 +966,99 @@ export const privateBridge: Plugin = {
               device: result.device,
               deviceToken: result.deviceToken,
               desktopName: result.desktopName,
+              hostId: result.hostId,
+              hostTag: result.hostTag,
+            },
+            200,
+          );
+        } catch {
+          return send(res, { ok: false, error: "invalid_input" }, 400);
+        }
+      }
+
+      // 2b. Request 4-digit bidirectional session match approval on desktop
+      if (pathname === "/api/companion/match/request" && req.method === "POST") {
+        try {
+          const raw = await readBody(req, maxBytes);
+          const body = JSON.parse(raw) as {
+            challengeId?: unknown;
+            deviceName?: unknown;
+          };
+          const result = companionManager.requestMatchApproval({
+            challengeId: body?.challengeId,
+            deviceName: body?.deviceName,
+            userAgent:
+              typeof req.headers["user-agent"] === "string"
+                ? req.headers["user-agent"]
+                : undefined,
+            clientKey: req.socket.remoteAddress || "companion",
+            sourceAddress: req.socket.remoteAddress || undefined,
+          });
+          if (!result.ok) {
+            if (result.retryAfterSec) {
+              res.setHeader("Retry-After", String(result.retryAfterSec));
+            }
+            return send(
+              res,
+              {
+                ok: false,
+                error: result.error,
+                ...(result.retryAfterSec
+                  ? { retryAfterSec: result.retryAfterSec }
+                  : {}),
+              },
+              result.status,
+            );
+          }
+          return send(res, result, 200);
+        } catch {
+          return send(res, { ok: false, error: "invalid_input" }, 400);
+        }
+      }
+
+      // 2c. Poll 4-digit match approval status (bound to requester's private pollToken)
+      if (pathname === "/api/companion/match/poll" && req.method === "POST") {
+        try {
+          const raw = await readBody(req, maxBytes);
+          const body = JSON.parse(raw) as {
+            requestId?: unknown;
+            pollToken?: unknown;
+          };
+          const result = companionManager.pollMatchRequest({
+            requestId: body?.requestId,
+            pollToken: body?.pollToken,
+          });
+          if (!result.ok) {
+            return send(
+              res,
+              { ok: false, state: result.state, error: result.error },
+              result.status,
+            );
+          }
+          if (result.state === "approved") {
+            if (!isCrossOriginRequest(req)) {
+              res.setHeader("Set-Cookie", result.cookie);
+            }
+            return send(
+              res,
+              {
+                ok: true,
+                state: "approved",
+                device: result.device,
+                deviceToken: result.deviceToken,
+                desktopName: result.desktopName,
+                hostId: result.hostId,
+                hostTag: result.hostTag,
+              },
+              200,
+            );
+          }
+          return send(
+            res,
+            {
+              ok: true,
+              state: "pending",
+              expiresAtMs: result.expiresAtMs,
             },
             200,
           );
@@ -948,12 +1078,14 @@ export const privateBridge: Plugin = {
           return send(res, { error: "input" }, 400);
         }
         companionManager.revokeDevice(ctx.companionAuth.device.id);
-        res.setHeader("Set-Cookie", clearCompanionSessionCookie());
+        if (!isCrossOriginRequest(req)) {
+          res.setHeader("Set-Cookie", clearCompanionSessionCookie());
+        }
         return send(res, { ok: true, disconnected: true });
       }
 
-      // 4. All management routes below are strictly Desktop Host Owner ONLY
-      if (!ctx.isDesktopHost) {
+      // 4. All management routes below are strictly Desktop Host Owner ONLY (never cross-origin!)
+      if (!ctx.isDesktopHost || isCrossOriginRequest(req)) {
         return send(res, { error: "desktop_host_only" }, 403);
       }
       if (isAccessAuthRequired() && !accessAuth.isAuthenticated(req)) {
@@ -964,13 +1096,122 @@ export const privateBridge: Plugin = {
         return send(res, buildCompanionStatusPayload());
       }
 
+      if (pathname === "/api/companion/match/decide" && req.method === "POST") {
+        try {
+          const raw = await readBody(req, maxBytes);
+          const body = JSON.parse(raw) as {
+            requestId?: unknown;
+            decision?: unknown;
+          };
+          const result = companionManager.decideMatchRequest({
+            requestId: body?.requestId,
+            decision: body?.decision,
+          });
+          if (!result.ok) {
+            return send(res, { ok: false, error: result.error }, result.status);
+          }
+          return send(res, result, 200);
+        } catch {
+          return send(res, { ok: false, error: "invalid_input" }, 400);
+        }
+      }
+
       if (pathname === "/api/companion/settings" && req.method === "PUT") {
         try {
           const raw = await readBody(req, maxBytes);
           const body = JSON.parse(raw) as {
             enabled?: unknown;
             port?: unknown;
+            externalUrl?: unknown;
+            accessKey?: unknown;
+            clearAccessKey?: unknown;
           };
+
+          // Handle remote connection key update / clear
+          if (body.clearAccessKey === true) {
+            companionManager.setAccessKey(null);
+          } else if (body.accessKey !== undefined) {
+            if (typeof body.accessKey !== "string") {
+              return send(
+                res,
+                {
+                  ok: false,
+                  error: "invalid_input",
+                  detail: "Connection key must be text.",
+                },
+                400,
+              );
+            }
+            const keyRes = companionManager.setAccessKey(
+              body.accessKey.trim() === "" ? null : body.accessKey,
+            );
+            if (!keyRes.ok) {
+              return send(
+                res,
+                {
+                  ok: false,
+                  error: keyRes.error,
+                  detail:
+                    keyRes.error === "invalid_key_length"
+                      ? "Connection key must be 8 to 128 characters."
+                      : "Invalid connection key.",
+                },
+                400,
+              );
+            }
+          }
+
+          let nextExternalUrl = companionExternalUrl;
+          let externalUrlChanged = false;
+          if (body.externalUrl !== undefined) {
+            if (
+              body.externalUrl !== null &&
+              typeof body.externalUrl !== "string"
+            ) {
+              return send(
+                res,
+                {
+                  ok: false,
+                  error: "invalid_url",
+                  detail: "External connection link must be a valid http:// or https:// URL.",
+                },
+                400,
+              );
+            }
+            const trimmedExt =
+              typeof body.externalUrl === "string"
+                ? body.externalUrl.trim()
+                : "";
+            if (trimmedExt !== companionExternalUrl) {
+              try {
+                const savedExt = writeMobileCompanionConfig(
+                  {
+                    enabled: companionEnabled,
+                    port: companionPort,
+                    externalUrl: trimmedExt || null,
+                  },
+                  process.env,
+                );
+                nextExternalUrl = savedExt.externalUrl ?? "";
+                companionExternalUrl = nextExternalUrl;
+                externalUrlChanged = true;
+              } catch (err) {
+                return send(
+                  res,
+                  {
+                    ok: false,
+                    error: "invalid_url",
+                    detail:
+                      err instanceof Error
+                        ? err.message
+                        : "External connection link must use http:// or https://.",
+                  },
+                  400,
+                );
+              }
+            }
+          }
+
           const nextEnabled =
             typeof body.enabled === "boolean" ? body.enabled : companionEnabled;
           const allowZero =
@@ -1012,11 +1253,22 @@ export const privateBridge: Plugin = {
               companionEnabled = true;
               companionPort = status.actualPort ?? nextPort;
               writeMobileCompanionConfig(
-                { enabled: true, port: companionPort },
+                {
+                  enabled: true,
+                  port: companionPort,
+                  externalUrl: nextExternalUrl || null,
+                },
                 process.env,
               );
-              if (portChanged || !companionManager.getActivePairing()) {
-                companionManager.createPairing({ port: companionPort });
+              if (
+                portChanged ||
+                externalUrlChanged ||
+                !companionManager.getActivePairing()
+              ) {
+                companionManager.createPairing({
+                  port: companionPort,
+                  externalUrl: nextExternalUrl || undefined,
+                });
               }
             } catch (err) {
               const code = (err as { code?: string })?.code;
@@ -1039,7 +1291,11 @@ export const privateBridge: Plugin = {
             companionPort = nextPort || DEFAULT_COMPANION_PORT;
             companionManager.clearActivePairing();
             writeMobileCompanionConfig(
-              { enabled: false, port: companionPort },
+              {
+                enabled: false,
+                port: companionPort,
+                externalUrl: nextExternalUrl || null,
+              },
               process.env,
             );
           }
@@ -1075,6 +1331,7 @@ export const privateBridge: Plugin = {
           const generated = companionManager.createPairing({
             port: activePort,
             addressId,
+            externalUrl: companionExternalUrl || undefined,
           });
           return send(res, {
             ok: true,
@@ -1152,26 +1409,84 @@ export const privateBridge: Plugin = {
           return next();
         }
 
+        // Handle CORS preflight (OPTIONS) for companion listener / cross-origin mobile clients
+        if (req.method === "OPTIONS") {
+          const reqMethod =
+            typeof req.headers["access-control-request-method"] === "string"
+              ? req.headers["access-control-request-method"]
+              : "";
+          if (
+            !companionRequired ||
+            isDesktopHostOnlyApiUrl(req.url, reqMethod) ||
+            !parseValidCorsOrigin(req.headers.origin)
+          ) {
+            res.writeHead(403, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: "desktop_host_only" }));
+            return;
+          }
+          applyCompanionCorsHeaders(req, res);
+          res.writeHead(204);
+          res.end();
+          return;
+        }
+
+        // Strict CSRF defense: reject cross-origin requests to desktop-host-only management routes
+        if (
+          isCrossOriginRequest(req) &&
+          isDesktopHostOnlyApiUrl(req.url, req.method)
+        ) {
+          return send(res, { error: "desktop_host_only" }, 403);
+        }
+
         const companionAuth: CompanionAuthResult = companionRequired
           ? companionManager.authenticateRequest(req)
           : { authenticated: false, via: null, device: null };
 
+        const isCrossOriginCompanion =
+          companionRequired && isCrossOriginRequest(req);
+        if (
+          isCrossOriginCompanion &&
+          !isDesktopHostOnlyApiUrl(req.url, req.method)
+        ) {
+          // Cross-origin companion responses get CORS headers for public handshake routes,
+          // verified Bearer requests, or 401 auth challenges so the client can prompt re-auth.
+          if (
+            isPublicCompanionHandshakeUrl(req.url) ||
+            (companionAuth.authenticated && companionAuth.via === "bearer") ||
+            !companionAuth.authenticated
+          ) {
+            applyCompanionCorsHeaders(req, res);
+          }
+        }
+
+        // Cross-origin companion requests MUST authenticate via Authorization: Bearer (never third-party cookies)
+        const effectiveCompanionAuth: CompanionAuthResult =
+          isCrossOriginCompanion &&
+          companionAuth.authenticated &&
+          companionAuth.via !== "bearer"
+            ? { authenticated: false, via: null, device: null }
+            : companionAuth;
+
         const httpOpts: HttpGuardOptions = {
           allowPrivateHost: companionRequired,
-          isBearerAuth: companionAuth.authenticated && companionAuth.via === "bearer",
+          allowCompanionHost: isCompanionReq,
+          allowCrossOriginHandshake: companionRequired,
+          isBearerAuth:
+            effectiveCompanionAuth.authenticated &&
+            effectiveCompanionAuth.via === "bearer",
         };
 
         if (isCompanionUrl(req.url)) {
           return handleCompanionRoute(req, res, {
             isCompanionReq,
             isDesktopHost,
-            companionAuth,
+            companionAuth: effectiveCompanionAuth,
             httpOpts,
           });
         }
 
         // Fail-closed companion auth gate for ALL protected API routes on companion listener or non-loopback
-        if (companionRequired && !companionAuth.authenticated) {
+        if (companionRequired && !effectiveCompanionAuth.authenticated) {
           res.setHeader("X-Unapp-Usage", "none");
           return send(
             res,

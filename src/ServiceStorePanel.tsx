@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { isAuthProtected, notifyAuthRequired } from "./authClient";
+import { apiFetch } from "./desktopLinkClient";
 import { lang, local } from "./i18n";
 import {
   SERVICE_PLUGIN_CATEGORY_IDS,
@@ -50,7 +51,7 @@ type GoogleServiceStatus = {
 };
 
 async function apiGetPlugins(): Promise<PluginsListResponse> {
-  const res = await fetch("/api/plugins", {
+  const res = await apiFetch("/api/plugins", {
     method: "GET",
     credentials: "same-origin",
     redirect: "error",
@@ -80,7 +81,7 @@ async function apiGetPlugins(): Promise<PluginsListResponse> {
 async function apiUpdatePlugins(
   payload: Record<string, unknown>,
 ): Promise<PluginsListResponse> {
-  const res = await fetch("/api/plugins/update", {
+  const res = await apiFetch("/api/plugins/update", {
     method: "POST",
     credentials: "same-origin",
     redirect: "error",
@@ -112,7 +113,7 @@ async function apiInvokePlugin(
   method: string,
   args: Record<string, unknown> = {},
 ): Promise<{ ok: boolean; data?: unknown; detail?: string }> {
-  const res = await fetch("/api/plugins/invoke", {
+  const res = await apiFetch("/api/plugins/invoke", {
     method: "POST",
     credentials: "same-origin",
     redirect: "error",
@@ -185,7 +186,7 @@ function GoogleAccountInline({ onStatusChange }: { onStatusChange?: () => void }
   const [msg, setMsg] = useState("");
 
   const callGoogle = useCallback(async (action: Record<string, unknown>) => {
-    const res = await fetch("/api/google", {
+    const res = await apiFetch("/api/google", {
       method: "POST",
       credentials: isAuthProtected() ? "same-origin" : "same-origin",
       redirect: "error",

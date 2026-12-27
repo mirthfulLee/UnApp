@@ -1,5 +1,6 @@
 import { currentId } from "../identity.ts";
 import { notifyAuthRequired } from "../authClient.ts";
+import { apiFetch as desktopApiFetch } from "../desktopLinkClient.ts";
 import type { DatasetMap } from "../ui/datasets.ts";
 import type { ServiceCapability } from "../ui/protocol.ts";
 import type { Workspace } from "../model.ts";
@@ -34,7 +35,7 @@ export class ServerStorageAdapter implements StorageAdapter {
   private readonly defaultKey: StorageKey;
   private readonly baseUrl: string;
   private readonly fallback: BrowserStorageAdapter;
-  private readonly fetchImpl: FetchLike;
+  private readonly fetchImpl?: FetchLike;
   private readonly versions = new Map<string, number>();
   private readonly writeChains = new Map<string, Promise<unknown>>();
   private fallbackActive = false;
@@ -47,7 +48,7 @@ export class ServerStorageAdapter implements StorageAdapter {
     };
     this.baseUrl = (opts.baseUrl ?? "").replace(/\/$/, "");
     this.fallback = opts.fallback ?? new BrowserStorageAdapter(this.defaultKey);
-    this.fetchImpl = opts.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
+    this.fetchImpl = opts.fetchImpl;
   }
 
   get isFallbackActive(): boolean {
@@ -78,7 +79,7 @@ export class ServerStorageAdapter implements StorageAdapter {
     method: "GET" | "POST" | "PUT" | "DELETE",
     body?: unknown,
   ) {
-    return this.fetchImpl(`${this.baseUrl}${path}`, {
+    const init: RequestInit = {
       method,
       credentials: "same-origin",
       headers:
@@ -86,7 +87,14 @@ export class ServerStorageAdapter implements StorageAdapter {
           ? { "content-type": "application/json", "x-personal-agent": "1" }
           : { "x-personal-agent": "1" },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    });
+    };
+    if (this.fetchImpl) {
+      return this.fetchImpl(`${this.baseUrl}${path}`, init);
+    }
+    if (this.baseUrl) {
+      return globalThis.fetch(`${this.baseUrl}${path}`, init);
+    }
+    return desktopApiFetch(path, init);
   }
 
   async checkStatus(scopeId?: string): Promise<StorageStatus | null> {
@@ -235,6 +243,10 @@ export class ServerStorageAdapter implements StorageAdapter {
           updatedAt: body.updatedAt ?? null,
           serverState: body.state ? { ...body.state, source: "server" } : undefined,
         };
+      }
+      if (res.status === 401) {
+        notifyAuthRequired();
+        return { ok: false, error: "HTTP 401" };
       }
       if (isUnavailableStatus(res.status)) {
         return this.fallbackSave(resolved, payload, {

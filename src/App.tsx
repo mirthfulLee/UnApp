@@ -103,9 +103,15 @@ import {
 } from "./authClient";
 import {
   fetchCompanionInfo,
+  isExplicitCompanionShellUrl,
   readCompanionBootMeta,
   stripUrlPairTicket,
 } from "./companionClient";
+import {
+  getActiveDesktopLink,
+  setActiveDesktopLink,
+  type SavedDesktopLink,
+} from "./desktopLinkClient";
 import type {
   MiniTask,
   PinUnreadEntry,
@@ -281,6 +287,10 @@ export function App() {
   const [companionLocked, setCompanionLocked] = useState(() =>
     readCompanionBootMeta(),
   );
+  const [companionGatePrefill, setCompanionGatePrefill] = useState<string | null>(
+    null,
+  );
+  const [companionGateCanCancel, setCompanionGateCanCancel] = useState(false);
   const companionModeRef = useRef(companionMode);
   companionModeRef.current = companionMode;
   const [pinUnread, setPinUnread] = useState<Record<string, PinUnreadEntry>>({});
@@ -513,7 +523,11 @@ export function App() {
         })
       : () => {};
     const unsubAuth = onAuthRequired(() => {
-      if (companionModeRef.current) {
+      if (companionModeRef.current || getActiveDesktopLink()) {
+        const activeLink = getActiveDesktopLink();
+        setCompanionGatePrefill(activeLink?.origin ?? null);
+        setCompanionGateCanCancel(false);
+        setCompanionMode(true);
         setCompanionLocked(true);
       } else {
         setAuthLocked(true);
@@ -521,28 +535,79 @@ export function App() {
     });
     let cancelled = false;
     const bootCompanion = readCompanionBootMeta();
+    const explicitShell = isExplicitCompanionShellUrl();
+    const savedActiveLink = getActiveDesktopLink();
     const bootAuth = readAuthBootMeta();
     if (bootCompanion) {
-      void fetchCompanionInfo().then(async (info) => {
-        if (cancelled) return;
-        if (info?.isDesktopHost) {
-          setCompanionMode(false);
-          setCompanionLocked(false);
+      if (savedActiveLink && savedActiveLink.origin) {
+        void fetchCompanionInfo(
+          savedActiveLink.origin,
+          savedActiveLink.deviceToken || null,
+        ).then(async (info) => {
+          if (cancelled) return;
+          setCompanionMode(true);
+          if (!info || !info.paired) {
+            setCompanionGatePrefill(savedActiveLink.origin);
+            setCompanionGateCanCancel(false);
+            setCompanionLocked(true);
+            return;
+          }
           stripUrlPairTicket();
-          const env = await storageController.init();
-          if (!cancelled) hydrateEnvelope(env, harnessHook);
-          return;
-        }
+          setCompanionLocked(false);
+          const env = await storageController.resetForHostSwitch({
+            scopeId: "default",
+            remoteAuthoritative: true,
+          });
+          if (!cancelled) {
+            serverHydratedRef.current = true;
+            if (env && env.source === "server") {
+              if (env.uiChoices) hydrateChoices(env.uiChoices);
+              if (env.harness && harnessHook) harnessHook.hydrate(env.harness);
+              const targetWs =
+                env.workspace && isCurrentSchemaWorkspace(env.workspace)
+                  ? env.workspace
+                  : blankWorkspace();
+              try {
+                const hydrated = migrate(targetWs);
+                adoptWorkspaceBaseline(hydrated);
+                storageController.markWorkspaceSynced(hydrated);
+                hydratedWorkspaceRef.current = hydrated;
+                lastServerPersistedRef.current = hydrated;
+                agent.setState(hydrated);
+                setSaved(true);
+              } catch {}
+            }
+          }
+        });
+      } else if (explicitShell) {
         setCompanionMode(true);
-        if (!info || !info.paired) {
-          setCompanionLocked(true);
-          return;
-        }
-        stripUrlPairTicket();
-        setCompanionLocked(false);
-        const env = await storageController.init();
-        if (!cancelled) hydrateEnvelope(env, harnessHook);
-      });
+        setCompanionGateCanCancel(false);
+        setCompanionLocked(true);
+      } else {
+        void fetchCompanionInfo().then(async (info) => {
+          if (cancelled) return;
+          if (info?.isDesktopHost) {
+            setCompanionMode(false);
+            setCompanionLocked(false);
+            stripUrlPairTicket();
+            const env = await storageController.init();
+            if (!cancelled) hydrateEnvelope(env, harnessHook);
+            return;
+          }
+          setCompanionMode(true);
+          if (!info || !info.paired) {
+            setCompanionLocked(true);
+            return;
+          }
+          stripUrlPairTicket();
+          setCompanionLocked(false);
+          const env = await storageController.resetForHostSwitch({
+            scopeId: "default",
+            remoteAuthoritative: true,
+          });
+          if (!cancelled) hydrateEnvelope(env, harnessHook);
+        });
+      }
     } else if (bootAuth) {
       void fetchAuthStatus().then(async (status) => {
         if (cancelled) return;
@@ -578,9 +643,15 @@ export function App() {
     let cancelled = false;
     const recheckCompanion = () => {
       if (cancelled || document.visibilityState === "hidden") return;
-      void fetchCompanionInfo().then((info) => {
+      const activeLink = getActiveDesktopLink();
+      void fetchCompanionInfo(
+        activeLink?.origin ?? null,
+        activeLink?.deviceToken ?? null,
+      ).then((info) => {
         if (cancelled || !info) return;
         if (!info.isDesktopHost && !info.paired) {
+          setCompanionGatePrefill(activeLink?.origin ?? null);
+          setCompanionGateCanCancel(false);
           setCompanionLocked(true);
         }
       });
@@ -2650,35 +2721,130 @@ export function App() {
             setAuthLocked={setAuthLocked}
             companionMode={companionMode}
             companionLocked={companionLocked}
-            onCompanionPaired={() => {
+            companionGatePrefill={companionGatePrefill}
+            companionGateCanCancel={companionGateCanCancel}
+            onCompanionCancelGate={() => {
               setCompanionLocked(false);
+              setCompanionGateCanCancel(false);
+              setCompanionGatePrefill(null);
+            }}
+            onCompanionOpenConnectGate={(prefillUrl?: string) => {
+              setCompanionGatePrefill(prefillUrl ?? null);
+              setCompanionGateCanCancel(true);
+              setCompanionLocked(true);
+            }}
+            onCompanionPaired={() => {
+              serverHydratedRef.current = false;
+              userMutatedRef.current = false;
+              pendingServerSyncRef.current = null;
+              lastServerPersistedRef.current = null;
+              hydratedWorkspaceRef.current = null;
+              setCompanionMode(true);
+              setCompanionLocked(false);
+              setCompanionGateCanCancel(false);
+              setCompanionGatePrefill(null);
               setStatusTick((n) => n + 1);
               const harnessHook = extensions.getHarness();
               void storageController
-                .applyUnifiedScope(storageController.snapshot.scopeId || "default")
+                .resetForHostSwitch({
+                  scopeId: "default",
+                  remoteAuthoritative: true,
+                })
                 .then((env) => {
+                  serverHydratedRef.current = true;
                   if (!env || env.source !== "server") return;
                   if (env.uiChoices) hydrateChoices(env.uiChoices);
                   if (env.harness && harnessHook) harnessHook.hydrate(env.harness);
-                  if (
+                  const nextWs =
                     env.workspace &&
                     Array.isArray(env.workspace.tasks) &&
                     Array.isArray(env.workspace.events)
-                  ) {
+                      ? env.workspace
+                      : blankWorkspace();
+                  try {
+                    const hydrated = migrate(nextWs);
+                    adoptWorkspaceBaseline(hydrated);
+                    storageController.markWorkspaceSynced(hydrated);
+                    hydratedWorkspaceRef.current = hydrated;
+                    lastServerPersistedRef.current = hydrated;
+                    agent.setState(hydrated);
+                    setSaved(true);
+                  } catch {}
+                });
+            }}
+            onCompanionSwitchLink={(link: SavedDesktopLink) => {
+              serverHydratedRef.current = false;
+              userMutatedRef.current = false;
+              pendingServerSyncRef.current = null;
+              lastServerPersistedRef.current = null;
+              hydratedWorkspaceRef.current = null;
+              setActiveDesktopLink(link.id);
+              void fetchCompanionInfo(link.origin, link.deviceToken).then((info) => {
+                if (!info || !info.paired) {
+                  setCompanionGatePrefill(link.origin);
+                  setCompanionGateCanCancel(false);
+                  setCompanionMode(true);
+                  setCompanionLocked(true);
+                  return;
+                }
+                setCompanionMode(true);
+                setCompanionLocked(false);
+                setCompanionGateCanCancel(false);
+                setCompanionGatePrefill(null);
+                setStatusTick((n) => n + 1);
+                const harnessHook = extensions.getHarness();
+                void storageController
+                  .resetForHostSwitch({
+                    scopeId: "default",
+                    remoteAuthoritative: true,
+                  })
+                  .then((env) => {
+                    serverHydratedRef.current = true;
+                    if (!env || env.source !== "server") return;
+                    if (env.uiChoices) hydrateChoices(env.uiChoices);
+                    if (env.harness && harnessHook) harnessHook.hydrate(env.harness);
+                    const nextWs =
+                      env.workspace &&
+                      Array.isArray(env.workspace.tasks) &&
+                      Array.isArray(env.workspace.events)
+                        ? env.workspace
+                        : blankWorkspace();
                     try {
-                      const hydrated = migrate(env.workspace);
+                      const hydrated = migrate(nextWs);
                       adoptWorkspaceBaseline(hydrated);
                       storageController.markWorkspaceSynced(hydrated);
-                      serverHydratedRef.current = true;
                       hydratedWorkspaceRef.current = hydrated;
                       lastServerPersistedRef.current = hydrated;
                       agent.setState(hydrated);
                       setSaved(true);
                     } catch {}
-                  }
-                });
+                  });
+              });
             }}
             onCompanionDisconnected={() => {
+              const prevActive = getActiveDesktopLink();
+              serverHydratedRef.current = false;
+              userMutatedRef.current = false;
+              pendingServerSyncRef.current = null;
+              lastServerPersistedRef.current = null;
+              hydratedWorkspaceRef.current = null;
+              if (prevActive) {
+                setActiveDesktopLink(null);
+              }
+              void storageController.resetForHostSwitch({
+                scopeId: "default",
+                remoteAuthoritative: true,
+                skipHydrate: true,
+              });
+              try {
+                const fresh = migrate(blankWorkspace());
+                adoptWorkspaceBaseline(fresh);
+                hydratedWorkspaceRef.current = fresh;
+                lastServerPersistedRef.current = fresh;
+                agent.setState(fresh);
+              } catch {}
+              setCompanionGatePrefill(prevActive?.origin ?? null);
+              setCompanionGateCanCancel(false);
               setCompanionLocked(true);
             }}
             onUnlockedAuth={(status: AuthStatusInfo) => {

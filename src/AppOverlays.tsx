@@ -22,6 +22,7 @@ import { clearAgentModelCatalogCache } from "./WindowAgentPicker";
 import { Modal, type Update } from "./ui";
 import type { Action } from "./Commands";
 import type { AuthStatusInfo } from "./authClient";
+import type { SavedDesktopLink } from "./desktopLinkClient";
 import type {
   PinRefreshInterval,
   Task,
@@ -201,6 +202,11 @@ export type AppOverlaysProps = {
   onUnlockedAuth: (status: AuthStatusInfo) => void;
   companionMode: boolean;
   companionLocked: boolean;
+  companionGatePrefill: string | null;
+  companionGateCanCancel: boolean;
+  onCompanionCancelGate: () => void;
+  onCompanionOpenConnectGate: (prefillUrl?: string) => void;
+  onCompanionSwitchLink: (link: SavedDesktopLink) => void;
   onCompanionPaired: (result: {
     device: { id: string; name: string };
     desktopName: string;
@@ -298,6 +304,11 @@ export function AppOverlays({
   onUnlockedAuth,
   companionMode,
   companionLocked,
+  companionGatePrefill,
+  companionGateCanCancel,
+  onCompanionCancelGate,
+  onCompanionOpenConnectGate,
+  onCompanionSwitchLink,
   onCompanionPaired,
   onCompanionDisconnected,
   defaultPinRefresh,
@@ -560,6 +571,15 @@ export function AppOverlays({
             close={close}
             onSignedOut={() => setAuthLocked(true)}
             onCompanionDisconnected={onCompanionDisconnected}
+            onCompanionOpenConnectGate={(prefillUrl?: string) => {
+              close();
+              onCompanionOpenConnectGate(prefillUrl);
+            }}
+            onCompanionSwitchLink={(link: SavedDesktopLink) => {
+              clearAgentModelCatalogCache();
+              close();
+              onCompanionSwitchLink(link);
+            }}
             isRemoteCompanion={companionMode}
             onRuntimeUpdated={(snap: RuntimeSettingsSnapshot) => {
               clearAgentModelCatalogCache();
@@ -636,7 +656,19 @@ export function AppOverlays({
       )}
       {companionLocked && (
         <Lazy>
-          <MobilePairingGate onPaired={onCompanionPaired} />
+          <MobilePairingGate
+            initialLink={companionGatePrefill}
+            allowCancel={companionGateCanCancel}
+            onCancel={onCompanionCancelGate}
+            onPaired={(result) => {
+              clearAgentModelCatalogCache();
+              onCompanionPaired(result);
+            }}
+            onSelectSavedLink={(link) => {
+              clearAgentModelCatalogCache();
+              onCompanionSwitchLink(link);
+            }}
+          />
         </Lazy>
       )}
       {hasHarness && overlay === "harness" && (

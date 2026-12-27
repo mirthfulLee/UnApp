@@ -868,6 +868,66 @@
   height: 30px;
   padding: 0 10px;
   font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.rtCompanionHostTagBadge {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  letter-spacing: 0.05em;
+}
+
+.rtCompanionMatchAlert {
+  border: 1px solid #99d5c5;
+  background: #f2fbf8;
+}
+
+.rtCompanionMatchCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #bfe3d8;
+  background: #ffffff;
+}
+
+.rtCompanionMatchCardInfo {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rtCompanionMatchCardInfo strong {
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.rtCompanionMatchCardInfo small {
+  font-size: 11.5px;
+  color: var(--sub);
+}
+
+.rtCompanionMatchCodeBadge {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #102a23;
+  padding: 4px 12px;
+  border-radius: 8px;
+  border: 1px solid #cce3db;
+  background: #f3faf7;
+}
+
+.rtCompanionRemoteOrigin {
+  font-size: 12px;
+  color: var(--sub);
+  overflow-wrap: anywhere;
+  word-break: break-all;
 }
 
 @media (max-width: 720px) {

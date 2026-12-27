@@ -81,7 +81,7 @@ npm run preview
   - **macOS（`.app` / `.dmg` / `.zip`）**：运行 `npm run desktop:mac`，产物导出至 `desktop/release/`
   - **Windows（`Setup.exe` 安装向导与 `Portable.exe` 免安装版）**：运行 `npm run desktop:win`，产物导出至 `desktop/release/`
   - **GitHub Actions 双端云打包**：支持在 Actions 页面手动触发 `.github/workflows/desktop-release.yml`，或推送 `v*` 版本标签自动构建 macOS 与 Windows 安装包。
-- **桌面主宿主 + 移动端配对同步**：在 Mac 或 Windows 上打开 **设置 → 移动端连接（Mobile Companion）** 即可零重启动态开启移动端连接端口（默认关闭，仅监听本机回环），通过离线 SVG 二维码或一次性 6 位配对码在局域网或 Tailscale 下安全连接手机并实时共享轻应用工作区。详见 [桌面应用导出与移动端伴侣指南](docs/DEPLOYMENT.zh-CN.md#1-跨平台可安装桌面应用导出macos-windows)。
+- **桌面主宿主 + 移动端自定义连接链接与三层匹配验证**：在 Mac 或 Windows 上打开 **设置 → 移动端连接（Mobile Companion）** 即可零重启动态开启移动端连接端口（默认关闭，仅监听本机回环），支持配置可选外部自定义域名（如 `https://unapp.example.com`）与远程连接密钥；手机端既可扫码直连，也可主动填写域名、Tailscale 地址或 `<桌面IP>:<端口>` 并保存切换多台电脑。连接前先核验桌面 **4 位主机标识码**，并支持 **4 位双向匹配码桌面点击确认**、**一次性 6 位配对码 / 离线二维码** 以及 **远程连接密钥一次性挑战校验** 三种互补验证方式，随时实时同步全部轻应用并按需单点断开授权。详见 [桌面应用导出与移动端伴侣指南](docs/DEPLOYMENT.zh-CN.md#2-桌面主宿主mac-windows-移动端伴侣配对同步)。
 
 ### 开箱即用亮点
 - **三层无顶栏空间壳层（`UnApp → PA → 轻应用`）与服务市场**：最左侧 PA 侧轨以 8 款内置卡通头像（支持上传自定义裁剪图片、5 款一键场景预设，以及右键快捷菜单一键**编辑资料 / 暂停或恢复 PA / 二次确认删除 PA**）实现 3 秒建助手与跨助手严格空间隔离，内置 **服务市场**（7 大生活/效率分类、26+ 国内外内置插件与自定义插件接入）；中栏以极简清爽的**「常用 / 最近」**管理当前 PA 专属的**轻应用**（`+ 新建轻应用` 0ms 乐观进入实时构建阶段、统一的 `⋯` 与右键菜单、强制删除确认弹窗防护）；主画布彻底移除顶栏、全高通透。
@@ -162,7 +162,7 @@ npm run preview
 - [x] 统一后端目录与流式桥接（15 个本地订阅 Agent + OpenAI-Compatible、AG-UI 与自定义 ACP）
 - [x] 受控 `local-files` 与 `github` MCP 连接器及两阶段写确认门禁
 - [x] AES-256-GCM 加密授权库、局域网/Tailscale 多端鉴权、Pinned 主动刷新与 macOS 常驻脚本
-- [x] 跨平台可安装桌面应用（macOS `.app`/`.dmg` 与 Windows `Setup.exe`/便携版）及按需开启的移动端扫码/6 位码伴侣配对
+- [x] 跨平台可安装桌面应用（macOS `.app`/`.dmg` 与 Windows `Setup.exe`/便携版）、移动端自定义桌面链接（域名 / Tailscale / IP+端口）及三层连接匹配验证机制
 - [x] 声明式 L1/L2 Harness 自演化与 Shadow Replay 账本
 - [ ] 面向社区的自定义骨架与只读 MCP 连接器 SDK 模板
 - [ ] 可选加密 SQLite 备份/导出与多工作区档案切换

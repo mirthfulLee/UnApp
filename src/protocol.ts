@@ -5,6 +5,7 @@ import { brief } from "./team.ts";
 import { lang, tr } from "./i18n.ts";
 import { scoped } from "./identity.ts";
 import { notifyAuthRequired } from "./authClient.ts";
+import { apiFetch } from "./desktopLinkClient.ts";
 import { z } from "zod/v4";
 import { composeIntent } from "./services.ts";
 import { design, definition } from "./studio.ts";
@@ -501,7 +502,7 @@ async function fetchBridge(
   const body = JSON.stringify(data);
   if (new TextEncoder().encode(body).length > maxBytes) throw Error(messages.input);
   if (metricId) startModelUi(metricId);
-  return fetch(url, {
+  return apiFetch(url, {
     method: "POST",
     credentials: "same-origin",
     redirect: "error",
@@ -554,7 +555,7 @@ export async function fetchAgentModels(
 ): Promise<AgentModelCatalog> {
   const qs = new URLSearchParams({ agentId });
   if (opts?.refresh) qs.set("refresh", "1");
-  const response = await fetch(`/api/agents/models?${qs.toString()}`, {
+  const response = await apiFetch(`/api/agents/models?${qs.toString()}`, {
     method: "GET",
     credentials: "same-origin",
     redirect: "error",
@@ -581,7 +582,7 @@ export async function fetchAgentsUsage(
   if (opts?.range) qs.set("range", opts.range);
   if (opts?.refresh) qs.set("refresh", "1");
   const q = qs.toString();
-  const response = await fetch(`/api/agents/usage${q ? `?${q}` : ""}`, {
+  const response = await apiFetch(`/api/agents/usage${q ? `?${q}` : ""}`, {
     method: "GET",
     credentials: "same-origin",
     redirect: "error",

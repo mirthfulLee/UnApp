@@ -2,6 +2,7 @@ import "./google.css";
 import {currentId} from "./identity.ts"
 import { lang, tr,local } from "./i18n.ts";
 import { isAuthProtected, notifyAuthRequired } from "./authClient.ts";
+import { apiFetch } from "./desktopLinkClient.ts";
 import { useLayoutEffect, useRef, useState } from "react";
 import {
   CalendarDays,
@@ -34,7 +35,7 @@ const icons = { gmail: Mail, calendar: CalendarDays, drive: FolderSearch, sheets
 async function api(action: Action, signal: AbortSignal, scenario?: Scenario): Promise<Reply> {
   const mock = scenario !== undefined;
   const dataIn = mock ? { scenario, action: querySchema.parse(action) } : action;
-  const res = await fetch(mock ? "/api/mock-google" : "/api/google", {
+  const res = await apiFetch(mock ? "/api/mock-google" : "/api/google", {
     method: "POST",
     credentials: mock && !isAuthProtected() ? "omit" : "same-origin",
     redirect: "error",

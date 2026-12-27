@@ -197,6 +197,7 @@ export class StorageController {
   private initialized = false;
   private lastSyncedVersion: number | null = null;
   private lastSavedDigests = new Map<string, string>();
+  private remoteAuthoritative = false;
 
   constructor(opts: StorageControllerOptions = {}) {
     const resolved = resolveStorageConfig();
@@ -395,6 +396,25 @@ export class StorageController {
       }
     }
 
+    // Strict cross-host isolation: when connected to a remote desktop host,
+    // NEVER upload browser localStorage data from another host into an empty remote DB.
+    if (this.remoteAuthoritative) {
+      const fresh = blankWorkspace();
+      this.lastSyncedVersion = env.version;
+      this.primeDigests({ workspace: fresh });
+      this.emit();
+      return {
+        exists: false,
+        workspace: fresh,
+        uiChoices: null,
+        harness: null,
+        datasets: {},
+        version: env.version,
+        updatedAt: env.updatedAt,
+        source: "server",
+      };
+    }
+
     // No server row yet (version === 0): safely seed SQLite from valid v2 local data if present.
     const localEnv = await this.browser.loadWorkspace(baseKey);
     const localWorkspaceValid = isCurrentSchemaWorkspace(localEnv.workspace);
@@ -479,6 +499,36 @@ export class StorageController {
     this.lastSavedDigests.clear();
     this.state.scopeId = scopeId;
     const baseKey = this.rebuildAdapters(scopeId);
+    return this.connectAndHydrate(baseKey);
+  }
+
+  /**
+   * Resets all local sync cursors, version caches, and digests before hydrating
+   * from a newly connected or switched desktop host. When `remoteAuthoritative`
+   * is true, browser localStorage is never pushed to the new host.
+   */
+  async resetForHostSwitch(opts?: {
+    scopeId?: string;
+    remoteAuthoritative?: boolean;
+    skipHydrate?: boolean;
+  }): Promise<StoredWorkspaceEnvelope | null> {
+    const scopeId =
+      opts?.scopeId && SAFE_SCOPE_RE.test(opts.scopeId)
+        ? opts.scopeId
+        : this.state.scopeId || DEFAULT_SCOPE_ID;
+    this.initialized = true;
+    this.remoteAuthoritative = Boolean(opts?.remoteAuthoritative);
+    this.lastSyncedVersion = null;
+    this.lastSavedDigests.clear();
+    this.state.scopeId = scopeId;
+    this.state.version = 0;
+    this.state.conflict = false;
+    const baseKey = this.rebuildAdapters(scopeId);
+    if (opts?.skipHydrate) {
+      this.setBrowserMode();
+      this.emit();
+      return null;
+    }
     return this.connectAndHydrate(baseKey);
   }
 
