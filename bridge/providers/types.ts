@@ -81,6 +81,7 @@ export function intentToStreamEvents(
   extras?: {
     initialRows?: InitialDatasetRow[];
     paQuestions?: PAQuestion[];
+    paNote?: string;
   },
 ): StreamEvent[] {
   const events: StreamEvent[] = [];
@@ -103,6 +104,7 @@ export function intentToStreamEvents(
       ...(usage ? { usage } : {}),
       ...(extras?.initialRows?.length ? { initialRows: extras.initialRows } : {}),
       ...(extras?.paQuestions?.length ? { paQuestions: extras.paQuestions } : {}),
+      ...(extras?.paNote ? { paNote: extras.paNote } : {}),
       ...extra,
     });
 

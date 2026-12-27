@@ -210,11 +210,111 @@ export function stripLeadGenParagraphs(paragraphs: readonly string[]): {
   };
 }
 
+const BAD_IMAGE_URL_RE =
+  /(?:\.svg(?:$|[?#])|\/favicon|favicon\.ico|apple-touch-icon|\/logo(?:[._/-]|$)|site[-_]?logo|brand[-_]?logo|\/avatar|default[-_]?avatar|\/icon(?:s)?\/|sprite|1x1|pixel\.gif|spacer\.gif|blank\.gif|transparent\.png|tracking|analytics|beacon|doubleclick|googlesyndication|qrcode|qr[-_]?code|wx[-_]?qr|placeholder)/i;
+
+export function normalizeCandidateImageUrl(
+  rawUrl: unknown,
+  baseUrl?: string,
+): string | undefined {
+  if (typeof rawUrl !== "string") return undefined;
+  let trimmed = decodeHtmlEntities(rawUrl.trim());
+  if (!trimmed || trimmed.startsWith("data:") || trimmed.startsWith("javascript:")) {
+    return undefined;
+  }
+  if (trimmed.startsWith("//")) trimmed = `https:${trimmed}`;
+  let resolved: URL;
+  try {
+    resolved = baseUrl ? new URL(trimmed, baseUrl) : new URL(trimmed);
+  } catch {
+    return undefined;
+  }
+  if (resolved.protocol !== "https:" && resolved.protocol !== "http:") {
+    return undefined;
+  }
+  const href = resolved.href;
+  if (href.length > 1024 || BAD_IMAGE_URL_RE.test(href)) return undefined;
+  return href;
+}
+
+/**
+ * Extracts a clean, high-signal raster cover image URL from an HTML document:
+ * og:image / twitter:image -> JSON-LD image/thumbnailUrl -> first substantive body <img>.
+ * Automatically resolves relative URLs and filters out SVG, favicons, logos, avatars,
+ * 1x1 tracking pixels, and tiny icons.
+ */
+export function extractPrimaryImageUrl(
+  html: string,
+  baseUrl: string,
+  precomputedMeta?: Record<string, string>,
+  precomputedJsonLd?: readonly Record<string, unknown>[],
+): string | undefined {
+  const meta = precomputedMeta ?? extractOpenGraphMeta(html);
+  for (const key of [
+    "og:image:secure_url",
+    "og:image",
+    "twitter:image:src",
+    "twitter:image",
+  ]) {
+    const candidate = normalizeCandidateImageUrl(meta[key], baseUrl);
+    if (candidate) return candidate;
+  }
+
+  const jsonLds = precomputedJsonLd ?? extractJsonLdObjects(html);
+  const pickFromLdVal = (val: unknown): string | undefined => {
+    if (!val) return undefined;
+    if (typeof val === "string") return normalizeCandidateImageUrl(val, baseUrl);
+    if (Array.isArray(val)) {
+      for (const item of val) {
+        const hit = pickFromLdVal(item);
+        if (hit) return hit;
+      }
+      return undefined;
+    }
+    if (typeof val === "object") {
+      const rec = val as Record<string, unknown>;
+      return pickFromLdVal(rec.url ?? rec.contentUrl ?? rec.thumbnailUrl);
+    }
+    return undefined;
+  };
+  for (const ld of jsonLds) {
+    const hit = pickFromLdVal(ld.image) ?? pickFromLdVal(ld.thumbnailUrl);
+    if (hit) return hit;
+  }
+
+  const cleaned = stripNoiseBlocks(html);
+  const scopeMatch =
+    cleaned.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i) ??
+    cleaned.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i);
+  const bodyHtml = scopeMatch ? scopeMatch[1] : cleaned;
+
+  const imgRe = /<img\b([^>]*)>/gi;
+  let m: RegExpExecArray | null;
+  let checked = 0;
+  while ((m = imgRe.exec(bodyHtml)) !== null && checked < 20) {
+    checked += 1;
+    const attrs = m[1];
+    const widthMatch = attrs.match(/\bwidth\s*=\s*["']?(\d{1,4})/i);
+    const heightMatch = attrs.match(/\bheight\s*=\s*["']?(\d{1,4})/i);
+    if (widthMatch && Number(widthMatch[1]) > 0 && Number(widthMatch[1]) < 120) continue;
+    if (heightMatch && Number(heightMatch[1]) > 0 && Number(heightMatch[1]) < 80) continue;
+    const cls = attrs.match(/\b(?:class|id|alt)\s*=\s*["']([^"']*)["']/i)?.[1] ?? "";
+    if (/avatar|logo|icon|emoji|badge|qr|advert|banner-sm/i.test(cls)) continue;
+    const src =
+      attrs.match(/\b(?:data-original|data-src|data-lazy-src|src)\s*=\s*["']([^"']+)["']/i)?.[1] ??
+      "";
+    const candidate = normalizeCandidateImageUrl(src, baseUrl);
+    if (candidate) return candidate;
+  }
+  return undefined;
+}
+
 export function extractArticleFromHtml(
   html: string,
   url: string,
 ): ArticleDetailResult {
   const meta = extractOpenGraphMeta(html);
+  const imageUrl = extractPrimaryImageUrl(html, url, meta);
   const titleMatch = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
   const h1Match = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i);
   const title =
@@ -271,6 +371,7 @@ export function extractArticleFromHtml(
     excerpt: excerpt.slice(0, 320),
     paragraphs,
     wordCount,
+    ...(imageUrl ? { imageUrl } : {}),
   };
 }
 
@@ -352,9 +453,9 @@ export function extractProductDetailFromHtml(
 
   const images: string[] = [];
   const pushImg = (raw: unknown) => {
-    if (typeof raw === "string" && /^https?:\/\//i.test(raw.trim())) {
-      const clean = raw.trim().slice(0, 512);
-      if (!images.includes(clean) && images.length < 6) images.push(clean);
+    const clean = normalizeCandidateImageUrl(raw, url);
+    if (clean && !images.includes(clean) && images.length < 6) {
+      images.push(clean.slice(0, 512));
     }
   };
   if (Array.isArray(productLd?.image)) {
@@ -363,6 +464,11 @@ export function extractProductDetailFromHtml(
     pushImg(productLd?.image);
   }
   pushImg(meta["og:image"]);
+  pushImg(meta["twitter:image"]);
+  if (images.length === 0) {
+    const fallbackImg = extractPrimaryImageUrl(html, url, meta, jsonLds);
+    if (fallbackImg) pushImg(fallbackImg);
+  }
 
   // Additional properties in JSON-LD
   if (Array.isArray(productLd?.additionalProperty)) {

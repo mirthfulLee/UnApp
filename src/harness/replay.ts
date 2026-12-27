@@ -18,6 +18,8 @@ import {
   type AddedFieldSummary,
   type CorrectionTrace,
 } from "./trace.ts";
+import { areTopicTitlesSimilar } from "../evolutionGate.ts";
+import { validateGeneralizableEvolution } from "../reflection.ts";
 
 export const HARNESS_AUTO_PERIOD_MS = 24 * 60 * 60 * 1000;
 
@@ -48,6 +50,7 @@ export type HarnessProposal = z.infer<typeof harnessProposalSchema>;
 export const probeReasonSchema = z.enum([
   "passed",
   "kernel_or_schema_rejected",
+  "overfit_rejected",
   "no_improvement",
   "regression_detected",
   "user_undid_pattern",
@@ -332,6 +335,28 @@ function makeSafeFieldId(
   return candidate;
 }
 
+function countCrossTaskSupport(list: readonly CorrectionTrace[]): number {
+  const seenPapps = new Set<string>();
+  const distinctCues: string[] = [];
+  let untaggedCount = 0;
+
+  for (const t of list) {
+    if (t.pappId) {
+      if (seenPapps.has(t.pappId)) continue;
+      seenPapps.add(t.pappId);
+      if (
+        distinctCues.some((existing) => areTopicTitlesSimilar(existing, t.intentCue))
+      ) {
+        continue;
+      }
+      distinctCues.push(t.intentCue);
+    } else {
+      untaggedCount += 1;
+    }
+  }
+  return distinctCues.length + untaggedCount;
+}
+
 function pushMapList<K, V>(map: Map<K, V[]>, key: K, item: V): void {
   const list = map.get(key) ?? [];
   list.push(item);
@@ -413,7 +438,12 @@ export function proposeHarnessEvolutions(
     )[0];
     if (bestLayout) {
       const [layoutVal, list] = bestLayout;
-      const eff = list.length + (list.some((x) => x.outcome.pinned) ? 1 : 0);
+      const distinctSupport = countCrossTaskSupport(list);
+      const hasPinned = list.some((x) => x.outcome.pinned);
+      const eff =
+        distinctSupport >= 2 || minSupport <= 1
+          ? distinctSupport + (hasPinned ? 1 : 0)
+          : distinctSupport;
       if (
         eff >= minSupport &&
         list.length > (undoneCounts.get(`${archId}:layout:${layoutVal}`) ?? 0)
@@ -432,8 +462,12 @@ export function proposeHarnessEvolutions(
     ).fields;
 
     for (const [key, entry] of fieldVotes.entries()) {
+      const distinctSupport = countCrossTaskSupport(entry.traces);
+      const hasPinned = entry.traces.some((x) => x.outcome.pinned);
       const eff =
-        entry.traces.length + (entry.traces.some((x) => x.outcome.pinned) ? 1 : 0);
+        distinctSupport >= 2 || minSupport <= 1
+          ? distinctSupport + (hasPinned ? 1 : 0)
+          : distinctSupport;
       if (
         eff < minSupport ||
         entry.traces.length <= (undoneCounts.get(`${archId}:field:${key}`) ?? 0)
@@ -456,7 +490,7 @@ export function proposeHarnessEvolutions(
     const hiddenNames: string[] = [];
     for (const [blk, list] of hideVotes.entries()) {
       if (
-        list.length >= minSupport &&
+        countCrossTaskSupport(list) >= minSupport &&
         list.length > (undoneCounts.get(`${archId}:hide:${blk}`) ?? 0)
       ) {
         deltaOps.push({ op: "show", block: blk, visible: false });
@@ -556,7 +590,7 @@ export function proposeHarnessEvolutions(
     }
 
     const bestNav = [...navVotes.entries()].sort((a, b) => b[1].length - a[1].length)[0];
-    if (bestNav && bestNav[1].length >= minSupport) {
+    if (bestNav && countCrossTaskSupport(bestNav[1]) >= minSupport) {
       const [mode, list] = bestNav;
       if (currentSpec.l2.navigationDefaults[archId]?.openItemMode !== mode) {
         proposals.push({
@@ -637,6 +671,49 @@ export function probeHarnessProposal(
         false,
         "kernel_or_schema_rejected",
         err instanceof Error ? err.message : "Rejected by security kernel",
+      ),
+    };
+  }
+
+  // R60 Guardrail 3: Reject overfitted proposals carrying narrow proper nouns,
+  // long literal prompt copies, or single-instance narrow regexes.
+  const cueChecks = [
+    validateGeneralizableEvolution({ text: proposal.cue, kind: "harness-cue" }),
+    validateGeneralizableEvolution({ text: proposal.lesson, kind: "harness-cue" }),
+    ...(proposal.diff.l1?.archetypeCueRules?.upsert ?? []).flatMap((r) => [
+      validateGeneralizableEvolution({
+        text: r.cue,
+        kind: "harness-cue",
+        keywords: r.keywords,
+      }),
+      ...(r.safePattern
+        ? [
+            validateGeneralizableEvolution({
+              text: r.safePattern,
+              kind: "harness-regex",
+            }),
+          ]
+        : []),
+    ]),
+    ...(proposal.diff.l1?.toolGuidance?.upsert ?? []).map((g) =>
+      validateGeneralizableEvolution({ text: g.hint, kind: "harness-cue" }),
+    ),
+    ...(proposal.diff.l2?.userRecipes?.upsert ?? []).map((rec) =>
+      validateGeneralizableEvolution({
+        text: rec.cue,
+        kind: "harness-cue",
+        keywords: rec.keywords,
+      }),
+    ),
+  ];
+  const overfitHit = cueChecks.find((c) => !c.ok);
+  if (overfitHit) {
+    return {
+      proposal,
+      summary: makeSummary(
+        false,
+        "overfit_rejected",
+        `Rejected (${overfitHit.code}): ${overfitHit.reason ?? "Overfitted to a narrow instance"}`,
       ),
     };
   }

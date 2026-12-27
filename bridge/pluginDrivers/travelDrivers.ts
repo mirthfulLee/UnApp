@@ -1,11 +1,13 @@
 import type {
   ExchangeRateResult,
+  GeoBoundingBox,
   PlaceDetailResult,
   PlaceSearchItem,
   RoutePlanResult,
   WeatherDaySummary,
   WeatherForecastResult,
 } from "../../src/servicePluginTypes.ts";
+export type { GeoBoundingBox };
 import type { DriverContext } from "./searchDrivers.ts";
 import {
   PluginDriverError,
@@ -60,44 +62,109 @@ const CN_CITY_PREFIXES = [
   "珠海", "佛山", "东莞", "温州", "嘉兴", "绍兴", "金华", "台州", "香港", "澳门", "台北",
 ];
 
-const CN_LANDMARK_ABBREVS: ReadonlyArray<[RegExp, string]> = [
-  [/浙大紫金港(?!校区)/g, "浙江大学紫金港校区"],
-  [/浙大玉泉(?!校区)/g, "浙江大学玉泉校区"],
-  [/浙大西溪(?!校区)/g, "浙江大学西溪校区"],
-  [/浙大华家池(?!校区)/g, "浙江大学华家池校区"],
-  [/浙大之江(?!校区)/g, "浙江大学之江校区"],
-  [/浙大/g, "浙江大学"],
-  [/北大/g, "北京大学"],
-  [/清华(?!大学)/g, "清华大学"],
-  [/复旦(?!大学)/g, "复旦大学"],
-  [/上交大?/g, "上海交通大学"],
-  [/交大/g, "交通大学"],
-  [/南大/g, "南京大学"],
-  [/中大/g, "中山大学"],
-  [/武大/g, "武汉大学"],
-  [/川大/g, "四川大学"],
-  [/同济(?!大学)/g, "同济大学"],
-  [/华科/g, "华中科技大学"],
-  [/北航/g, "北京航空航天大学"],
-  [/中科大/g, "中国科学技术大学"],
-  [/西交大?/g, "西安交通大学"],
-  [/哈工大/g, "哈尔滨工业大学"],
-];
-
-export type GeoBoundingBox = {
-  minLat: number;
-  maxLat: number;
-  minLng: number;
-  maxLng: number;
-};
-
 const FINE_GRAINED_PLACE_RE =
-  /校区|大学|学院|中学|小学|公园|广场|中心|银泰|万象城|嘉里|来福士|天目里|大厦|寺|塔|山|湖|景区|古镇|博物|美术馆|体育|火车站|高铁站|机场|地铁|街|路|巷|商圈|CBD|区$|县$|镇$|campus|university|college|park|square|station|mall|temple|district|street|road|center|centre|airport|museum/i;
+  /校区|大学|学院|中学|小学|医院|园区|科技园|产业园|公园|广场|中心|大厦|场馆|寺|塔|山|湖|景区|古镇|博物|美术馆|体育|火车站|高铁站|机场|地铁|街|路|巷|商圈|CBD|区$|县$|镇$|campus|university|college|hospital|park|square|station|mall|temple|district|street|road|center|centre|airport|museum/i;
+
+export function normalizeGeoBoundingBox(raw: {
+  minLat?: unknown;
+  maxLat?: unknown;
+  minLng?: unknown;
+  maxLng?: unknown;
+}): GeoBoundingBox | undefined {
+  const minLat = Number(raw.minLat);
+  const maxLat = Number(raw.maxLat);
+  const minLng = Number(raw.minLng);
+  const maxLng = Number(raw.maxLng);
+  if (
+    !Number.isFinite(minLat) ||
+    !Number.isFinite(maxLat) ||
+    !Number.isFinite(minLng) ||
+    !Number.isFinite(maxLng)
+  ) {
+    return undefined;
+  }
+  const south = Math.min(minLat, maxLat);
+  const north = Math.max(minLat, maxLat);
+  const west = Math.min(minLng, maxLng);
+  const east = Math.max(minLng, maxLng);
+  if (south < -90 || north > 90 || west < -180 || east > 180) return undefined;
+  // Ignore degenerate zero-area boxes
+  if (north - south < 0.0005 && east - west < 0.0005) return undefined;
+  return {
+    minLat: Number(south.toFixed(5)),
+    maxLat: Number(north.toFixed(5)),
+    minLng: Number(west.toFixed(5)),
+    maxLng: Number(east.toFixed(5)),
+  };
+}
+
+/**
+ * Derives an adaptive spatial bounding box for parent-child place search & coordinate
+ * verification using the geocoder's native bounding box when available, falling back
+ * to a generic, domain-agnostic radius based solely on spatial hierarchy (`placeType`).
+ */
+export function deriveAdaptiveSpatialBounds(anchor: {
+  lat: number;
+  lng: number;
+  bbox?: GeoBoundingBox;
+  placeType?: string;
+}): { bbox: GeoBoundingBox; maxRadiusKm: number; source: "native-bbox" | "type-envelope" } {
+  const cosLat = Math.max(0.2, Math.cos((anchor.lat * Math.PI) / 180));
+  const native = anchor.bbox ? normalizeGeoBoundingBox(anchor.bbox) : undefined;
+  if (native) {
+    const latSpanKm = (native.maxLat - native.minLat) * 111.32;
+    const lngSpanKm = (native.maxLng - native.minLng) * 111.32 * cosLat;
+    const halfDiagKm = Math.hypot(latSpanKm, lngSpanKm) / 2;
+    // Pad native extent gently (15%, minimum 0.35 km) so perimeter entrances & adjacent POIs stay inside
+    const padKm = Math.max(0.35, Math.min(4, halfDiagKm * 0.15));
+    const padLat = padKm / 111.32;
+    const padLng = padKm / (111.32 * cosLat);
+    const bbox: GeoBoundingBox = {
+      minLat: Number(Math.max(-90, native.minLat - padLat).toFixed(5)),
+      maxLat: Number(Math.min(90, native.maxLat + padLat).toFixed(5)),
+      minLng: Number(Math.max(-180, native.minLng - padLng).toFixed(5)),
+      maxLng: Number(Math.min(180, native.maxLng + padLng).toFixed(5)),
+    };
+    const maxRadiusKm = Number(Math.max(1.2, Math.min(50, halfDiagKm + padKm)).toFixed(2));
+    return { bbox, maxRadiusKm, source: "native-bbox" };
+  }
+
+  const pt = (anchor.placeType || "").toLowerCase();
+  let radiusKm = 15;
+  if (/country|state|province|region|admin/.test(pt)) {
+    radiusKm = 45;
+  } else if (/city|municipality|locality|metro/.test(pt)) {
+    radiusKm = 28;
+  } else if (/district|borough|suburb|county|town|quarter/.test(pt)) {
+    radiusKm = 10;
+  } else if (
+    /university|college|school|campus|park|garden|hospital|airport|station|mall|complex|industrial|commercial|neighbourhood|neighborhood|resort|stadium|museum/.test(
+      pt,
+    )
+  ) {
+    radiusKm = 3.5;
+  } else if (/building|poi|amenity|shop|venue|address|point/.test(pt)) {
+    radiusKm = 2.5;
+  }
+
+  const latDelta = radiusKm / 111.32;
+  const lngDelta = radiusKm / (111.32 * cosLat);
+  return {
+    bbox: {
+      minLat: Number((anchor.lat - latDelta).toFixed(5)),
+      maxLat: Number((anchor.lat + latDelta).toFixed(5)),
+      minLng: Number((anchor.lng - lngDelta).toFixed(5)),
+      maxLng: Number((anchor.lng + lngDelta).toFixed(5)),
+    },
+    maxRadiusKm: radiusKm,
+    source: "type-envelope",
+  };
+}
 
 export function cleanPlaceQuery(raw: string): string {
   return raw
     .trim()
-    .replace(/(?:今天|明天|后天|大后天|周末|这周|下周|今日|明日|近期|最近|圣诞节?|跨年|元旦)/g, " ")
+    .replace(/(?:今天|明天|后天|大后天|周末|这周|下周|今日|明日|近期|最近)/g, " ")
     .replace(/(?:的?天气预报|的?天气|气温|温度|下雨|附近|周边|一带|这边|那里|如何|怎么样|好不好|吗|呢)/g, " ")
     .replace(/[？?！!。，,；;：:（）()【】「」]/g, " ")
     .replace(/\s+/g, " ")
@@ -109,7 +176,7 @@ export function isFineGrainedPlaceQuery(rawPlace: string): boolean {
   const cleaned = cleanPlaceQuery(rawPlace);
   if (!cleaned) return false;
   if (FINE_GRAINED_PLACE_RE.test(cleaned)) return true;
-  // Detect "<city><landmark>" compound Chinese place like "杭州西湖" or "上海静安"
+  // Detect "<city><landmark>" compound Chinese place
   for (const city of CN_CITY_PREFIXES) {
     if (cleaned.startsWith(city) && cleaned.length > city.length + 1) {
       const rest = cleaned.slice(city.length).replace(/^市/, "").trim();
@@ -120,8 +187,9 @@ export function isFineGrainedPlaceQuery(rawPlace: string): boolean {
 }
 
 /**
- * Generates progressive Chinese/global geocoding candidates from most specific
- * (expanded campus/landmark with city) down to broader administrative city.
+ * Generates progressive geocoding candidates from most specific
+ * (city + sub-place phrase) down to broader administrative city without
+ * hardcoded institution abbreviation dictionaries.
  */
 export function expandPlaceCandidates(rawPlace: string): {
   specific: string[];
@@ -136,17 +204,12 @@ export function expandPlaceCandidates(rawPlace: string): {
     if (v.length >= 2 && !specific.includes(v)) specific.push(v);
   };
 
-  let expanded = cleaned;
-  for (const [re, rep] of CN_LANDMARK_ABBREVS) {
-    expanded = expanded.replace(re, rep);
-  }
-
   let matchedCity: string | undefined;
-  let remainder = expanded;
+  let remainder = cleaned;
   for (const city of CN_CITY_PREFIXES) {
-    if (expanded.startsWith(city)) {
+    if (cleaned.startsWith(city)) {
       matchedCity = city;
-      remainder = expanded.slice(city.length).replace(/^市/, "").trim();
+      remainder = cleaned.slice(city.length).replace(/^市/, "").trim();
       break;
     }
   }
@@ -155,7 +218,6 @@ export function expandPlaceCandidates(rawPlace: string): {
     push(`${matchedCity} ${remainder}`);
     push(remainder);
   }
-  if (expanded !== cleaned) push(expanded);
   push(cleaned);
 
   if (matchedCity && remainder) {
@@ -188,6 +250,7 @@ async function searchArcgisPlaces(
       address?: string;
       score?: number;
       location?: { x?: number; y?: number };
+      extent?: { xmin?: number; ymin?: number; xmax?: number; ymax?: number };
       attributes?: { PlaceName?: string; Place_addr?: string; Type?: string };
     }>;
   }>(url, {
@@ -209,13 +272,24 @@ async function searchArcgisPlaces(
       const lng = c.location!.x!;
       const name = (c.attributes?.PlaceName || c.address || query).slice(0, 120);
       const address = (c.attributes?.Place_addr || c.address || "").slice(0, 240);
+      const placeType = (c.attributes?.Type || "").slice(0, 60);
+      const bbox = c.extent
+        ? normalizeGeoBoundingBox({
+            minLat: c.extent.ymin,
+            maxLat: c.extent.ymax,
+            minLng: c.extent.xmin,
+            maxLng: c.extent.xmax,
+          })
+        : undefined;
       return {
         id: `arcgis:${idx}:${lat.toFixed(4)},${lng.toFixed(4)}`,
         name,
-        category: (c.attributes?.Type || "place").slice(0, 60),
+        category: placeType || "place",
         address,
         lat,
         lng,
+        ...(bbox ? { bbox } : {}),
+        ...(placeType ? { placeType } : {}),
         source: "arcgis",
       };
     });
@@ -269,6 +343,17 @@ async function searchPhotonPlaces(
       ]
         .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
         .join(" · ");
+      const rawExtent = Array.isArray(p.extent) ? p.extent : undefined;
+      const bbox =
+        rawExtent && rawExtent.length === 4
+          ? normalizeGeoBoundingBox({
+              minLng: rawExtent[0],
+              maxLat: rawExtent[1],
+              maxLng: rawExtent[2],
+              minLat: rawExtent[3],
+            })
+          : undefined;
+      const placeType = String(p.type || p.osm_value || p.osm_key || "").slice(0, 60);
       return {
         id: osmType && osmId ? `osm:${osmType}${osmId}` : `place:${i}:${lat.toFixed(4)},${lng.toFixed(4)}`,
         name: String(p.name || p.street || query).slice(0, 120),
@@ -276,6 +361,8 @@ async function searchPhotonPlaces(
         address: address.slice(0, 240),
         lat,
         lng,
+        ...(bbox ? { bbox } : {}),
+        ...(placeType ? { placeType } : {}),
         ...(osmId ? { osmId } : {}),
         ...(osmType ? { osmType } : {}),
         source: "photon",
@@ -304,9 +391,11 @@ async function searchNominatimPlaces(
       display_name?: string;
       name?: string;
       type?: string;
+      addresstype?: string;
       category?: string;
       lat?: string;
       lon?: string;
+      boundingbox?: [string | number, string | number, string | number, string | number];
     }>
   >(nomUrl, {
     signal: ctx.signal,
@@ -318,6 +407,16 @@ async function searchNominatimPlaces(
     const lng = Number(row.lon ?? 0);
     const osmType = row.osm_type ? row.osm_type[0].toUpperCase() : undefined;
     const osmId = row.osm_id ? String(row.osm_id) : undefined;
+    const bbox =
+      Array.isArray(row.boundingbox) && row.boundingbox.length === 4
+        ? normalizeGeoBoundingBox({
+            minLat: row.boundingbox[0],
+            maxLat: row.boundingbox[1],
+            minLng: row.boundingbox[2],
+            maxLng: row.boundingbox[3],
+          })
+        : undefined;
+    const placeType = (row.addresstype || row.type || row.category || "").slice(0, 60);
     return {
       id: osmType && osmId ? `osm:${osmType}${osmId}` : `nom:${idx}`,
       name: (row.name || row.display_name?.split(",")[0] || query).slice(0, 120),
@@ -325,6 +424,8 @@ async function searchNominatimPlaces(
       address: (row.display_name || "").slice(0, 240),
       lat,
       lng,
+      ...(bbox ? { bbox } : {}),
+      ...(placeType ? { placeType } : {}),
       ...(osmId ? { osmId } : {}),
       ...(osmType ? { osmType } : {}),
       source: "nominatim",

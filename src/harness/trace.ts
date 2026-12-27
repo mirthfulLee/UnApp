@@ -157,6 +157,13 @@ export const correctionTraceSchema = z.strictObject({
     .max(64)
     .regex(/^[a-zA-Z0-9._:-]+$/),
   at: z.string().trim().min(10).max(40),
+  pappId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .regex(/^[a-zA-Z0-9._:-]+$/)
+    .optional(),
   intentCue: z.string().trim().min(1).max(80),
   intentTokens: z.array(z.string().trim().min(1).max(24)).max(8),
   archetypeId: archetypeOrCustom,
@@ -170,6 +177,7 @@ export type CorrectionTrace = z.infer<typeof correctionTraceSchema>;
 export type CorrectionTraceInput = {
   id?: string;
   at?: string;
+  pappId?: string;
   intentCue: string;
   archetypeId: ArchetypeId | "custom";
   preset?: ArchetypePreset;
@@ -220,6 +228,7 @@ export function recordCorrectionTrace(
   const trace: CorrectionTrace = {
     id: input.id ?? `tr_${Date.now().toString(36)}_${(++traceSeq).toString(36)}`,
     at: input.at ?? new Date().toISOString(),
+    ...(input.pappId?.trim() ? { pappId: input.pappId.trim().slice(0, 80) } : {}),
     intentCue: sanitizedCue,
     intentTokens: tokens.length ? tokens : [fallback],
     archetypeId: input.archetypeId,
@@ -318,6 +327,7 @@ export function recordMiniHarnessTrace(
   const archId =
     opts.archetypeId ?? origin?.initial.archetypeId ?? opts.fallbackArch ?? "custom";
   h.recordTrace({
+    pappId: opts.taskId,
     intentCue: origin?.intentCue ?? opts.fallbackCue,
     archetypeId: archId,
     preset: origin?.initial.preset,

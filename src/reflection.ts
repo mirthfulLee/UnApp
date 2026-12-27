@@ -8,9 +8,11 @@ import {
 } from "./evolutionGate.ts";
 
 export {
+  areTopicTitlesSimilar,
   collectWorkspaceEvolutionActivity,
   evaluatePaAutoEvolutionEligibility,
   PA_EVOLUTION_COOLDOWN_MS,
+  PA_EVOLUTION_MIN_DISTINCT_TOPICS,
   PA_EVOLUTION_MIN_EXPLICIT_SIGNALS,
   PA_EVOLUTION_MIN_RECENT_PAPPS,
   PA_EVOLUTION_MIN_RECENT_TURNS,
@@ -133,6 +135,123 @@ function related(text: string, value: string) {
     ),
   );
 }
+export type GeneralizationValidationResult = {
+  ok: boolean;
+  code?:
+    | "literal_prompt_copy"
+    | "narrow_proper_noun"
+    | "narrow_regex"
+    | "single_instance_overfit";
+  reason?: string;
+};
+
+const NARROW_CN_ENTITY_RE =
+  /(?:[\u4e00-\u9fff]{2,}(?:大学|校区|学院|医院|科室|门诊|食堂|餐厅|酒店|景区|公园|地铁站|机场|市集|广场|商圈)|(?:北京|上海|广州|深圳|杭州|南京|成都|苏州|武汉|西安|重庆|天津|香港|澳门|台北|东京|纽约|伦敦|巴黎|浙大|清华|北大|复旦|上交|西湖|天目里|紫金港|玉泉|圣诞节?|平安夜))/;
+
+const NARROW_EN_ENTITY_RE =
+  /\b(?:University|Campus|Hospital|Clinic|Canteen|Cafeteria|Hangzhou|Shanghai|Beijing|Shenzhen|Guangzhou|Tokyo|London|Paris|New York|Christmas|iPhone|MacBook|iPad|ThinkPad|Tesla|NVIDIA)\b/i;
+
+const ONE_OFF_REQUEST_RE =
+  /^(?:帮我|请帮我|请问|推荐几个|推荐一下|查一下|搜一下|找一下|what are|find me|recommend some|where is|which ones)/i;
+
+function normalizeForOverlap(s: string): string {
+  return s.normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
+}
+
+function hasLongLiteralCopy(candidate: string, sourcePrompts: readonly string[]): boolean {
+  const normCand = normalizeForOverlap(candidate);
+  if (normCand.length < 10) return false;
+  for (const prompt of sourcePrompts) {
+    const normPrompt = normalizeForOverlap(prompt);
+    if (normPrompt.length < 12) continue;
+    // Check contiguous substring overlap (>= 12 CJK/mixed chars or >= 24 ASCII chars)
+    const minRun = /[\u4e00-\u9fff]/.test(normCand) ? 12 : 24;
+    if (normCand.length >= minRun && normPrompt.includes(normCand)) return true;
+    for (let i = 0; i <= normCand.length - minRun; i += 2) {
+      if (normPrompt.includes(normCand.slice(i, i + minRun))) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Guardrail 3 (R60): Pre-commit anti-narrow-overfitting validator for both
+ * Soul reflections and Harness L1/L2 proposals. Rejects rules that copy long
+ * literal user prompts, bind to narrow proper nouns/entities/cities/products,
+ * or encode single-instance narrow regexes.
+ */
+export function validateGeneralizableEvolution(candidate: {
+  text: string;
+  kind?: "soul" | "harness-cue" | "harness-regex";
+  keywords?: readonly string[];
+  sourcePrompts?: readonly string[];
+}): GeneralizationValidationResult {
+  const raw = candidate.text.trim();
+  if (!raw) return { ok: true };
+
+  if (ONE_OFF_REQUEST_RE.test(raw)) {
+    return {
+      ok: false,
+      code: "literal_prompt_copy",
+      reason: "Rule looks like a one-off task query rather than a transferable habit.",
+    };
+  }
+
+  if (candidate.sourcePrompts?.length && hasLongLiteralCopy(raw, candidate.sourcePrompts)) {
+    return {
+      ok: false,
+      code: "literal_prompt_copy",
+      reason: "Rule copies a long verbatim segment from a single user request.",
+    };
+  }
+
+  const textsToCheck = [raw, ...(candidate.keywords ?? [])];
+  for (const piece of textsToCheck) {
+    if (NARROW_CN_ENTITY_RE.test(piece) || NARROW_EN_ENTITY_RE.test(piece)) {
+      return {
+        ok: false,
+        code: "narrow_proper_noun",
+        reason: `Rule binds to a narrow episodic entity or location ("${piece.slice(0, 32)}").`,
+      };
+    }
+  }
+
+  if (candidate.kind === "harness-regex") {
+    // Reject overly specific literal regexes with long hardcoded tokens or many narrow venue terms
+    const strippedMeta = raw.replace(/[\\^$.*+?()[\]{}|]/g, " ").trim();
+    const parts = strippedMeta.split(/\s+/).filter(Boolean);
+    if (
+      parts.some((p) => (/[\u4e00-\u9fff]/.test(p) ? p.length >= 10 : p.length >= 22)) ||
+      (raw.includes("|") && parts.length >= 6)
+    ) {
+      return {
+        ok: false,
+        code: "narrow_regex",
+        reason: "Regex pattern is too narrow or hardcodes single-instance literals.",
+      };
+    }
+  }
+
+  return { ok: true };
+}
+
+/**
+ * Merges redundant or overlapping fragmented reflection observations per facet,
+ * keeping the most recent concise observation while preserving distinct facets.
+ */
+export function consolidateReflectionObservations<
+  T extends { data: { facet: Facet; source: string; text: string }; at: string },
+>(queue: readonly T[]): T[] {
+  const byFacet = new Map<Facet, T>();
+  for (const entry of queue) {
+    const prev = byFacet.get(entry.data.facet);
+    if (!prev || entry.at >= prev.at) {
+      byFacet.set(entry.data.facet, entry);
+    }
+  }
+  return Array.from(byFacet.values()).slice(-4);
+}
+
 // Verify the exact batch twice: in the bridge and again before the browser commits it.
 export function checkedChanges(batch: Batch, raw: unknown) {
   const parsed = reflectionOutput.parse(raw);
@@ -154,7 +273,8 @@ export function checkedChanges(batch: Batch, raw: unknown) {
         : !current.safeParse({ facet: c.facet, value: c.value }).success ||
           classify(c.value) !== c.facet ||
           c.value === old?.value ||
-          !related(input.text, c.value))
+          !related(input.text, c.value) ||
+          !validateGeneralizableEvolution({ text: c.value, kind: "soul" }).ok)
     )
       throw Error("无效反思");
     seen.add(c.facet);
@@ -238,7 +358,10 @@ export function enqueue(
     data,
     ...(pref ? { pref } : {}),
   });
-  r.queue = [...r.queue.filter((q) => q.data.facet !== f), entry];
+  r.queue = consolidateReflectionObservations([
+    ...r.queue.filter((q) => q.data.facet !== f),
+    entry,
+  ]);
   if (!r.due || (r.due < now && r.queue.length === 1))
     r.due = now + initialDelay;
   return true;

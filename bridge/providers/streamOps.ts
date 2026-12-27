@@ -16,6 +16,7 @@ import {
   normalizePaQuestions,
   sanitizeInitialRows,
 } from "../../src/paQuestions.ts";
+import { normalizePaNote } from "../pappLlmSchemas.ts";
 import {
   applyStreamEvent,
   createStreamSession,
@@ -125,6 +126,7 @@ export type ModelIntentEnvelope = {
   intent: Intent;
   initialRows?: InitialDatasetRow[];
   paQuestions?: PAQuestion[];
+  paNote?: string;
 };
 
 export function parseModelIntentEnvelope(
@@ -141,11 +143,14 @@ export function parseModelIntentEnvelope(
       : parsePureIntent({ intent: rec });
   const rawRows = rec.initialRows ?? (rec.intent && rec.rows ? rec.rows : undefined);
   const initialRows = sanitizeInitialRows(rawRows);
-  const paQuestions = normalizePaQuestions(rec.paQuestions, lang);
+  const paQuestions = normalizePaQuestions(rec.paQuestions, lang).slice(0, 2);
+  const paNote =
+    paQuestions.length > 0 ? undefined : normalizePaNote(rec.paNote, lang);
   return {
     intent,
     ...(initialRows.length > 0 ? { initialRows } : {}),
     ...(paQuestions.length > 0 ? { paQuestions } : {}),
+    ...(paNote ? { paNote } : {}),
   };
 }
 
@@ -271,6 +276,7 @@ export function coerceModelTextToIntent(
       intent: { action: "design", spec: finalized.spec },
       ...(finalized.initialRows?.length ? { initialRows: finalized.initialRows } : {}),
       ...(finalized.paQuestions?.length ? { paQuestions: finalized.paQuestions } : {}),
+      ...(finalized.paNote ? { paNote: finalized.paNote } : {}),
     };
   };
 
@@ -538,6 +544,9 @@ export class StreamOpCollector {
         ...(this.validatorSession.draft.paQuestions?.length
           ? { paQuestions: this.validatorSession.draft.paQuestions }
           : {}),
+        ...(this.validatorSession.draft.paNote
+          ? { paNote: this.validatorSession.draft.paNote }
+          : {}),
       });
       if (!applyStreamEvent(this.validatorSession, commitEv).accepted) {
         throw new BridgeError("invalid");
@@ -584,6 +593,7 @@ export class StreamOpCollector {
       {
         ...(envelope.initialRows?.length ? { initialRows: envelope.initialRows } : {}),
         ...(envelope.paQuestions?.length ? { paQuestions: envelope.paQuestions } : {}),
+        ...(envelope.paNote ? { paNote: envelope.paNote } : {}),
       },
     )) {
       if (opts.signal?.aborted) return;

@@ -138,6 +138,7 @@ async function runProductSearch(
       source: host,
       highlights: highlights.length ? highlights : row.snippet ? [row.snippet.slice(0, 80)] : [],
       url: row.url,
+      ...(row.imageUrl ? { image: row.imageUrl } : {}),
     };
   });
   return { query, items, source };

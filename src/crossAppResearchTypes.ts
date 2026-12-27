@@ -1,9 +1,14 @@
-import type { WeatherForecastResult } from "./servicePluginTypes.ts";
+import type {
+  GeoBoundingBox,
+  WeatherForecastResult,
+} from "./servicePluginTypes.ts";
 import {
   createPAppRouteHistory,
   normalizePAppRouteHistory,
   type PAppRouteHistory,
 } from "./pappRouter.ts";
+
+export type { GeoBoundingBox };
 
 export type ResearchProgressUpdate = {
   stage: "decompose" | "weather" | "guides" | "maps" | "enrich" | "synthesize";
@@ -19,10 +24,10 @@ export type ResearchAnchor = {
   lng: number;
   city?: string;
   geocoder?: string;
-  isCampusOrPark?: boolean;
-  campusFullName?: string;
-  /** True when the user is querying sub-POIs INSIDE the campus/park (triggers 3.5 km geofence). */
-  inCampusScope?: boolean;
+  /** Native spatial envelope returned by the geocoder (ArcGIS extent / Nominatim boundingbox / Photon extent). */
+  bbox?: GeoBoundingBox;
+  /** Generic OSM/ArcGIS spatial hierarchy type (e.g. city, district, university, park, poi) for adaptive fallback bounds. */
+  placeType?: string;
 };
 
 export type ResearchGuideItem = {
@@ -32,6 +37,7 @@ export type ResearchGuideItem = {
   contentExcerpt?: string;
   source: string;
   publishedAt?: string;
+  imageUrl?: string;
 };
 
 export type CuratedPAppSourceRef = {
@@ -44,6 +50,165 @@ export type PAppEnvironment = "indoor" | "outdoor" | "mixed" | "general";
 export type PAppViewMode = "cards" | "map" | "shortlist";
 export type PAppTravelMode = "driving" | "cycling" | "walking";
 
+export const PAPP_VISUAL_MOTIFS = [
+  "dining",
+  "architecture",
+  "nature",
+  "tech",
+  "transit",
+  "health",
+  "culture",
+  "commerce",
+] as const;
+export type PAppVisualMotif = (typeof PAPP_VISUAL_MOTIFS)[number];
+
+export const PAPP_MOOD_PALETTES = [
+  "warm-amber",
+  "forest-sage",
+  "ocean-indigo",
+  "coral-rose",
+  "clean-slate",
+] as const;
+export type PAppMoodPalette = (typeof PAPP_MOOD_PALETTES)[number];
+
+export const PAPP_LAYOUT_TOPOLOGIES = [
+  "split-explorer",
+  "bento-mosaic",
+  "comparison-arena",
+  "magazine-gallery",
+  "journey-timeline",
+] as const;
+export type PAppLayoutTopology = (typeof PAPP_LAYOUT_TOPOLOGIES)[number];
+
+export const PAPP_COMPONENT_BLOCK_TYPES = [
+  "hero-spotlight",
+  "visual-card-catalog",
+  "spatial-map",
+  "comparison-arena",
+  "metric-bento",
+  "step-timeline",
+  "interactive-checklist",
+  "accordion-guide",
+] as const;
+export type PAppComponentBlockType = (typeof PAPP_COMPONENT_BLOCK_TYPES)[number];
+
+export type PAppHeroSpotlightBlock = {
+  type: "hero-spotlight";
+  id: string;
+  title?: string;
+  insight: string;
+  chips?: Array<{
+    label: string;
+    value: string;
+    tone?: "accent" | "neutral" | "positive";
+  }>;
+  coverImageUrl?: string;
+  visualMotif?: PAppVisualMotif;
+};
+
+export type PAppVisualCardCatalogBlock = {
+  type: "visual-card-catalog";
+  id: string;
+  title?: string;
+  variant: "bento-featured" | "grid" | "shelf";
+  itemIds?: string[];
+};
+
+export type PAppSpatialMapBlock = {
+  type: "spatial-map";
+  id: string;
+  title?: string;
+  itemIds?: string[];
+  defaultZoom?: number;
+};
+
+export type PAppComparisonArenaBlock = {
+  type: "comparison-arena";
+  id: string;
+  title?: string;
+  itemIds?: string[];
+  dimensions: Array<{
+    label: string;
+    valuesByItemId: Record<string, string>;
+  }>;
+  verdict?: string;
+};
+
+export type PAppMetricBentoBlock = {
+  type: "metric-bento";
+  id: string;
+  title?: string;
+  metrics: Array<{
+    label: string;
+    value: string;
+    ratio?: number;
+    rangeLabel?: string;
+    tone?: "accent" | "positive" | "warning" | "neutral";
+  }>;
+};
+
+export type PAppStepTimelineBlock = {
+  type: "step-timeline";
+  id: string;
+  title?: string;
+  steps: Array<{
+    stepLabel: string;
+    title: string;
+    detail: string;
+    linkedItemId?: string;
+  }>;
+};
+
+export type PAppInteractiveChecklistBlock = {
+  type: "interactive-checklist";
+  id: string;
+  title?: string;
+  mode: "checklist" | "filter-toggles" | "calculator";
+  items: Array<{
+    id: string;
+    label: string;
+    hint?: string;
+    defaultChecked?: boolean;
+    weight?: number;
+  }>;
+};
+
+export type PAppAccordionGuideBlock = {
+  type: "accordion-guide";
+  id: string;
+  title?: string;
+  sections: Array<{
+    id: string;
+    heading: string;
+    summary?: string;
+    bullets: string[];
+    defaultOpen?: boolean;
+  }>;
+};
+
+export type PAppComponentBlock =
+  | PAppHeroSpotlightBlock
+  | PAppVisualCardCatalogBlock
+  | PAppSpatialMapBlock
+  | PAppComparisonArenaBlock
+  | PAppMetricBentoBlock
+  | PAppStepTimelineBlock
+  | PAppInteractiveChecklistBlock
+  | PAppAccordionGuideBlock;
+
+export type PAppComposition = {
+  moodPalette: PAppMoodPalette;
+  layoutTopology: PAppLayoutTopology;
+  blocks: PAppComponentBlock[];
+};
+
+export type PAppScoreMetric = {
+  label: string;
+  score: number;
+  maxScore?: number;
+  valueLabel?: string;
+};
+
 export type ResearchVenueRecommendation = {
   id: string;
   /** Complete natural title (canonical field for Interactive PApp cards). */
@@ -54,11 +219,11 @@ export type ResearchVenueRecommendation = {
   placeQuery?: string;
   addressHint?: string;
   category: string;
-  /** Primary card micro-copy: strictly 1 concise sentence (<= 56 zh chars). */
+  /** Primary card micro-copy: strictly 1 concise sentence (<= 36 zh chars preferred). */
   summary?: string;
   /** 2-3 crisp badge pills (2-12 chars each). */
   tags?: string[];
-  /** Short 1-phrase weather/preference fit badge. */
+  /** Short 1-phrase requirement/weather fit badge. */
   contextFit?: string;
   /** Secondary detail bullet points (displayed ONLY in Detail Drawer on click). */
   detailHighlights?: string[];
@@ -67,6 +232,12 @@ export type ResearchVenueRecommendation = {
   sources?: CuratedPAppSourceRef[];
   /** Legacy highlights string (kept concise & sanitized). */
   highlights: string;
+  /** Signed same-origin `/api/media/image?u=...&sig=...` or verified image URL. */
+  imageUrl?: string;
+  /** Semantic fallback visual motif when no verified image is available. */
+  visualMotif?: PAppVisualMotif;
+  /** Optional quantitative score metrics for comparison/bento cards. */
+  scoreMetrics?: PAppScoreMetric[];
   lat?: number;
   lng?: number;
   address?: string;
@@ -126,8 +297,12 @@ export type CrossAppPrefetchedData = {
   extraNotes?: string[];
   /** Live interactive state synced between User and PA. */
   interactionState?: PAppInteractionState;
+  /** Composable component blocks + layout topology + mood palette blueprint (R63). */
+  composition?: PAppComposition;
   /** Non-blocking proactive PA follow-up questions attached to this PApp. */
   paQuestions?: import("./paQuestions.ts").PAQuestion[];
+  /** Warm 1-sentence companion note for open-ended exploration when paQuestions is empty (R62). */
+  paNote?: string;
 };
 
 export const RESEARCH_BUNDLE_DATASET_ID = "research:bundle" as const;

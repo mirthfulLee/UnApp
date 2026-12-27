@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { currentId, readDirectory, initialDirectory } from "./identity";
 import { inbox, plans, draftKey, type Thread } from "./team";
-import { recover } from "./delegation";
 
 export function useTeam() {
   const [version, refresh] = useState(0);
@@ -41,7 +40,7 @@ export function useTeam() {
     if (!navigator.locks) return;
     for (const t of threads) {
       if (t.status === "running" && t.to === currentId)
-        void recover(t).catch(() => {});
+        void import("./delegation").then((m) => m.recover(t)).catch(() => {});
       if (
         t.to === currentId &&
         ["cancelled", "returned", "declined", "failed"].includes(t.status)

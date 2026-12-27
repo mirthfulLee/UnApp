@@ -1,10 +1,15 @@
 import { observeChoice } from "./uiChoices";
 import { usePreparations } from "./Preparation";
-import { rebase } from "./rebase";
 import { attach, type Preparation } from "./progressive";
 import { beginUi, markUi, finishUi, type UiPath } from "./uiMetrics";
-import { interrupted } from "./coordinate";
+import type { Checkpoint } from "./collaboration";
 import { stale, readDirectory } from "./identity";
+
+const interrupted = (c: Checkpoint): Checkpoint => ({
+  ...c,
+  failed: [...new Set([...c.failed, ...c.pending])],
+  pending: [],
+});
 import { extensions } from "./extensions/index";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -572,7 +577,7 @@ export function useRequests(
     change(rest);
     pause(!!message && !!rest.length);
   }
-  function commit(p: Pending) {
+  async function commit(p: Pending) {
     if (
       p.result.tasks.some((t) => t.kind === "decision" && t.id === p.job.id) &&
       !workspaceCurrent()
@@ -600,7 +605,7 @@ export function useRequests(
     if ((draft || current.current?.modelPatch) && !workspaceCurrent()) throw stale();
     const patch = current.current?.modelPatch;
     const next = patch
-      ? rebase(live, p.base, p.job, patch)
+      ? (await import("./rebase")).rebase(live, p.base, p.job, patch)
       : commitRun(live, p.base, p.result, p.job, evolutionMeta);
     const target = next.tasks.find((t) => t.id === p.result.active);
     if (patch && target) {
@@ -620,6 +625,10 @@ export function useRequests(
             JSON.stringify(resTask.paQuestions)
         ) {
           target.paQuestions = resTask.paQuestions;
+        }
+        if (resTask.paNote !== baseTask?.paNote) {
+          if (resTask.paNote) target.paNote = resTask.paNote;
+          else delete target.paNote;
         }
       }
     }
@@ -669,17 +678,20 @@ export function useRequests(
   }
   function resolve(approved: boolean) {
     if (!review) return;
+    const pendingReview = review;
     ask(undefined);
-    try {
-      if (approved) commit(review);
-      settle(
-        review.job,
-        approved ? undefined : local("Change cancelled.", "已取消改动。"),
-        approved ? undefined : { removeShellOnCancel: true },
-      );
-    } catch (e) {
-      settle(review.job, (e as Error).message);
-    }
+    void (async () => {
+      try {
+        if (approved) await commit(pendingReview);
+        settle(
+          pendingReview.job,
+          approved ? undefined : local("Change cancelled.", "已取消改动。"),
+          approved ? undefined : { removeShellOnCancel: true },
+        );
+      } catch (e) {
+        settle(pendingReview.job, (e as Error).message);
+      }
+    })();
   }
   useEffect(() => {
     if (!running) return;
@@ -797,7 +809,7 @@ export function useRequests(
           });
           return;
         }
-        commit({ base, job, review: "", result: client.state as Workspace });
+        await commit({ base, job, review: "", result: client.state as Workspace });
         settle(job);
       } catch (e) {
         if (current.current === client)

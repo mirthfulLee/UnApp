@@ -182,6 +182,7 @@ export type ShadowEvolutionCycleResult = {
     | "paused"
     | "rate_limited"
     | "low_recent_frequency"
+    | "insufficient_task_diversity"
     | "insufficient_new_signals"
     | "no_proposals";
   eligibility?: PaAutoEvolutionEligibility;
@@ -244,7 +245,9 @@ export function runShadowEvolutionCycle(
               ? "rate_limited"
               : eligibility.reason === "low-recent-frequency"
                 ? "low_recent_frequency"
-                : "insufficient_new_signals";
+                : eligibility.reason === "insufficient-task-diversity"
+                  ? "insufficient_task_diversity"
+                  : "insufficient_new_signals";
         return {
           state,
           ran: false,

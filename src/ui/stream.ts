@@ -133,6 +133,9 @@ export const streamOpSchema = z.discriminatedUnion("op", [
   opObj("setQuestions", {
     questions: z.array(z.unknown()).min(1).max(3),
   }),
+  opObj("setNote", {
+    note: z.string().trim().min(1).max(160),
+  }),
 ]);
 export type StreamOp = z.infer<typeof streamOpSchema>;
 
@@ -164,6 +167,7 @@ export const streamCommitEventSchema = eventObj("commit", {
   pappActions: z.unknown().optional(),
   initialRows: z.unknown().optional(),
   paQuestions: z.unknown().optional(),
+  paNote: z.string().max(160).optional(),
   evolutionMode: z.enum(["refine", "morph"]).optional(),
   proactiveSnapshotTitle: z.string().max(60).optional(),
   backendSession: z.unknown().optional(),
@@ -188,7 +192,10 @@ export type StreamEvent = z.infer<typeof streamEventSchema>;
 
 const NAV_STREAM_OPS = new Set(["defineView", "defineOverlay", "setViewAction"]);
 function assertPureStreamOpRaw(rawOp: unknown): void {
-  if (isPlainRecord(rawOp) && (rawOp.op === "seedInitialRows" || rawOp.op === "setQuestions")) {
+  if (
+    isPlainRecord(rawOp) &&
+    (rawOp.op === "seedInitialRows" || rawOp.op === "setQuestions" || rawOp.op === "setNote")
+  ) {
     walkSafePayload(rawOp, {
       context: "StreamOp",
       forbidden: [
@@ -339,6 +346,7 @@ type DraftSnapshotFields = {
   explicitDensity?: "compact" | "comfortable";
   initialRows?: InitialDatasetRow[];
   paQuestions?: PAQuestion[];
+  paNote?: string;
 };
 
 export type DraftState = DraftSnapshotFields & {
@@ -374,6 +382,7 @@ export type StreamSession = {
   committedPAppActions?: unknown;
   committedInitialRows?: InitialDatasetRow[];
   committedPaQuestions?: PAQuestion[];
+  committedPaNote?: string;
   committedEvolutionMode?: "refine" | "morph";
   committedProactiveSnapshotTitle?: string;
   committedBackendSession?: unknown;
@@ -828,6 +837,9 @@ function applyOpToDraft(
     case "setQuestions":
       draft.paQuestions = op.questions.slice(0, 3) as PAQuestion[];
       return {};
+    case "setNote":
+      draft.paNote = op.note.replace(/[\p{Cc}\p{Cf}<>]/gu, "").trim().slice(0, 140);
+      return {};
   }
 }
 
@@ -925,6 +937,9 @@ export function applyStreamEvent(
       if (Array.isArray(event.paQuestions) && event.paQuestions.length > 0) {
         session.committedPaQuestions = event.paQuestions as PAQuestion[];
       }
+      if (typeof event.paNote === "string" && event.paNote.trim()) {
+        session.committedPaNote = event.paNote.trim();
+      }
       if (event.evolutionMode !== undefined)
         session.committedEvolutionMode = event.evolutionMode;
       if (event.proactiveSnapshotTitle !== undefined)
@@ -1006,6 +1021,7 @@ const snapshotDraft = (
   explicitDensity: draft.explicitDensity,
   ...(draft.initialRows?.length ? { initialRows: structuredClone(draft.initialRows) } : {}),
   ...(draft.paQuestions?.length ? { paQuestions: structuredClone(draft.paQuestions) } : {}),
+  ...(draft.paNote ? { paNote: draft.paNote } : {}),
 });
 
 export function projectDraftSpec(session: StreamSession): DraftProjection {

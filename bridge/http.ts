@@ -86,6 +86,13 @@ export const isAgentUsageUrl = (url?: string): boolean => {
   return !query || /^[a-zA-Z0-9_=&.-]+$/.test(query);
 };
 
+export const isMediaImageUrl = (url?: string): boolean => {
+  if (!url || url.length > 2400) return false;
+  const idx = url.indexOf("?");
+  if (idx < 0) return false;
+  return url.slice(0, idx) === "/api/media/image";
+};
+
 export type HttpGuardOptions = {
   allowPrivateHost?: boolean;
   allowCompanionHost?: boolean;

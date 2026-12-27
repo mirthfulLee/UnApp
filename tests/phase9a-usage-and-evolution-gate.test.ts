@@ -94,10 +94,29 @@ test("evaluatePaAutoEvolutionEligibility: active burst passes via 6+ turns OR 3+
   const now = Date.UTC(2026, 11, 26, 12, 0, 0);
   const lastReflectedAt = now - 30 * HOUR_MS;
 
-  // Path A: 6 completed turns on one PApp within 72h, all after lastReflectedAt
-  const turnsA: PaEvolutionTurnRecord[] = Array.from({ length: 6 }, (_, i) => ({
+  // Path A (R60 Cross-Task Diversity Gate): 6 turns on ONE single PApp must NOT auto-promote!
+  const singlePappTurns: PaEvolutionTurnRecord[] = Array.from({ length: 6 }, (_, i) => ({
     at: now - (20 - i) * HOUR_MS,
     pappId: "papp-focus",
+    pappTitle: "周末旅行规划",
+    status: "completed",
+    user: `Step ${i}`,
+    answer: `Built ${i}`,
+  }));
+  const resSinglePapp = evaluatePaAutoEvolutionEligibility({
+    paused: false,
+    lastReflectedAt,
+    now,
+    turns: singlePappTurns,
+  });
+  assert.equal(resSinglePapp.eligible, false);
+  assert.equal(resSinglePapp.reason, "insufficient-task-diversity");
+
+  // Path A2: 6 completed turns across 2 distinct PApps with non-similar topics within 72h -> eligible!
+  const turnsA: PaEvolutionTurnRecord[] = Array.from({ length: 6 }, (_, i) => ({
+    at: now - (20 - i) * HOUR_MS,
+    pappId: i < 3 ? "papp-focus-a" : "papp-focus-b",
+    pappTitle: i < 3 ? "周末旅行规划" : "年度书单追踪",
     status: "completed",
     user: `Step ${i}`,
     answer: `Built ${i}`,
@@ -282,13 +301,22 @@ test("Soul dueAt & Harness runShadowEvolutionCycle enforce frequency gate silent
   assert.equal(manualHarness.ran, true);
   assert.equal(manualHarness.accepted.length, 1);
 
-  // Active workspace with 6 recent completed turns enables both automatic Soul reflection & Harness evolution
+  // Active workspace with 6 recent completed turns across >=2 distinct PApps enables automatic Soul reflection & Harness evolution
   const firstTask = ws.tasks[0];
-  firstTask.turns = Array.from({ length: 6 }, (_, i) => ({
-    id: `turn-${i}`,
-    user: `Request ${i}`,
-    answer: `Completed ${i}`,
+  const secondTask = ws.tasks[1];
+  assert.ok(firstTask && secondTask);
+  firstTask.turns = Array.from({ length: 3 }, (_, i) => ({
+    id: `turn-a-${i}`,
+    user: `Request A ${i}`,
+    answer: `Completed A ${i}`,
     at: now - (6 - i) * 30 * 60_000,
+    author: "Personal",
+  }));
+  secondTask.turns = Array.from({ length: 3 }, (_, i) => ({
+    id: `turn-b-${i}`,
+    user: `Request B ${i}`,
+    answer: `Completed B ${i}`,
+    at: now - (3 - i) * 30 * 60_000,
     author: "Personal",
   }));
   const activeActivity = collectWorkspaceEvolutionActivity(ws, { now });

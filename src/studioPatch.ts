@@ -11,26 +11,21 @@ import {
   type Mini,
   type Spec,
 } from "./studio.ts";
-import { patchOp as baseOperation, type PatchOp as BaseOp } from "./ui/protocol.ts";
+import { type PatchOp as BaseOp } from "./ui/protocol.ts";
 import {
   applyNavigationPatchOp,
   assertSafeNavigationPayload,
   defaultNavigationForArchetype,
   normalizeStudioNavigationPatchOp,
   parseNavigationConfig,
-  studioNavigationPatchOpSchema,
   type NavigationConfig,
   type StudioNavigationPatchOp,
 } from "./ui/navigation.ts";
 
-const operation = z.union([baseOperation, studioNavigationPatchOpSchema]);
-type Op = BaseOp | StudioNavigationPatchOp;
+import { patchIntent, type PatchIntent } from "./studioPatchSchema.ts";
+export { patchIntent, type PatchIntent };
 
-export const patchIntent = z.strictObject({
-  action: z.literal("patch"),
-  ops: z.array(operation).min(1).max(8),
-});
-export type PatchIntent = z.infer<typeof patchIntent>;
+type Op = BaseOp | StudioNavigationPatchOp;
 export const patchPrompt =
   "With app present use patch only for requested changes (1-8 ordered operations) or clarify if unsafe/ambiguous. Reference exact field/metric IDs and choice values. New fields are optional, options [] except choice. No data, code, deletion or full redesign. Filter null clears one choice. Budget adjusts an existing limit. Without app never use patch.";
 

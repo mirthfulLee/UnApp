@@ -6,12 +6,14 @@ import {
   type PAQuestion,
 } from "../src/paQuestions.ts";
 import type { Intent } from "../src/protocol.ts";
+import type { ActiveSurfaceContext } from "../src/surfaceContext.ts";
 import { sanitizeCardMicroCopy, sanitizeCuratedPAppItem } from "../src/pappContract.ts";
 import { compileArchetype } from "../src/ui/archetypes.ts";
 import type { StudioSpec } from "../src/ui/protocol.ts";
+import { normalizePaNote } from "./pappLlmSchemas.ts";
 
 const CLASS_A_QUERY_RE =
-  /有哪些|有什么|哪几个|哪几家|哪家|哪个好|哪个更|推荐|适合|支持.*(?:聚餐|多人)|在什么位置|在哪里|在哪儿|在哪|分布|攻略|怎么去|怎么走|怎么安排|为什么|科普|介绍一下|说说|讲讲|列举|对比.*(?:和|与|哪个)|what\s+are|which\s+(?:ones?|canteens?|restaurants?|places?|spots?|tools?|models?)|where\s+(?:is|are)|recommend|suggest|suitable\s+for|how\s+to|why\s+/i;
+  /有哪些|有什么|哪几个|哪几家|哪家|哪个好|哪个更|哪个|推荐|适合|支持|在什么位置|在哪里|在哪儿|在哪|分布|攻略|指南|怎么|如何|为什么|科普|介绍一下|说说|讲讲|列举|对比|比较|区别|优缺点|what\s+are|which\s+|where\s+(?:is|are)|recommend|suggest|suitable\s+for|compare|how\s+to|why\s+|best\s+|top\s+\d/i;
 
 const EXPLICIT_BLANK_LOGBOOK_RE =
   /(?:空白|空的|空表|自己(?:录入|填|记|添加|逐条)|手动(?:录入|填|记)|让我自己|新建(?:一个|一份)?(?:空白|个人)?(?:记账|账本|预算|收支|待办|进度|表格|清单|看板|记录本|追踪|工单|日志)|(?:创建|建|做|制作)(?:一个|一份)?(?:新的|独立的|空白|个人)?(?:家庭|旅行|旅游|活动|个人|阅读|课程|项目|学习|任务|工单|Issue|GitHub)?(?:记账|账本|收支|预算|进度|待办|任务|工单|通知|笔记|记录|看板|打卡|排期)(?:表|本|工具|应用|看板|清单|追踪器|记录器|收件箱|模板)|(?:create|build|make|start)\s+(?:a\s+|an\s+)?(?:new\s+|blank\s+|empty\s+|personal\s+)?(?:home\s+|travel\s+|event\s+|reading\s+|course\s+|project\s+|daily\s+|weekly\s+|sprint\s+|issue\s+|task\s+|github\s+|mail\s+|support\s+)?(?:budget|expense|spending|reading|course|project|habit|task|issue|todo|inbox|schedule|doc|chart|kpi)\s*(?:tracker|logbook|table|board|sheet|app|list|template|dashboard|view|reader|queue|triage))/i;
@@ -40,6 +42,45 @@ export function hasExplicitBudgetIntent(text: string): boolean {
   return EXPLICIT_BUDGET_INTENT_RE.test(text.trim());
 }
 
+/**
+ * R62 Three-Tier Proactive Guidance Policy:
+ * 1. Multi-turn cooldown: if the active PApp already asked `paQuestions` on a prior turn
+ *    and this turn is NOT a cross-stage `morph` redesign, suppress consecutive `paQuestions`
+ *    so the user never feels interrogated.
+ * 2. Restraint cap: at most 2 questions (preferring 1 high-leverage fork).
+ * 3. Mutual exclusion: when `paQuestions` is non-empty, suppress `paNote`; otherwise
+ *    keep a concise, warm 1-sentence `paNote` (<= 48 CJK / <= 110 EN chars).
+ */
+export function applyProactiveGuidancePolicy(opts: {
+  paQuestions?: unknown;
+  paNote?: unknown;
+  surfaceContext?: ActiveSurfaceContext;
+  evolutionMode?: "refine" | "morph";
+  lang: "en" | "zh";
+}): {
+  paQuestions: PAQuestion[];
+  paNote?: string;
+  suppressedByCooldown: boolean;
+} {
+  const hasPriorQuestions = Boolean(
+    opts.surfaceContext?.hadPriorPaQuestions ||
+      (opts.surfaceContext?.confirmedPreferences?.length ?? 0) > 0,
+  );
+  const rawQuestions = normalizePaQuestions(opts.paQuestions, opts.lang).slice(0, 2);
+  const suppressedByCooldown =
+    rawQuestions.length > 0 &&
+    hasPriorQuestions &&
+    opts.evolutionMode !== "morph";
+  const paQuestions = suppressedByCooldown ? [] : rawQuestions;
+  const paNote =
+    paQuestions.length > 0 ? undefined : normalizePaNote(opts.paNote, opts.lang);
+  return {
+    paQuestions,
+    ...(paNote ? { paNote } : {}),
+    suppressedByCooldown,
+  };
+}
+
 export type SubstantiveGateInput = {
   text: string;
   lang: "en" | "zh";
@@ -47,6 +88,9 @@ export type SubstantiveGateInput = {
   initialRows?: InitialDatasetRow[];
   research?: CrossAppPrefetchedData;
   paQuestions?: PAQuestion[];
+  paNote?: string;
+  surfaceContext?: ActiveSurfaceContext;
+  evolutionMode?: "refine" | "morph";
   fallbackText?: string;
 };
 
@@ -55,6 +99,7 @@ export type SubstantiveGateResult = {
   initialRows?: InitialDatasetRow[];
   research?: CrossAppPrefetchedData;
   paQuestions?: PAQuestion[];
+  paNote?: string;
   repairedEmptyShell: boolean;
   strippedFakeBudget: boolean;
 };
@@ -138,10 +183,15 @@ function buildRecoveredRecommendationsFromResearch(
 export function validateSubstantivePApp(
   input: SubstantiveGateInput,
 ): SubstantiveGateResult {
-  const normalizedQuestions = normalizePaQuestions(
-    input.paQuestions ?? input.research?.paQuestions,
-    input.lang,
-  );
+  const guidance = applyProactiveGuidancePolicy({
+    paQuestions: input.paQuestions ?? input.research?.paQuestions,
+    paNote: input.paNote ?? input.research?.paNote,
+    surfaceContext: input.surfaceContext,
+    evolutionMode: input.evolutionMode,
+    lang: input.lang,
+  });
+  const normalizedQuestions = guidance.paQuestions;
+  const normalizedNote = guidance.paNote;
   let nextIntent: Intent = input.intent;
   let nextResearch = input.research;
   let strippedFakeBudget = false;
@@ -206,6 +256,7 @@ export function validateSubstantivePApp(
             ...(normalizedQuestions.length > 0
               ? { paQuestions: normalizedQuestions }
               : {}),
+            ...(normalizedNote ? { paNote: normalizedNote } : {}),
             repairedEmptyShell,
             strippedFakeBudget,
           };
@@ -255,6 +306,7 @@ export function validateSubstantivePApp(
     ...(sanitizedRows.length > 0 ? { initialRows: sanitizedRows } : {}),
     ...(nextResearch ? { research: nextResearch } : {}),
     ...(normalizedQuestions.length > 0 ? { paQuestions: normalizedQuestions } : {}),
+    ...(normalizedNote ? { paNote: normalizedNote } : {}),
     repairedEmptyShell,
     strippedFakeBudget,
   };

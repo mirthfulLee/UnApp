@@ -154,6 +154,7 @@ export function createCodexProvider(
         {
           ...(envObj.initialRows?.length ? { initialRows: envObj.initialRows } : {}),
           ...(envObj.paQuestions?.length ? { paQuestions: envObj.paQuestions } : {}),
+          ...(envObj.paNote ? { paNote: envObj.paNote } : {}),
         },
       );
       for (const ev of events) {

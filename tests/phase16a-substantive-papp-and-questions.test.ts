@@ -5,15 +5,15 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  CAMPUS_GEOFENCE_RADIUS_KM,
   buildCrossAppRecommendationSpec,
   buildGeofenceBbox,
   enrichCuratedItemsWithGeolocation,
   extractAnchorLocation,
   haversineDistanceKm,
   isWithinGeofence,
+  isWithinSpatialBounds,
   planCrossAppResearch,
-  resolveCampusZoneCoordinate,
+  resolveAnchorSpatialBounds,
   shouldRunCrossAppResearch,
 } from "../bridge/crossAppResearch.ts";
 import { listServicePlugins } from "../bridge/servicePlugins.ts";
@@ -91,10 +91,7 @@ test("16A.1: shouldRunCrossAppResearch triggers campus/dining/location multi-sou
     assert.equal(plan.shouldRun, true);
     assert.equal(plan.isMultiApp, true);
     assert.equal(plan.isRecommendationOrSynthesis, true);
-    assert.equal(plan.broadCity, "杭州");
-    assert.equal(plan.isCampusOrPark, true);
-    assert.equal(plan.inCampusScope, true);
-    assert.equal(plan.campusFullName, "浙江大学紫金港校区");
+    assert.ok(plan.anchorQuery && plan.anchorQuery.includes("浙大紫金港"));
 
     // Must trigger web-search, social-guides, and maps-routing — and MUST NOT pull unrelated weather!
     assert.ok(plan.calls.some((c) => c.pluginId === "social-guides"));
@@ -103,7 +100,7 @@ test("16A.1: shouldRunCrossAppResearch triggers campus/dining/location multi-sou
     assert.equal(
       plan.calls.some((c) => c.pluginId === "weather"),
       false,
-      "Pure indoor campus dining/location query must NOT trigger irrelevant weather forecast",
+      "Pure non-weather location/dining query must NOT trigger irrelevant weather forecast",
     );
 
     // Explicit weather + outing prompt still triggers weather cleanly
@@ -112,7 +109,6 @@ test("16A.1: shouldRunCrossAppResearch triggers campus/dining/location multi-sou
       enabled,
     );
     assert.ok(weatherPlan.calls.some((c) => c.pluginId === "weather"));
-    assert.equal(Boolean(weatherPlan.inCampusScope), false);
 
     // Spec built without weather must NOT contain weather_fit field
     const noWeatherSpec = buildCrossAppRecommendationSpec(
@@ -127,9 +123,7 @@ test("16A.1: shouldRunCrossAppResearch triggers campus/dining/location multi-sou
           city: "杭州",
           lat: 30.3036,
           lng: 120.0865,
-          isCampusOrPark: true,
-          inCampusScope: true,
-          campusFullName: "浙江大学紫金港校区",
+          placeType: "university",
         },
         recommendations: [
           {
@@ -167,24 +161,31 @@ test("16A.1: shouldRunCrossAppResearch triggers campus/dining/location multi-sou
   }
 });
 
-test("16A.2: Campus/park 3.5 km geofence rejects out-of-province/far fake POIs and anchors unindexed canteens in valid campus zones", async () => {
+test("16A.2: Adaptive geocoding boundingbox rejects out-of-bounds fake POIs and honestly leaves unindexed items without fabricated coordinates", async () => {
   const anchor = {
     label: "浙江大学紫金港校区",
     displayName: "浙江大学紫金港校区",
     city: "杭州",
     lat: 30.3036,
     lng: 120.0865,
-    isCampusOrPark: true,
-    inCampusScope: true,
-    campusFullName: "浙江大学紫金港校区",
+    bbox: {
+      minLat: 30.295,
+      maxLat: 30.314,
+      minLng: 120.072,
+      maxLng: 120.098,
+    },
+    placeType: "university",
   };
 
-  const bbox = buildGeofenceBbox(anchor, CAMPUS_GEOFENCE_RADIUS_KM);
+  const bounds = resolveAnchorSpatialBounds(anchor);
+  assert.equal(bounds.source, "native-bbox");
+  const bbox = buildGeofenceBbox(anchor, 3.5);
   assert.ok(bbox.minLat < anchor.lat && bbox.maxLat > anchor.lat);
   assert.ok(bbox.minLng < anchor.lng && bbox.maxLng > anchor.lng);
+  assert.equal(isWithinSpatialBounds({ lat: 30.3049, lng: 120.0908 }, bounds.bbox), true);
   assert.equal(isWithinGeofence(anchor, { lat: 30.3065, lng: 120.0912 }, 3.5), true);
-  // 15 km away in downtown Hangzhou or another province MUST fail 3.5 km geofence
-  assert.equal(isWithinGeofence(anchor, { lat: 30.18, lng: 120.22 }, 3.5), false);
+  // 15 km away in downtown Hangzhou or another province MUST fail spatial bounds
+  assert.equal(isWithinSpatialBounds({ lat: 30.18, lng: 120.22 }, bounds.bbox), false);
   assert.equal(isWithinGeofence(anchor, { lat: 39.9042, lng: 116.4074 }, 3.5), false);
 
   const server = http.createServer((req, res) => {
@@ -299,47 +300,21 @@ test("16A.2: Campus/park 3.5 km geofence rejects out-of-province/far fake POIs a
     });
     assert.equal(enriched.length, 4);
 
-    // Every single canteen must have valid coordinates strictly inside Zijingang campus bounds
-    for (const item of enriched) {
-      assert.equal(typeof item.lat, "number", `${item.name} must have lat`);
-      assert.equal(typeof item.lng, "number", `${item.name} must have lng`);
-      assert.ok(
-        item.lat! >= 30.29 && item.lat! <= 30.32,
-        `${item.name} lat ${item.lat} out of Zijingang range`,
-      );
-      assert.ok(
-        item.lng! >= 120.06 && item.lng! <= 120.1,
-        `${item.name} lng ${item.lng} out of Zijingang range`,
-      );
-      assert.ok(
-        isWithinGeofence(anchor, { lat: item.lat!, lng: item.lng! }, 3.5),
-        `${item.name} exceeded 3.5 km campus geofence`,
-      );
-    }
-
-    // Real OSM match used for 临湖餐厅
+    // Real OSM match used for 临湖餐厅 (strictly inside native bbox)
     const linhu = enriched.find((x) => x.id === "linhu")!;
     assert.equal(linhu.lat, 30.3049);
     assert.equal(linhu.lng, 120.0908);
+    assert.equal(isWithinSpatialBounds({ lat: linhu.lat!, lng: linhu.lng! }, bounds.bbox), true);
 
-    // 银泉餐厅 rejected the 18 km fake hit and anchored honestly in West zone (lng < anchor.lng)
+    // 银泉餐厅 rejected the 18 km fake hit and honestly left lat/lng undefined (no fabricated pins!)
     const yinquan = enriched.find((x) => x.id === "yinquan")!;
-    assert.ok(yinquan.lng! < anchor.lng, "West zone canteen should anchor west of campus center");
+    assert.equal(yinquan.lat, undefined);
+    assert.equal(yinquan.lng, undefined);
 
-    // No two pins collapse onto identical coordinates
-    for (let i = 0; i < enriched.length; i += 1) {
-      for (let j = i + 1; j < enriched.length; j += 1) {
-        const d = haversineDistanceKm(
-          { lat: enriched[i].lat!, lng: enriched[i].lng! },
-          { lat: enriched[j].lat!, lng: enriched[j].lng! },
-        );
-        assert.ok(d >= 0.03, `Pins ${enriched[i].name} and ${enriched[j].name} overlapped (${d} km)`);
-      }
-    }
-
-    // Verify helper zone anchor directly
-    const eastZone = resolveCampusZoneCoordinate(anchor, "东区·白沙综合楼旁", 0);
-    assert.ok(eastZone.lng > anchor.lng);
+    // Unindexed items also stay honestly un-geocoded instead of fake quadrant coordinates
+    const chengyue = enriched.find((x) => x.id === "chengyue")!;
+    assert.equal(chengyue.lat, undefined);
+    assert.equal(chengyue.lng, undefined);
   } finally {
     server.close();
     cleanup();

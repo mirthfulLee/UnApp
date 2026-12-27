@@ -251,6 +251,13 @@ export type PluginInvokeRequest = z.infer<typeof pluginInvokeRequestSchema>;
 
 // Dual-layer structured result types consumed by 4C detail/route UI views
 
+export type GeoBoundingBox = {
+  minLat: number;
+  maxLat: number;
+  minLng: number;
+  maxLng: number;
+};
+
 export type SearchResultItem = {
   id?: string;
   title: string;
@@ -260,6 +267,7 @@ export type SearchResultItem = {
   publishedAt?: string;
   score?: number;
   contentExcerpt?: string;
+  imageUrl?: string;
   extra?: Record<string, string | number | boolean>;
 };
 
@@ -272,6 +280,7 @@ export type ArticleDetailResult = {
   excerpt: string;
   paragraphs: string[];
   wordCount: number;
+  imageUrl?: string;
 };
 
 export type PlaceSearchItem = {
@@ -281,6 +290,8 @@ export type PlaceSearchItem = {
   address: string;
   lat: number;
   lng: number;
+  bbox?: GeoBoundingBox;
+  placeType?: string;
   osmId?: string;
   osmType?: string;
   rating?: number;

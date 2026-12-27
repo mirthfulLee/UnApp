@@ -156,6 +156,7 @@ export const surfaceContextSchema = z.strictObject({
   pappState: pappSurfaceStateSchema.optional(),
   answerSummary: safeShortText(600).optional(),
   confirmedPreferences: z.array(safeShortText(140)).max(3).optional(),
+  hadPriorPaQuestions: z.boolean().optional(),
   recentTurns: z.array(surfaceTurnSummarySchema).max(MAX_SURFACE_RECENT_TURNS).optional(),
 });
 
@@ -525,6 +526,7 @@ export function buildActiveSurfaceContext(
     .slice(-3)
     .map((q) => redactSensitiveText(`${q.prompt}: ${q.answerSummary}`, 140))
     .filter((entry) => entry.length > 0);
+  const hadPriorPaQuestions = Boolean(task.paQuestions?.length);
 
   const selected = resolveSelectedSummary(task, live);
   const pappState = buildPAppSurfaceState(task, live);
@@ -544,6 +546,7 @@ export function buildActiveSurfaceContext(
     ...(pappState ? { pappState } : {}),
     ...(answerSummary ? { answerSummary } : {}),
     ...(confirmedPreferences.length ? { confirmedPreferences } : {}),
+    ...(hadPriorPaQuestions ? { hadPriorPaQuestions: true } : {}),
     ...(recentTurns.length ? { recentTurns } : {}),
   };
 

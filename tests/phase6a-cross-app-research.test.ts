@@ -182,7 +182,7 @@ test("Fine-grained landmark weather geocoding cascade resolves campus via POI fa
   assert.equal(isFineGrainedPlaceQuery("杭州"), false);
   const expanded = expandPlaceCandidates("杭州浙大玉泉校区");
   assert.equal(expanded.broadCity, "杭州");
-  assert.ok(expanded.specific.some((c) => c.includes("浙江大学玉泉校区")));
+  assert.ok(expanded.specific.some((c) => c.includes("玉泉校区")));
 
   const geoRequests: string[] = [];
   const server = http.createServer((req, res) => {

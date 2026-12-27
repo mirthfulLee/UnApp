@@ -1,7 +1,34 @@
-import { soloOnly, enabled } from "../routing.ts";
+import { soloOnly, enabled, type Advice } from "../routing.ts";
 import { parseProposal } from "../team.ts";
-import { coordinate, soloDecision } from "../coordinate.ts";
+import { currentId, readDirectory, stale } from "../identity.ts";
+import type { Decision } from "../collaboration.ts";
+import type { Flight } from "../coordinate.ts";
 import type { CoreExtension } from "./types.ts";
+
+function makeSoloDecision(
+  goal: string,
+  id: string,
+  a: Advice,
+  routingNote = "",
+  calls = 1,
+): Decision {
+  const me = readDirectory().profiles.find((p) => p.id === currentId);
+  if (!me) throw stale();
+  return {
+    kind: "decision",
+    id,
+    title: a.title,
+    goal,
+    lead: me.name,
+    plan: { route: "solo", title: a.title, answer: a.answer, steps: [], subjects: [] },
+    note: a.answer,
+    input: "",
+    reports: [],
+    limits: [],
+    calls,
+    routingNote,
+  };
+}
 
 /**
  * Multi-PA extension: wraps PA directory switching, manual delegation proposals,
@@ -23,7 +50,10 @@ export const multiPaExtension: CoreExtension = {
     isSoloOnly: soloOnly,
     isTeamEnabled: enabled,
     parseProposal,
-    coordinate,
-    soloDecision,
+    coordinate: async (goal: string, flight: Flight, a: Advice, signal: AbortSignal) => {
+      const { coordinate } = await import("../coordinate.ts");
+      return coordinate(goal, flight, a, signal);
+    },
+    soloDecision: makeSoloDecision,
   },
 };

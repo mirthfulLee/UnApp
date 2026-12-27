@@ -1,5 +1,5 @@
 import { modelUi, startModelUi } from "./uiMetrics.ts";
-import { patchIntent } from "./studioPatch.ts";
+import { patchIntent } from "./studioPatchSchema.ts";
 import { advice } from "./routing.ts";
 import { brief } from "./team.ts";
 import { lang, tr } from "./i18n.ts";
