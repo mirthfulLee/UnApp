@@ -39,7 +39,7 @@ export function PAppRouteBar({
   crumbBtnClassName?: string;
   backAriaLabel?: string;
 }) {
-  const visible = canGoBack || canGoForward || breadcrumbs.length > 1 || Boolean(hasHistory);
+  const visible = canGoBack || canGoForward || breadcrumbs.length > 1;
   if (!visible) return null;
 
   const backHint = hint("[");

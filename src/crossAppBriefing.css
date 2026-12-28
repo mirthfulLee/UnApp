@@ -1015,3 +1015,289 @@
   padding-top: 6px;
   border-top: 1px solid var(--line);
 }
+
+/* ==========================================================================
+   Phase 21B: Detail Specs Bento, Multi-Dimension Rating Bars, Pros/Trade-offs
+   & Side-by-Side Structured Comparison Matrix with Winner Highlights
+   ========================================================================== */
+.cabBadge.bestFor {
+  background: var(--papp-chip-bg, rgba(17, 129, 106, 0.11));
+  color: var(--papp-chip-ink, #0d5f41);
+  font-weight: 650;
+}
+
+.cabDetailSpecsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(148px, 100%), 1fr));
+  gap: 8px;
+}
+
+.cabDetailSpecCard {
+  background: var(--soft, #f6f8f9);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 10px 12px;
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.cabDetailSpecLabel {
+  font-size: 11.5px;
+  color: var(--sub);
+  font-weight: 500;
+}
+
+.cabDetailSpecValue {
+  font-size: 14.5px;
+  font-weight: 750;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.cabDetailRatingsList {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--soft, #f7f9fa);
+  border: 1px solid var(--line);
+}
+
+.cabDetailRatingRow {
+  display: grid;
+  gap: 4px;
+}
+
+.cabDetailRatingTop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cabDetailRatingDim {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.cabDetailRatingScore {
+  font-size: 13px;
+  font-weight: 750;
+  color: var(--papp-accent-strong, #0d5f41);
+  font-variant-numeric: tabular-nums;
+}
+
+.cabDetailRatingTrack {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.09);
+  overflow: hidden;
+}
+
+.cabDetailRatingFill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    var(--papp-accent, #11816a) 0%,
+    color-mix(in srgb, var(--papp-accent, #11816a) 72%, #60a5fa) 100%
+  );
+  transition: width 0.25s ease;
+}
+
+.cabDetailRatingNote {
+  font-size: 12px;
+  color: var(--sub);
+  line-height: 1.45;
+}
+
+.cabDetailProsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 10px;
+}
+
+.cabDetailProBox,
+.cabDetailTradeoffBox {
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.cabDetailProBox {
+  background: rgba(16, 146, 100, 0.06);
+  border: 1px solid rgba(16, 146, 100, 0.2);
+}
+
+.cabDetailTradeoffBox {
+  background: rgba(217, 119, 6, 0.06);
+  border: 1px solid rgba(217, 119, 6, 0.22);
+}
+
+.cabDetailProBox h4,
+.cabDetailTradeoffBox h4 {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.cabDetailProBox ul,
+.cabDetailTradeoffBox ul,
+.cabCompareProList,
+.cabCompareTradeoffList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.48;
+}
+
+.cabDetailProBox li,
+.cabDetailTradeoffBox li,
+.cabCompareProList li,
+.cabCompareTradeoffList li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--ink);
+}
+
+.cabProIcon {
+  color: #109264;
+  flex: none;
+  margin-top: 2px;
+}
+
+.cabTradeoffIcon {
+  color: #c97706;
+  flex: none;
+  margin-top: 2px;
+}
+
+/* Structured Side-by-Side Comparison Matrix */
+.cabCompareMatrixWrap {
+  overflow-x: auto;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface, #fff);
+}
+
+.cabCompareTable {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  min-width: 480px;
+  font-size: 13px;
+}
+
+.cabCompareTable th,
+.cabCompareTable td {
+  padding: 11px 13px;
+  border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.cabCompareTable tr:last-child th,
+.cabCompareTable tr:last-child td {
+  border-bottom: none;
+}
+
+.cabCompareTable th:last-child,
+.cabCompareTable td:last-child {
+  border-right: none;
+}
+
+.cabCompareDimCol,
+.cabCompareDimLabel {
+  width: 128px;
+  background: var(--soft, #f7f9fa);
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.cabCompareItemCol {
+  min-width: 180px;
+  background: var(--surface, #fff);
+}
+
+.cabCompareHeadActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.cabCompareValCell {
+  color: var(--ink);
+  line-height: 1.48;
+}
+
+.cabCompareValCell.winner {
+  background: var(--papp-accent-soft, rgba(17, 129, 106, 0.07));
+}
+
+.cabCompareBarCell {
+  display: grid;
+  gap: 5px;
+}
+
+.cabCompareBarTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.cabCompareBarTop strong {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cabWinnerChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1.5px 6.5px;
+  border-radius: 999px;
+  background: var(--papp-accent, #11816a);
+  color: #ffffff;
+}
+
+.cabCompareBarNote {
+  font-size: 11.5px;
+  color: var(--sub);
+  line-height: 1.4;
+}
+
+:root[data-theme="dark"] .cabDetailRatingTrack {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+:root[data-theme="dark"] .cabDetailRatingScore,
+:root[data-theme="dark"] .cabBadge.bestFor {
+  color: #e6f4f0;
+}
+
+@media (max-width: 520px) {
+  .cabScreen {
+    padding: 14px 13px;
+    border-radius: 12px;
+  }
+  .cabCompareTable {
+    min-width: 360px;
+  }
+}

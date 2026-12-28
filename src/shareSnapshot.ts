@@ -11,11 +11,27 @@ export type ShareFieldEntry = {
   value: string;
 };
 
+export type ShareRatingEntry = {
+  dimension: string;
+  score: number;
+  maxScore: number;
+  note?: string;
+};
+
+export type ShareScenarioPick = {
+  scenarioLabel: string;
+  entityId: string;
+  entityName: string;
+  winningMetric: string;
+  verdict: string;
+};
+
 export type ShareItem = {
   id: string;
   title: string;
   subtitle?: string;
   badge?: string;
+  bestFor?: string;
   category?: string;
   highlight?: string;
   numericValue?: number;
@@ -23,6 +39,10 @@ export type ShareItem = {
   important?: boolean;
   summary?: string;
   href?: string;
+  specs?: ShareFieldEntry[];
+  ratings?: ShareRatingEntry[];
+  pros?: string[];
+  tradeoffs?: string[];
   fields: ShareFieldEntry[];
 };
 
@@ -50,6 +70,7 @@ export type ShareSnapshotPayload = {
   filterLabel?: string;
   filterOptions: string[];
   metrics: ShareMetric[];
+  scenarioPicks?: ShareScenarioPick[];
   chartTitle?: string;
   chart?: ShareBarPoint[];
   items: ShareItem[];
@@ -620,6 +641,38 @@ function buildResearchPayload(
         value: scrubSensitiveText(rec.tips),
       });
     }
+    const specs: ShareFieldEntry[] = (rec.specs ?? [])
+      .map((s) => ({
+        label: scrubSensitiveText(s.label),
+        value: scrubSensitiveText(s.value),
+      }))
+      .filter((s) => s.label && s.value)
+      .slice(0, 4);
+    const ratings: ShareRatingEntry[] = (
+      rec.ratings?.length
+        ? rec.ratings.map((r) => ({
+            dimension: scrubSensitiveText(r.dimension),
+            score: r.score,
+            maxScore: r.maxScore ?? (r.score <= 5 ? 5 : r.score <= 10 ? 10 : 100),
+            ...(r.note ? { note: scrubSensitiveText(r.note) } : {}),
+          }))
+        : (rec.scoreMetrics ?? []).map((m) => ({
+            dimension: scrubSensitiveText(m.label),
+            score: m.score,
+            maxScore: m.maxScore ?? (m.score <= 5 ? 5 : m.score <= 10 ? 10 : 100),
+          }))
+    )
+      .filter((r) => r.dimension && Number.isFinite(r.score) && r.score > 0)
+      .slice(0, 5);
+    const pros = (rec.pros ?? []).map(scrubSensitiveText).filter(Boolean).slice(0, 3);
+    const tradeoffs = (rec.tradeoffs ?? [])
+      .map(scrubSensitiveText)
+      .filter(Boolean)
+      .slice(0, 2);
+    const bestFor = rec.bestFor ? scrubSensitiveText(rec.bestFor) : undefined;
+    for (const sp of specs) {
+      fields.push({ label: sp.label, value: sp.value });
+    }
     if (rec.detailHighlights?.length) {
       fields.push({
         label: lang === "zh" ? "核心亮点" : "Highlights",
@@ -632,17 +685,39 @@ function buildResearchPayload(
       title: itemTitle,
       ...(dist ? { subtitle: dist } : {}),
       badge: cat,
+      ...(bestFor ? { bestFor } : {}),
       category: cat,
       ...(typeof rec.distanceKm === "number"
         ? { highlight: `${rec.distanceKm} km`, numericValue: rec.distanceKm }
-        : fit
-          ? { highlight: fit }
-          : {}),
+        : specs[0]?.value
+          ? { highlight: specs[0].value }
+          : fit
+            ? { highlight: fit }
+            : {}),
       ...(summary ? { summary } : {}),
       ...(href ? { href } : {}),
+      ...(specs.length ? { specs } : {}),
+      ...(ratings.length ? { ratings } : {}),
+      ...(pros.length ? { pros } : {}),
+      ...(tradeoffs.length ? { tradeoffs } : {}),
       fields,
     };
   });
+
+  const rawScenarioPicks =
+    research.composition?.scenarioPicks?.length
+      ? research.composition.scenarioPicks
+      : research.scenarioPicks ?? [];
+  const scenarioPicks: ShareScenarioPick[] = rawScenarioPicks
+    .map((sp) => ({
+      scenarioLabel: scrubSensitiveText(sp.scenarioLabel),
+      entityId: scrubSensitiveText(sp.entityId),
+      entityName: scrubSensitiveText(sp.entityName),
+      winningMetric: scrubSensitiveText(sp.winningMetric),
+      verdict: scrubSensitiveText(sp.verdict),
+    }))
+    .filter((sp) => sp.scenarioLabel && sp.entityName)
+    .slice(0, 4);
 
   const metrics: ShareMetric[] = [
     { label: lang === "zh" ? "精选条目" : "Picks", value: String(items.length) },
@@ -670,6 +745,7 @@ function buildResearchPayload(
     filterLabel: lang === "zh" ? "分类" : "Category",
     filterOptions: Array.from(categories),
     metrics,
+    ...(scenarioPicks.length ? { scenarioPicks } : {}),
     items,
   };
 }
@@ -1126,6 +1202,50 @@ export function generateShareSnapshotHtml(
       font-size: 12px;
       color: var(--muted);
     }
+    .scenarioStrip {
+      margin-top: 14px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+      gap: 10px;
+    }
+    .scenarioCard {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      padding: 12px 14px;
+      display: grid;
+      gap: 5px;
+      text-align: left;
+      cursor: pointer;
+    }
+    .scenarioCard:hover { border-color: var(--accent); }
+    .scenarioWinner { font-size: 14.5px; font-weight: 700; color: var(--ink); }
+    .scenarioMetric { font-size: 11.5px; font-weight: 600; color: var(--accent-dark); }
+    .specRow {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+      gap: 6px;
+    }
+    .specChip {
+      background: #f6f9f8;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 5px 8px;
+    }
+    .specChip small { display: block; font-size: 10.5px; color: var(--sub); }
+    .specChip strong { display: block; font-size: 12px; color: var(--ink); }
+    .ratingList { display: grid; gap: 5px; margin-top: 4px; }
+    .ratingRow {
+      display: grid;
+      grid-template-columns: minmax(70px, 110px) 1fr auto;
+      align-items: center;
+      gap: 8px;
+      font-size: 11.5px;
+    }
+    .ratingTrack { height: 6px; border-radius: 999px; background: #e8efec; overflow: hidden; }
+    .ratingFill { height: 100%; border-radius: 999px; background: var(--accent); }
+    .prosWrap { display: grid; gap: 3px; font-size: 12px; color: var(--ink); }
+    .tradeLine { color: var(--sub); }
     @media (max-width: 600px) {
       .wrap { padding: 14px 12px 36px; }
       .hero { padding: 16px; }
@@ -1217,6 +1337,29 @@ export function generateShareSnapshotHtml(
         }
         root.appendChild(hero);
 
+        if (data.scenarioPicks && data.scenarioPicks.length && !state.selectedId) {
+          var sStrip = el("section", "scenarioStrip");
+          data.scenarioPicks.forEach(function (sp) {
+            var sc = el("button", "scenarioCard");
+            sc.type = "button";
+            sc.appendChild(el("span", "pill", sp.scenarioLabel));
+            sc.appendChild(el("div", "scenarioWinner", sp.entityName));
+            if (sp.winningMetric) sc.appendChild(el("div", "scenarioMetric", sp.winningMetric));
+            if (sp.verdict) sc.appendChild(el("div", "cardSub", sp.verdict));
+            sc.addEventListener("click", function () {
+              var match = (data.items || []).find(function (it) {
+                return it.id === sp.entityId || it.title === sp.entityName;
+              });
+              if (match) {
+                state.selectedId = match.id;
+                render();
+              }
+            });
+            sStrip.appendChild(sc);
+          });
+          root.appendChild(sStrip);
+        }
+
         if (data.chart && data.chart.length && !state.selectedId) {
           var chartCard = el("section", "chartCard");
           chartCard.appendChild(el("div", "chartTitle", data.chartTitle || (zh ? "分布统计" : "Breakdown")));
@@ -1263,6 +1406,41 @@ export function generateShareSnapshotHtml(
             detail.appendChild(el("h2", "", selected.title));
             if (selected.subtitle) detail.appendChild(el("p", "subtitle", selected.subtitle));
             if (selected.summary) detail.appendChild(el("div", "detailSummary", selected.summary));
+
+            if (selected.ratings && selected.ratings.length) {
+              var rWrap = el("div", "chartCard");
+              rWrap.appendChild(el("div", "chartTitle", zh ? "多维度评分" : "Dimension Scores"));
+              selected.ratings.forEach(function (rt) {
+                var rRow = el("div", "barRow");
+                rRow.appendChild(el("span", "", rt.dimension));
+                var rTrack = el("div", "barTrack");
+                var rFill = el("div", "barFill");
+                var max = rt.maxScore > 0 ? rt.maxScore : 10;
+                rFill.style.width = Math.max(6, Math.min(100, Math.round((rt.score / max) * 100))) + "%";
+                rTrack.appendChild(rFill);
+                rRow.appendChild(rTrack);
+                rRow.appendChild(el("strong", "", String(rt.score) + "/" + String(max)));
+                rWrap.appendChild(rRow);
+              });
+              detail.appendChild(rWrap);
+            }
+
+            if ((selected.pros && selected.pros.length) || (selected.tradeoffs && selected.tradeoffs.length)) {
+              var ptWrap = el("div", "detailFields");
+              if (selected.pros && selected.pros.length) {
+                var pBox = el("div", "detailField");
+                pBox.appendChild(el("small", "", zh ? "核心优势" : "Strengths"));
+                pBox.appendChild(el("strong", "", selected.pros.map(function (p) { return "✓ " + p; }).join(" · ")));
+                ptWrap.appendChild(pBox);
+              }
+              if (selected.tradeoffs && selected.tradeoffs.length) {
+                var tBox = el("div", "detailField");
+                tBox.appendChild(el("small", "", zh ? "主要取舍" : "Trade-offs"));
+                tBox.appendChild(el("strong", "", selected.tradeoffs.map(function (t) { return "• " + t; }).join(" · ")));
+                ptWrap.appendChild(tBox);
+              }
+              detail.appendChild(ptWrap);
+            }
 
             if (selected.fields && selected.fields.length) {
               var fGrid = el("div", "detailFields");
@@ -1422,10 +1600,43 @@ export function generateShareSnapshotHtml(
           head.appendChild(el("span", "cardTitle", item.title));
           if (item.highlight) head.appendChild(el("span", "cardHighlight", item.highlight));
           card.appendChild(head);
-          if (item.badge) card.appendChild(el("span", "pill", item.badge));
+          if (item.bestFor) card.appendChild(el("span", "pill", item.bestFor));
+          else if (item.badge) card.appendChild(el("span", "pill", item.badge));
           if (item.subtitle) card.appendChild(el("div", "cardSub", item.subtitle));
-          if (item.summary && item.summary !== item.subtitle) {
+          if (item.specs && item.specs.length) {
+            var spRow = el("div", "specRow");
+            item.specs.slice(0, 3).forEach(function (sp) {
+              var chip = el("div", "specChip");
+              chip.appendChild(el("small", "", sp.label));
+              chip.appendChild(el("strong", "", sp.value));
+              spRow.appendChild(chip);
+            });
+            card.appendChild(spRow);
+          }
+          if (item.ratings && item.ratings.length) {
+            var rtList = el("div", "ratingList");
+            item.ratings.slice(0, 3).forEach(function (rt) {
+              var rr = el("div", "ratingRow");
+              rr.appendChild(el("span", "", rt.dimension));
+              var trk = el("div", "ratingTrack");
+              var fl = el("div", "ratingFill");
+              var mx = rt.maxScore > 0 ? rt.maxScore : 10;
+              fl.style.width = Math.max(6, Math.min(100, Math.round((rt.score / mx) * 100))) + "%";
+              trk.appendChild(fl);
+              rr.appendChild(trk);
+              rr.appendChild(el("strong", "", String(rt.score)));
+              rtList.appendChild(rr);
+            });
+            card.appendChild(rtList);
+          }
+          if (item.summary && item.summary !== item.subtitle && !(item.specs && item.specs.length)) {
             card.appendChild(el("div", "cardSub", item.summary.slice(0, 120)));
+          }
+          if ((item.pros && item.pros.length) || (item.tradeoffs && item.tradeoffs.length)) {
+            var pw = el("div", "prosWrap");
+            (item.pros || []).slice(0, 1).forEach(function (p) { pw.appendChild(el("div", "", "✓ " + p)); });
+            (item.tradeoffs || []).slice(0, 1).forEach(function (t) { pw.appendChild(el("div", "tradeLine", "• " + t)); });
+            card.appendChild(pw);
           }
           var footer = el("div", "cardFooter");
           footer.appendChild(el("span", "", (item.fields || []).length + (zh ? " 项详情" : " details")));

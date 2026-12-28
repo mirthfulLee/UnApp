@@ -145,10 +145,10 @@ export UNAPP_ACP_MODEL=optional-model
 
 Legacy `runtime.json` files (`activeProvider: "antigravity"` with `mode: "ag-ui" | "cli"`, `activeProvider: "acp"` with `acp.agentId`, or `activeProvider: "codex"`) are automatically migrated in memory without losing settings, credentials, or `0600` file permissions.
 
-### `/api/intent/stream` Security Guards
+### `/api/intent/stream` Security Guards & Two-Tier Concurrency (`bridge/concurrencyScheduler.ts`)
 
 - Loopback / same-origin checks (`127.0.0.1`, `host`, `origin`, `sec-fetch-site: same-origin`, `x-personal-agent: 1`), plus fail-closed token auth when bound beyond loopback.
-- 24 KiB request body cap (`maxBytes`), foreground concurrency guard, 60 s timeout, and immediate `AbortSignal` teardown.
+- 24 KiB request body cap (`maxBytes`), **two-tier same-backend concurrency** (Tier 1 per-PApp/per-session FIFO mutex so one persistent thread never races itself; Tier 2 parallel cross-PApp execution up to `UNAPP_MAX_CONCURRENT_PER_AGENT`, default `4`, with abortable FIFO overflow queuing & SSE `queue` status events instead of `409 busy`), per-request `AbortSignal` teardown, and idle extra-worker reaping.
 - Automatic client fallback to `/api/intent` if `/api/intent/stream` returns `404`, `405`, or `501`.
 
 ## 6. Segmented Performance Metrics (`src/uiMetrics.ts`)

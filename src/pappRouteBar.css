@@ -44,14 +44,26 @@
   cursor: default;
 }
 
+.pappRouteBar nav.pappRouteCrumbs,
 .pappRouteCrumbs {
   display: flex;
+  flex-direction: row;
   align-items: center;
+  justify-content: flex-start;
   flex-wrap: wrap;
   gap: 3px;
   min-width: 0;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  position: static;
   flex: 1 1 180px;
   font-size: 13px;
+  overflow: visible;
 }
 
 .pappRouteCrumbItem {
@@ -68,21 +80,29 @@
   flex: 0 0 auto;
 }
 
+.pappRouteBar nav.pappRouteCrumbs .pappRouteCrumbBtn,
 .pappRouteCrumbBtn {
   border: none;
   background: transparent;
   color: var(--sub);
   font-size: 13px;
-  padding: 2px 6px;
+  font-weight: 500;
+  width: auto;
+  height: auto;
+  padding: 2px 7px;
   min-height: 24px;
   border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
   cursor: pointer;
-  max-width: 200px;
+  max-width: 280px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.pappRouteBar nav.pappRouteCrumbs .pappRouteCrumbBtn:hover,
 .pappRouteCrumbBtn:hover {
   background: var(--soft, #f3f5f6);
   color: var(--ink);

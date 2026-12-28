@@ -1,6 +1,6 @@
 const WORD = /[A-Za-z0-9]/;
 const EN_STOP = /\s+(?:for|of|the|a|an|and|or|to|in|on|at|with|by|from|as|vs|we|us|is|are|be|that|this)$/i;
-const PUNCT = /[\s,;:|\-—–·•/\\([{"'`~_，。、；：！？【（《]+$/;
+const PUNCT = /[\s.,;:|\-—–·•/\\([{"'`~_，。、；：！？【（《]+$/;
 const CJK_STOP = /[的与和及或、，：；]+$/;
 const DASH_NUM = /\s*[-—–|]\s*\d{1,2}$/;
 

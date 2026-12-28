@@ -113,7 +113,7 @@ export function sanitizeCuratedPAppItem(
     (lang === "zh" ? `推荐项 ${index + 1}` : `Pick ${index + 1}`);
   const id = sanitizeItemId(raw.id || title, index);
   const category =
-    cleanSafeStr(stripPAppSpamNoise(raw.category || ""), 20) ||
+    cleanSafeStr(stripPAppSpamNoise(raw.category || ""), 28) ||
     (lang === "zh" ? "精选推荐" : "Featured");
   const environment = normalizeEnvironment(raw.environment ?? raw.indoorOutdoor);
   const indoorOutdoor =
@@ -149,7 +149,7 @@ export function sanitizeCuratedPAppItem(
     stripPAppSpamNoise(
       raw.contextFit || (lang === "zh" ? raw.weatherFitZh || "" : raw.weatherFitEn || ""),
     ),
-    28,
+    44,
   );
 
   const bestTime = raw.bestTime ? cleanSafeStr(stripPAppSpamNoise(raw.bestTime), 48) : undefined;
@@ -187,7 +187,7 @@ export function sanitizeCuratedPAppItem(
               : 0;
           const note =
             typeof r.note === "string" && r.note.trim()
-              ? cleanSafeStr(stripPAppSpamNoise(r.note), 64)
+              ? cleanSafeStr(stripPAppSpamNoise(r.note), 110)
               : undefined;
           return {
             dimension: cleanSafeStr(stripPAppSpamNoise(String(r.dimension ?? "")), 28),

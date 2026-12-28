@@ -79,7 +79,7 @@ export const llmEntityRatingSchema = z.strictObject({
   dimension: z.string().trim().min(1).max(32),
   score: z.number().min(0).max(100),
   maxScore: z.number().min(1).max(100),
-  note: z.string().max(80).nullable(),
+  note: z.string().max(110).nullable(),
 });
 
 export const llmScenarioPickSchema = z.strictObject({
@@ -368,7 +368,7 @@ export function normalizeRawCuratedPayload(
                   dimension: safeStr(r.dimension ?? r.label, 32),
                   score,
                   maxScore,
-                  note: safeNullableStr(r.note, 80),
+                  note: safeNullableStr(r.note, 110),
                 };
               })
               .filter((r) => r.dimension)

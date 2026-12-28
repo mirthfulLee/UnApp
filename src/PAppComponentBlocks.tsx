@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
+  AlertCircle,
+  Award,
   BookOpen,
   Calculator,
   Check,
@@ -7,6 +9,7 @@ import {
   ChevronRight,
   ChevronUp,
   CloudSun,
+  Columns2,
   Compass,
   Droplets,
   Filter,
@@ -29,6 +32,7 @@ import type {
   PAppHeroSpotlightBlock,
   PAppInteractiveChecklistBlock,
   PAppMetricBentoBlock,
+  PAppScenarioPick,
   PAppSpatialMapBlock,
   PAppStepTimelineBlock,
   PAppVisualCardCatalogBlock,
@@ -46,6 +50,262 @@ import {
 import { renderRichInlineMarkdown } from "./SafeMarkdown.tsx";
 import { CrossAppMapCanvas } from "./CrossAppMapCanvas.tsx";
 import "./pappComponentBlocks.css";
+
+export type NormalizedEntityRating = {
+  dimension: string;
+  score: number;
+  maxScore: number;
+  pct: number;
+  displayScore: string;
+  note?: string;
+};
+
+export function normalizeEntityRatings(
+  item: ResearchVenueRecommendation,
+): NormalizedEntityRating[] {
+  if (Array.isArray(item.ratings) && item.ratings.length > 0) {
+    return item.ratings
+      .filter((r) => r && r.dimension && typeof r.score === "number" && r.score > 0)
+      .slice(0, 5)
+      .map((r) => {
+        const max =
+          typeof r.maxScore === "number" && Number.isFinite(r.maxScore) && r.maxScore > 0
+            ? r.maxScore
+            : r.score <= 5
+              ? 5
+              : r.score <= 10
+                ? 10
+                : 100;
+        const pct = Math.max(6, Math.min(100, Math.round((r.score / max) * 100)));
+        const scoreStr = Number.isInteger(r.score) ? String(r.score) : r.score.toFixed(1);
+        const displayScore =
+          max === 100 ? `${Math.round(r.score)}` : max === 5 ? `${scoreStr}/5` : scoreStr;
+        return {
+          dimension: r.dimension,
+          score: r.score,
+          maxScore: max,
+          pct,
+          displayScore,
+          ...(r.note ? { note: r.note } : {}),
+        };
+      });
+  }
+  if (Array.isArray(item.scoreMetrics) && item.scoreMetrics.length > 0) {
+    return item.scoreMetrics
+      .filter((m) => m && m.label && typeof m.score === "number" && m.score > 0)
+      .slice(0, 5)
+      .map((m) => {
+        const max =
+          typeof m.maxScore === "number" && Number.isFinite(m.maxScore) && m.maxScore > 0
+            ? m.maxScore
+            : m.score <= 5
+              ? 5
+              : m.score <= 10
+                ? 10
+                : 100;
+        const pct = Math.max(6, Math.min(100, Math.round((m.score / max) * 100)));
+        const scoreStr = Number.isInteger(m.score) ? String(m.score) : m.score.toFixed(1);
+        const displayScore =
+          m.valueLabel ||
+          (max === 100 ? `${Math.round(m.score)}` : max === 5 ? `${scoreStr}/5` : scoreStr);
+        return {
+          dimension: m.label,
+          score: m.score,
+          maxScore: max,
+          pct,
+          displayScore,
+        };
+      });
+  }
+  return [];
+}
+
+export function resolveScenarioPicks(
+  research: CrossAppPrefetchedData,
+  composition?: PAppComposition,
+): PAppScenarioPick[] {
+  const raw =
+    composition?.scenarioPicks?.length
+      ? composition.scenarioPicks
+      : research.scenarioPicks?.length
+        ? research.scenarioPicks
+        : [];
+  const seen = new Set<string>();
+  const out: PAppScenarioPick[] = [];
+  for (const sp of raw) {
+    if (!sp?.scenarioLabel || !sp?.entityName) continue;
+    const key = `${sp.scenarioLabel.toLowerCase()}::${(sp.entityId || sp.entityName).toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(sp);
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+
+function dedupeProsAgainstContext(
+  pros: readonly string[] | undefined,
+  title: string,
+  bestFor?: string,
+  max = 2,
+): string[] {
+  if (!pros?.length) return [];
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g, "");
+  const titleKey = norm(title);
+  const bestForKey = bestFor ? norm(bestFor) : "";
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const p of pros) {
+    const clean = p.trim();
+    if (!clean) continue;
+    const key = norm(clean);
+    if (!key || key === titleKey || (bestForKey && key === bestForKey) || seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+export function ScenarioPicksStrip({
+  picks,
+  allItems,
+  activeScenarioLabel,
+  activeScenarioItemId,
+  onSelectScenario,
+  onOpenDetail,
+}: {
+  picks: readonly PAppScenarioPick[];
+  allItems: readonly ResearchVenueRecommendation[];
+  activeScenarioLabel?: string | null;
+  activeScenarioItemId?: string | null;
+  onSelectScenario: (pick: PAppScenarioPick | null) => void;
+  onOpenDetail: (item: ResearchVenueRecommendation) => void;
+}) {
+  if (picks.length === 0) return null;
+
+  const findEntity = (pick: PAppScenarioPick): ResearchVenueRecommendation | undefined => {
+    const byId = allItems.find((it) => it.id === pick.entityId);
+    if (byId) return byId;
+    const lower = pick.entityName.trim().toLowerCase();
+    return allItems.find(
+      (it) => (it.title || it.name).trim().toLowerCase() === lower,
+    );
+  };
+
+  return (
+    <section
+      className="pappScenarioSection"
+      data-papp-scenario-picks=""
+      aria-label={local("Top Picks by Scenario", "场景速选推荐")}
+    >
+      <header className="pappScenarioHeader">
+        <h3 className="pappScenarioHeading">
+          <Award size={15} className="pappAccentIcon" />
+          <span>{local("Quick Picks by Scenario", "按场景直接选")}</span>
+        </h3>
+        {activeScenarioLabel && (
+          <div className="pappScenarioActiveBar">
+            <span className="pappScenarioActivePill">
+              {local("Focused:", "当前聚焦：")} {activeScenarioLabel}
+            </span>
+            <button
+              type="button"
+              className="pappSubtleResetBtn"
+              data-scenario-reset=""
+              onClick={() => onSelectScenario(null)}
+            >
+              {local("Show all", "查看全部")}
+            </button>
+          </div>
+        )}
+      </header>
+
+      <div className="pappScenarioGrid">
+        {picks.map((pick, idx) => {
+          const linked = findEntity(pick);
+          const resolvedId = linked?.id ?? pick.entityId;
+          const isActive =
+            Boolean(activeScenarioLabel) &&
+            activeScenarioLabel === pick.scenarioLabel &&
+            (!activeScenarioItemId || activeScenarioItemId === resolvedId);
+
+          return (
+            <div
+              key={`${pick.scenarioLabel}-${resolvedId}-${idx}`}
+              role="button"
+              tabIndex={0}
+              aria-pressed={isActive}
+              className={"pappScenarioCard" + (isActive ? " active" : "")}
+              data-scenario-pick={resolvedId}
+              data-scenario-label={pick.scenarioLabel}
+              onClick={() => {
+                if (isActive) {
+                  onSelectScenario(null);
+                  return;
+                }
+                onSelectScenario({ ...pick, entityId: resolvedId });
+                requestAnimationFrame(() => {
+                  const target =
+                    document.querySelector(`[data-arena-candidate="${CSS.escape(resolvedId)}"]`) ??
+                    document.querySelector(`[data-rec-id="${CSS.escape(resolvedId)}"]`);
+                  target?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                });
+              }}
+              onDoubleClick={() => {
+                if (linked) onOpenDetail(linked);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  if (isActive) onSelectScenario(null);
+                  else onSelectScenario({ ...pick, entityId: resolvedId });
+                }
+              }}
+            >
+              <div className="pappScenarioCardTop">
+                <span className="pappScenarioBadge">{pick.scenarioLabel}</span>
+                {isActive && (
+                  <span className="pappScenarioFocusedDot" aria-hidden="true">
+                    <Check size={11} strokeWidth={3} />
+                  </span>
+                )}
+              </div>
+
+              <div className="pappScenarioWinnerRow">
+                <strong className="pappScenarioEntity">{pick.entityName}</strong>
+                {pick.winningMetric && (
+                  <span className="pappScenarioMetric">{pick.winningMetric}</span>
+                )}
+              </div>
+
+              <p className="pappScenarioVerdict">{pick.verdict}</p>
+
+              {linked && (
+                <div className="pappScenarioFooter">
+                  <button
+                    type="button"
+                    className="pappScenarioDetailBtn"
+                    data-scenario-open-detail={resolvedId}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenDetail(linked);
+                    }}
+                  >
+                    <span>{local("View details", "查看详情")}</span>
+                    <ChevronRight size={12.5} />
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
 
 function useOptionalPhoto(imageUrl?: string) {
   const resolved = useMemo(() => resolvePAppMediaUrl(imageUrl), [imageUrl]);
@@ -149,6 +409,7 @@ export function PAppVisualCard({
   isZh,
   isSelected,
   isStarred,
+  scenarioFocusLabel,
   featured,
   gallery,
   onHover,
@@ -160,6 +421,7 @@ export function PAppVisualCard({
   isZh: boolean;
   isSelected: boolean;
   isStarred: boolean;
+  scenarioFocusLabel?: string | null;
   featured?: boolean;
   gallery?: boolean;
   onHover: (id: string | undefined) => void;
@@ -172,6 +434,18 @@ export function PAppVisualCard({
   const hasCoord = typeof rec.lat === "number" && typeof rec.lng === "number";
   const cardSummary = sanitizeCardMicroCopy(rec.summary || rec.highlights || "", title);
   const cleanTags = useMemo(() => dedupeCardTags(rec, 2), [rec]);
+  const ratings = useMemo(() => normalizeEntityRatings(rec), [rec]);
+  const specs = rec.specs?.slice(0, 4) ?? [];
+  const primarySpecBadge = !hasCoord && specs[0] ? specs[0].value : undefined;
+  const displaySpecs = primarySpecBadge ? specs.slice(1, 4) : specs;
+  const pros = useMemo(
+    () => dedupeProsAgainstContext(rec.pros, title, rec.bestFor, 2),
+    [rec.pros, title, rec.bestFor],
+  );
+  const primaryTradeoff = rec.tradeoffs?.[0]?.trim() || "";
+  const isStructuredCard = Boolean(
+    specs.length > 0 || pros.length > 0 || primaryTradeoff,
+  );
   const [hasVisiblePhoto, setHasVisiblePhoto] = useState(() =>
     Boolean(resolvePAppMediaUrl(rec.imageUrl)),
   );
@@ -184,9 +458,11 @@ export function PAppVisualCard({
         (featured && hasVisiblePhoto ? " featured" : "") +
         (gallery ? " gallery" : "") +
         (isSelected ? " active" : "") +
+        (scenarioFocusLabel ? " scenarioFocused" : "") +
         (isStarred ? " starred" : "")
       }
       data-rec-id={rec.id}
+      data-scenario-focused={scenarioFocusLabel ? "true" : undefined}
       tabIndex={0}
       onMouseEnter={() => onHover(rec.id)}
       onMouseLeave={() => onHover(undefined)}
@@ -203,7 +479,7 @@ export function PAppVisualCard({
       <PAppCardMedia
         imageUrl={rec.imageUrl}
         title={title}
-        category={rec.category}
+        category={rec.bestFor || rec.category}
         pinIndex={hasCoord ? idx + 1 : undefined}
         isStarred={isStarred}
         recId={rec.id}
@@ -213,6 +489,13 @@ export function PAppVisualCard({
 
       <div className="pappVisualCardBody">
         <div className="cabRecContent">
+          {scenarioFocusLabel && (
+            <div className="pappScenarioFocusBanner">
+              <Award size={12} />
+              <span>{scenarioFocusLabel}</span>
+            </div>
+          )}
+
           <div className="pappCardTitleRow">
             <div className="cabRecTitleMain">
               {!hasVisiblePhoto && hasCoord && (
@@ -222,7 +505,11 @@ export function PAppVisualCard({
             </div>
             {!hasVisiblePhoto && (
               <div className="cabRecTitleRight">
-                {rec.category && <span className="cabBadge cat">{rec.category}</span>}
+                {primarySpecBadge ? (
+                  <span className="pappPrimaryMetricBadge">{primarySpecBadge}</span>
+                ) : (
+                  rec.category && <span className="cabBadge cat">{rec.category}</span>
+                )}
                 <button
                   type="button"
                   className={"cabStarBtn" + (isStarred ? " on" : "")}
@@ -244,41 +531,68 @@ export function PAppVisualCard({
             )}
           </div>
 
-          {(distLabel || fitLabel) && (
+          {(rec.bestFor || distLabel || fitLabel) && (
             <div className="cabBadgeRow">
+              {rec.bestFor && (
+                <span className="pappBestForPill">{rec.bestFor}</span>
+              )}
               {distLabel && (
                 <span className="cabBadge dist">
                   <MapPin size={11.5} />
                   {distLabel}
                 </span>
               )}
-              {fitLabel && <span className="cabBadge fit">{fitLabel}</span>}
+              {fitLabel && fitLabel !== rec.bestFor && (
+                <span className="cabBadge fit">{fitLabel}</span>
+              )}
             </div>
           )}
 
           {cardSummary && <p className="cabRecSummary">{cardSummary}</p>}
 
-          {rec.scoreMetrics && rec.scoreMetrics.length > 0 && (
-            <div className="pappCardScoreBars">
-              {rec.scoreMetrics.slice(0, 2).map((sm) => {
-                const max = sm.maxScore && sm.maxScore > 0 ? sm.maxScore : 100;
-                const pct = Math.max(4, Math.min(100, Math.round((sm.score / max) * 100)));
-                return (
-                  <div key={sm.label} className="pappMiniBarRow">
-                    <span className="pappMiniBarLabel">{sm.label}</span>
-                    <div className="pappMiniBarTrack">
-                      <div className="pappMiniBarFill" style={{ width: `${pct}%` }} />
-                    </div>
-                    <span className="pappMiniBarVal">
-                      {sm.valueLabel || `${sm.score}`}
-                    </span>
-                  </div>
-                );
-              })}
+          {displaySpecs.length > 0 && (
+            <div className="pappSpecChips" data-card-specs="">
+              {displaySpecs.map((sp, i) => (
+                <span key={`${sp.label}-${i}`} className="pappSpecChip">
+                  <small>{sp.label}</small>
+                  <strong>{sp.value}</strong>
+                </span>
+              ))}
             </div>
           )}
 
-          {cleanTags.length > 0 && (
+          {ratings.length > 0 && (
+            <div className="pappCardScoreBars" data-card-ratings="">
+              {ratings.slice(0, 3).map((r) => (
+                <div key={r.dimension} className="pappMiniBarRow">
+                  <span className="pappMiniBarLabel">{r.dimension}</span>
+                  <div className="pappMiniBarTrack">
+                    <div className="pappMiniBarFill" style={{ width: `${r.pct}%` }} />
+                  </div>
+                  <span className="pappMiniBarVal">{r.displayScore}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {(pros.length > 0 || primaryTradeoff) && (
+            <div className="pappProsTradeoffs" data-card-pros-tradeoffs="">
+              {pros.map((p, i) => (
+                <div key={`pro-${i}`} className="pappProLine">
+                  <Check size={12.5} strokeWidth={2.6} className="pappProIcon" />
+                  <span>{p}</span>
+                </div>
+              ))}
+              {primaryTradeoff && (
+                <div className="pappTradeoffLine">
+                  <AlertCircle size={12.5} className="pappTradeoffIcon" />
+                  <span>{primaryTradeoff}</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {!isStructuredCard && cleanTags.length > 0 && (
             <div className="cabTagRow">
               {cleanTags.map((tag) => (
                 <span key={tag} className="cabMicroTag">
@@ -560,16 +874,24 @@ function ComparisonArenaView({
   block,
   allItems,
   shortlistedIds,
+  activeScenarioLabel,
+  activeScenarioItemId,
   onToggleShortlist,
   onOpenDetail,
+  onOpenCompare,
 }: {
   block: PAppComparisonArenaBlock;
   allItems: readonly ResearchVenueRecommendation[];
   shortlistedIds: readonly string[];
+  activeScenarioLabel?: string | null;
+  activeScenarioItemId?: string | null;
   onToggleShortlist: (itemId: string) => void;
   onOpenDetail: (item: ResearchVenueRecommendation) => void;
+  onOpenCompare?: (itemIds?: string[]) => void;
 }) {
-  const candidates = useMemo(() => {
+  const [activeSortDim, setActiveSortDim] = useState<string | null>(null);
+
+  const baseCandidates = useMemo(() => {
     if (block.itemIds?.length) {
       const matched = block.itemIds
         .map((id) => allItems.find((x) => x.id === id))
@@ -579,137 +901,417 @@ function ComparisonArenaView({
     return allItems.slice(0, 4);
   }, [block.itemIds, allItems]);
 
-  const metricLabels = useMemo(() => {
+  const ratingsByCandId = useMemo(() => {
+    const map = new Map<string, NormalizedEntityRating[]>();
+    for (const c of baseCandidates) {
+      map.set(c.id, normalizeEntityRatings(c));
+    }
+    return map;
+  }, [baseCandidates]);
+
+  const ratingDimensions = useMemo(() => {
     const names = new Set<string>();
-    for (const c of candidates) {
-      for (const sm of c.scoreMetrics ?? []) {
-        if (sm.label) names.add(sm.label);
+    for (const c of baseCandidates) {
+      for (const r of ratingsByCandId.get(c.id) ?? []) {
+        names.add(r.dimension);
       }
     }
-    return Array.from(names).slice(0, 4);
-  }, [candidates]);
+    return Array.from(names).slice(0, 5);
+  }, [baseCandidates, ratingsByCandId]);
+
+  const topScoreByDim = useMemo(() => {
+    const best = new Map<string, number>();
+    for (const dim of ratingDimensions) {
+      let hi = -1;
+      for (const c of baseCandidates) {
+        const found = ratingsByCandId.get(c.id)?.find((r) => r.dimension === dim);
+        if (found && found.pct > hi) hi = found.pct;
+      }
+      if (hi > 0) best.set(dim, hi);
+    }
+    return best;
+  }, [baseCandidates, ratingDimensions, ratingsByCandId]);
+
+  const candidates = useMemo(() => {
+    if (!activeSortDim) return baseCandidates;
+    return baseCandidates
+      .map((cand, index) => ({
+        cand,
+        index,
+        pct:
+          ratingsByCandId.get(cand.id)?.find((r) => r.dimension === activeSortDim)?.pct ??
+          -1,
+      }))
+      .sort((a, b) => (b.pct !== a.pct ? b.pct - a.pct : a.index - b.index))
+      .map((x) => x.cand);
+  }, [baseCandidates, activeSortDim, ratingsByCandId]);
 
   if (candidates.length === 0) return null;
+
+  const selectedCompareIds = shortlistedIds.filter((id) =>
+    baseCandidates.some((c) => c.id === id),
+  );
+  const compareTargetIds =
+    selectedCompareIds.length >= 2
+      ? selectedCompareIds
+      : candidates.slice(0, Math.min(3, candidates.length)).map((c) => c.id);
+
+  const hasRichCardContent = candidates.some(
+    (c) =>
+      (c.specs && c.specs.length > 0) ||
+      (ratingsByCandId.get(c.id)?.length ?? 0) > 0 ||
+      Boolean(c.bestFor) ||
+      (c.pros && c.pros.length > 0),
+  );
 
   return (
     <section
       className="pappBlockSection pappArenaBlock"
       data-papp-block="comparison-arena"
     >
-      <header className="pappBlockHeader">
+      <header className="pappBlockHeader pappArenaHeader">
         <h3>
           <Scale size={15} className="pappAccentIcon" />
           <span>{block.title || local("Head-to-Head Comparison", "多维横向对比")}</span>
         </h3>
+        {onOpenCompare && compareTargetIds.length >= 2 && (
+          <button
+            type="button"
+            className="secondary cabActionBtn pappArenaCompareBtn"
+            data-arena-open-compare=""
+            onClick={() => onOpenCompare(compareTargetIds)}
+          >
+            <Columns2 size={13.5} />
+            {selectedCompareIds.length >= 2
+              ? local(
+                  `Compare Selected (${selectedCompareIds.length})`,
+                  `深度对比已选 (${selectedCompareIds.length})`,
+                )
+              : local(
+                  `Compare top ${compareTargetIds.length}`,
+                  `并排深度对比 (${compareTargetIds.length})`,
+                )}
+          </button>
+        )}
       </header>
 
-      <div className="pappArenaScroll">
-        <table className="pappArenaTable">
-          <thead>
-            <tr>
-              <th className="pappArenaDimCol">
-                {local("Dimension", "对比维度")}
-              </th>
-              {candidates.map((cand) => {
-                const title = cand.title || cand.name;
-                const isStarred = shortlistedIds.includes(cand.id);
-                return (
-                  <th key={cand.id} className="pappArenaCandCol">
-                    <div
-                      className="pappArenaCandHead"
-                      data-arena-candidate={cand.id}
-                      onClick={() => onOpenDetail(cand)}
-                    >
-                      <PAppCardMedia
-                        imageUrl={cand.imageUrl}
-                        title={title}
-                        compact
-                      />
-                      <div className="pappArenaCandInfo">
-                        <div className="pappArenaCandTop">
-                          <strong>{title}</strong>
-                          <button
-                            type="button"
-                            className={"cabStarBtn" + (isStarred ? " on" : "")}
-                            data-papp-shortlist-toggle={cand.id}
-                            aria-pressed={isStarred}
-                            aria-label={
-                              isStarred
-                                ? local("Remove from shortlist", "移出候选")
-                                : local("Add to shortlist", "加入候选")
-                            }
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onToggleShortlist(cand.id);
-                            }}
-                          >
-                            <Star
-                              size={13.5}
-                              fill={isStarred ? "currentColor" : "none"}
-                            />
-                          </button>
-                        </div>
-                        <span className="pappArenaCandCat">{cand.category}</span>
-                      </div>
-                    </div>
-                  </th>
-                );
-              })}
-            </tr>
-          </thead>
-          <tbody>
-            {block.dimensions.map((dim, rIdx) => (
-              <tr key={`${dim.label}-${rIdx}`}>
-                <th scope="row" className="pappArenaDimLabel">
-                  {dim.label}
-                </th>
-                {candidates.map((cand) => (
-                  <td key={cand.id} className="pappArenaCell">
-                    {dim.valuesByItemId[cand.id] || "—"}
-                  </td>
-                ))}
-              </tr>
-            ))}
+      {ratingDimensions.length > 0 && (
+        <div
+          className="pappArenaDimPills"
+          data-arena-dim-pills=""
+          role="group"
+          aria-label={local("Sort and highlight by dimension", "按维度排序并高亮领先项")}
+        >
+          <span className="pappArenaDimCaption">
+            {local("Rank by:", "按维度聚焦：")}
+          </span>
+          <button
+            type="button"
+            aria-pressed={activeSortDim === null}
+            data-arena-sort-dim="overall"
+            className={"pappDimPill" + (activeSortDim === null ? " on" : "")}
+            onClick={() => setActiveSortDim(null)}
+          >
+            {local("Overall", "综合推荐")}
+          </button>
+          {ratingDimensions.map((dim) => {
+            const on = activeSortDim === dim;
+            return (
+              <button
+                key={dim}
+                type="button"
+                aria-pressed={on}
+                data-arena-sort-dim={dim}
+                className={"pappDimPill" + (on ? " on" : "")}
+                onClick={() => setActiveSortDim(on ? null : dim)}
+              >
+                {dim}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
-            {metricLabels.map((mLabel) => (
-              <tr key={`score-${mLabel}`} className="pappArenaScoreRow">
-                <th scope="row" className="pappArenaDimLabel">
-                  {mLabel}
-                </th>
-                {candidates.map((cand) => {
-                  const found = cand.scoreMetrics?.find((s) => s.label === mLabel);
-                  if (!found) {
+      {/* Crafted Visual Candidate Cards Grid */}
+      <div className="pappArenaCardGrid" data-arena-cards="">
+        {candidates.map((cand, rankIdx) => {
+          const title = cand.title || cand.name;
+          const isStarred = shortlistedIds.includes(cand.id);
+          const isScenarioFocused =
+            Boolean(activeScenarioItemId) && activeScenarioItemId === cand.id;
+          const candRatings = ratingsByCandId.get(cand.id) ?? [];
+          const specs = cand.specs?.slice(0, 4) ?? [];
+          const primaryMetric = specs[0]?.value;
+          const specChips = primaryMetric ? specs.slice(1, 4) : specs;
+          const pros = dedupeProsAgainstContext(cand.pros, title, cand.bestFor, 2);
+          const primaryTradeoff = cand.tradeoffs?.[0]?.trim() || "";
+          const summary = sanitizeCardMicroCopy(
+            cand.summary || cand.highlights || "",
+            title,
+          );
+          const isTopInSortedDim =
+            Boolean(activeSortDim) &&
+            rankIdx === 0 &&
+            (candRatings.find((r) => r.dimension === activeSortDim)?.pct ?? 0) > 0;
+
+          return (
+            <article
+              key={cand.id}
+              className={
+                "pappArenaCard" +
+                (isScenarioFocused ? " scenarioFocused" : "") +
+                (isTopInSortedDim ? " dimLeader" : "") +
+                (isStarred ? " starred" : "")
+              }
+              data-arena-candidate={cand.id}
+              data-scenario-focused={isScenarioFocused ? "true" : undefined}
+              tabIndex={0}
+              onClick={() => onOpenDetail(cand)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onOpenDetail(cand);
+                }
+              }}
+            >
+              <PAppCardMedia
+                imageUrl={cand.imageUrl}
+                title={title}
+                compact
+              />
+
+              {(isScenarioFocused && activeScenarioLabel) || isTopInSortedDim ? (
+                <div className="pappScenarioFocusBanner">
+                  <Award size={12} />
+                  <span>
+                    {isScenarioFocused && activeScenarioLabel
+                      ? activeScenarioLabel
+                      : local(`#1 in ${activeSortDim}`, `${activeSortDim} 领先`)}
+                  </span>
+                </div>
+              ) : null}
+
+              <div className="pappArenaCardHead">
+                <div className="pappArenaCardTitleBlock">
+                  <h4>{title}</h4>
+                  <div className="pappArenaCardBadges">
+                    {cand.bestFor ? (
+                      <span className="pappBestForPill">{cand.bestFor}</span>
+                    ) : (
+                      <span className="cabBadge cat">{cand.category}</span>
+                    )}
+                  </div>
+                </div>
+                <div className="pappArenaCardHeadRight">
+                  {primaryMetric && (
+                    <span className="pappPrimaryMetricBadge">{primaryMetric}</span>
+                  )}
+                  <button
+                    type="button"
+                    className={"cabStarBtn" + (isStarred ? " on" : "")}
+                    data-papp-shortlist-toggle={cand.id}
+                    aria-pressed={isStarred}
+                    aria-label={
+                      isStarred
+                        ? local("Remove from compare shortlist", "移出对比候选")
+                        : local("Add to compare shortlist", "加入对比候选")
+                    }
+                    title={
+                      isStarred
+                        ? local("Selected for compare", "已选入对比")
+                        : local("Select for compare", "选入对比")
+                    }
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleShortlist(cand.id);
+                    }}
+                  >
+                    <Star size={14} fill={isStarred ? "currentColor" : "none"} />
+                  </button>
+                </div>
+              </div>
+
+              {specChips.length > 0 && (
+                <div className="pappSpecChips" data-arena-specs="">
+                  {specChips.map((sp, i) => (
+                    <span key={`${sp.label}-${i}`} className="pappSpecChip">
+                      <small>{sp.label}</small>
+                      <strong>{sp.value}</strong>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {candRatings.length > 0 && (
+                <div className="pappCardScoreBars pappArenaCardBars" data-arena-ratings="">
+                  {candRatings.slice(0, 4).map((r) => {
+                    const isFocusedDim = activeSortDim === r.dimension;
+                    const isRowBest =
+                      (topScoreByDim.get(r.dimension) ?? 0) === r.pct &&
+                      baseCandidates.length >= 2;
                     return (
-                      <td key={cand.id} className="pappArenaCell">
-                        —
-                      </td>
-                    );
-                  }
-                  const max =
-                    found.maxScore && found.maxScore > 0 ? found.maxScore : 100;
-                  const pct = Math.max(
-                    6,
-                    Math.min(100, Math.round((found.score / max) * 100)),
-                  );
-                  return (
-                    <td key={cand.id} className="pappArenaCell">
-                      <div className="pappArenaScoreBar">
+                      <div
+                        key={r.dimension}
+                        className={
+                          "pappMiniBarRow" +
+                          (isFocusedDim ? " focused" : "") +
+                          (isFocusedDim && isRowBest ? " leader" : "")
+                        }
+                      >
+                        <span className="pappMiniBarLabel">{r.dimension}</span>
                         <div className="pappMiniBarTrack">
                           <div
                             className="pappMiniBarFill"
-                            style={{ width: `${pct}%` }}
+                            style={{ width: `${r.pct}%` }}
                           />
                         </div>
-                        <strong>{found.valueLabel || `${found.score}`}</strong>
+                        <span className="pappMiniBarVal">{r.displayScore}</span>
                       </div>
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                    );
+                  })}
+                </div>
+              )}
+
+              {pros.length > 0 || primaryTradeoff ? (
+                <div className="pappProsTradeoffs" data-arena-pros-tradeoffs="">
+                  {pros.map((p, i) => (
+                    <div key={`p-${i}`} className="pappProLine">
+                      <Check size={12.5} strokeWidth={2.6} className="pappProIcon" />
+                      <span>{p}</span>
+                    </div>
+                  ))}
+                  {primaryTradeoff && (
+                    <div className="pappTradeoffLine">
+                      <AlertCircle size={12.5} className="pappTradeoffIcon" />
+                      <span>{primaryTradeoff}</span>
+                    </div>
+                  )}
+                </div>
+              ) : summary ? (
+                <p className="cabRecSummary">{summary}</p>
+              ) : null}
+
+              <div className="pappArenaCardFoot">
+                <button
+                  type="button"
+                  className={"pappArenaSelectPill" + (isStarred ? " on" : "")}
+                  aria-pressed={isStarred}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleShortlist(cand.id);
+                  }}
+                >
+                  {isStarred ? <Check size={11.5} /> : <Plus size={11.5} />}
+                  <span>
+                    {isStarred
+                      ? local("In compare", "已选对比")
+                      : local("Compare", "加入对比")}
+                  </span>
+                </button>
+                <span className="pappArenaDetailCue">
+                  {local("Details", "详情")}
+                  <ChevronRight size={12.5} />
+                </span>
+              </div>
+            </article>
+          );
+        })}
       </div>
+
+      {/* Compact Spec Matrix for block.dimensions */}
+      {block.dimensions.length > 0 && (
+        <div className="pappArenaMatrixWrap">
+          <div className="pappArenaScroll">
+            <table className="pappArenaTable">
+              <thead>
+                <tr>
+                  <th className="pappArenaDimCol">
+                    {local("Key Specs", "核心维度")}
+                  </th>
+                  {candidates.map((cand) => {
+                    const isFocused =
+                      Boolean(activeScenarioItemId) && activeScenarioItemId === cand.id;
+                    return (
+                      <th
+                        key={cand.id}
+                        className={
+                          "pappArenaCandCol" + (isFocused ? " scenarioCol" : "")
+                        }
+                      >
+                        <button
+                          type="button"
+                          className="pappArenaMatrixHeadBtn"
+                          onClick={() => onOpenDetail(cand)}
+                        >
+                          {cand.title || cand.name}
+                        </button>
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody>
+                {block.dimensions.map((dim, rIdx) => (
+                  <tr key={`${dim.label}-${rIdx}`}>
+                    <th scope="row" className="pappArenaDimLabel">
+                      {dim.label}
+                    </th>
+                    {candidates.map((cand) => {
+                      const isFocused =
+                        Boolean(activeScenarioItemId) &&
+                        activeScenarioItemId === cand.id;
+                      return (
+                        <td
+                          key={cand.id}
+                          className={
+                            "pappArenaCell" + (isFocused ? " scenarioCol" : "")
+                          }
+                        >
+                          {dim.valuesByItemId[cand.id] || "—"}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+
+                {!hasRichCardContent &&
+                  ratingDimensions.map((mLabel) => (
+                    <tr key={`score-${mLabel}`} className="pappArenaScoreRow">
+                      <th scope="row" className="pappArenaDimLabel">
+                        {mLabel}
+                      </th>
+                      {candidates.map((cand) => {
+                        const found = ratingsByCandId
+                          .get(cand.id)
+                          ?.find((s) => s.dimension === mLabel);
+                        if (!found) {
+                          return (
+                            <td key={cand.id} className="pappArenaCell">
+                              —
+                            </td>
+                          );
+                        }
+                        return (
+                          <td key={cand.id} className="pappArenaCell">
+                            <div className="pappArenaScoreBar">
+                              <div className="pappMiniBarTrack">
+                                <div
+                                  className="pappMiniBarFill"
+                                  style={{ width: `${found.pct}%` }}
+                                />
+                              </div>
+                              <strong>{found.displayScore}</strong>
+                            </div>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {block.verdict && (
         <div className="pappArenaVerdict" data-arena-verdict="">
@@ -1073,10 +1675,14 @@ export function PAppCompositionView({
   detailItemId,
   hoveredId,
   shortlistedIds,
+  activeScenarioLabel,
+  activeScenarioItemId,
   shortlistBarNode,
   onHover,
   onToggleShortlist,
   onOpenDetail,
+  onSelectScenario,
+  onOpenCompare,
 }: {
   composition: PAppComposition;
   research: CrossAppPrefetchedData;
@@ -1092,13 +1698,55 @@ export function PAppCompositionView({
   detailItemId?: string | null;
   hoveredId?: string;
   shortlistedIds: readonly string[];
+  activeScenarioLabel?: string | null;
+  activeScenarioItemId?: string | null;
   shortlistBarNode?: ReactNode;
   onHover: (id: string | undefined) => void;
   onToggleShortlist: (itemId: string) => void;
   onOpenDetail: (item: ResearchVenueRecommendation) => void;
+  onSelectScenario?: (pick: PAppScenarioPick | null) => void;
+  onOpenCompare?: (itemIds?: string[]) => void;
 }) {
   const [checklistFilters, setChecklistFilters] = useState<string[]>([]);
   const [focusedItemId, setFocusedItemId] = useState<string | undefined>();
+  const [localScenario, setLocalScenario] = useState<{
+    label: string;
+    itemId: string;
+  } | null>(null);
+
+  const effectiveScenarioLabel =
+    onSelectScenario !== undefined ? activeScenarioLabel ?? null : localScenario?.label ?? null;
+  const effectiveScenarioItemId =
+    onSelectScenario !== undefined ? activeScenarioItemId ?? null : localScenario?.itemId ?? null;
+
+  const handleSelectScenario = (pick: PAppScenarioPick | null) => {
+    if (onSelectScenario) {
+      onSelectScenario(pick);
+    } else {
+      setLocalScenario(
+        pick ? { label: pick.scenarioLabel, itemId: pick.entityId } : null,
+      );
+    }
+    setFocusedItemId(pick?.entityId);
+    onHover(pick?.entityId);
+  };
+
+  const scenarioPicks = useMemo(
+    () => resolveScenarioPicks(research, composition),
+    [research, composition],
+  );
+
+  const scenarioPicksNode =
+    scenarioPicks.length > 0 ? (
+      <ScenarioPicksStrip
+        picks={scenarioPicks}
+        allItems={allItems}
+        activeScenarioLabel={effectiveScenarioLabel}
+        activeScenarioItemId={effectiveScenarioItemId}
+        onSelectScenario={handleSelectScenario}
+        onOpenDetail={onOpenDetail}
+      />
+    ) : null;
 
   const toggleChecklistFilter = (label: string) => {
     setChecklistFilters((prev) =>
@@ -1206,6 +1854,9 @@ export function PAppCompositionView({
                 isZh={isZh}
                 isSelected={rec.id === effectiveSelectedId || rec.id === detailItemId}
                 isStarred={shortlistedIds.includes(rec.id)}
+                scenarioFocusLabel={
+                  effectiveScenarioItemId === rec.id ? effectiveScenarioLabel : null
+                }
                 featured={isBentoFeatured && idx === 0 && pool.length >= 2}
                 gallery={opts?.gallery}
                 onHover={onHover}
@@ -1265,8 +1916,11 @@ export function PAppCompositionView({
             block={block}
             allItems={allItems}
             shortlistedIds={shortlistedIds}
+            activeScenarioLabel={effectiveScenarioLabel}
+            activeScenarioItemId={effectiveScenarioItemId}
             onToggleShortlist={onToggleShortlist}
             onOpenDetail={onOpenDetail}
+            onOpenCompare={onOpenCompare}
           />
         );
       case "metric-bento":
@@ -1303,9 +1957,26 @@ export function PAppCompositionView({
     }
   };
 
-  const heroBlock = composition.blocks.find(
+  const explicitHeroBlock = composition.blocks.find(
     (b): b is PAppHeroSpotlightBlock => b.type === "hero-spotlight",
   );
+  const rawTakeaway = isZh
+    ? research.takeawayZh || research.takeawayEn
+    : research.takeawayEn || research.takeawayZh;
+  const fallbackInsight =
+    rawTakeaway && !isPromptEchoText(rawTakeaway, research.query)
+      ? rawTakeaway
+      : "";
+  const heroBlock: PAppHeroSpotlightBlock | undefined =
+    explicitHeroBlock ??
+    (headline || research.weather || fallbackInsight
+      ? {
+          type: "hero-spotlight",
+          id: "hero-auto",
+          title: headline,
+          insight: fallbackInsight,
+        }
+      : undefined);
   const mapBlock = composition.blocks.find(
     (b): b is PAppSpatialMapBlock => b.type === "spatial-map",
   );
@@ -1324,6 +1995,7 @@ export function PAppCompositionView({
     return (
       <div className="pappTopoContainer pappTopoSplit">
         {heroBlock && renderGenericBlock(heroBlock)}
+        {scenarioPicksNode}
         {shortlistBarNode}
         <div className="cabSplitLayout pappSplitWorkbench">
           <div className="cabCardsPane pappSplitLeft">
@@ -1350,6 +2022,7 @@ export function PAppCompositionView({
     return (
       <div className="pappTopoContainer pappTopoBento">
         {heroBlock && renderGenericBlock(heroBlock)}
+        {scenarioPicksNode}
         {topAuxBlocks.length > 0 && (
           <div
             className={
@@ -1367,14 +2040,34 @@ export function PAppCompositionView({
 
   // Topology 3: comparison-arena (PK arena promoted to main stage)
   if (composition.layoutTopology === "comparison-arena") {
-    const arenaBlocks = nonHeroBlocks.filter((b) => b.type === "comparison-arena");
-    const metricBlocks = nonHeroBlocks.filter((b) => b.type === "metric-bento");
-    const restBlocks = nonHeroBlocks.filter(
-      (b) => b.type !== "comparison-arena" && b.type !== "metric-bento",
+    const arenaBlocks = nonHeroBlocks.filter(
+      (b): b is PAppComparisonArenaBlock => b.type === "comparison-arena",
     );
+    const arenaCoveredIds = new Set<string>();
+    for (const ab of arenaBlocks) {
+      const covered =
+        ab.itemIds && ab.itemIds.length >= 2
+          ? ab.itemIds
+          : allItems.slice(0, 4).map((x) => x.id);
+      for (const cid of covered) arenaCoveredIds.add(cid);
+    }
+    const metricBlocks = nonHeroBlocks.filter((b) => b.type === "metric-bento");
+    const restBlocks = nonHeroBlocks
+      .filter((b) => b.type !== "comparison-arena" && b.type !== "metric-bento")
+      .map((b) => {
+        if (b.type !== "visual-card-catalog" || arenaCoveredIds.size === 0) return b;
+        const poolIds = b.itemIds?.length
+          ? b.itemIds
+          : visibleItems.map((it) => it.id);
+        const remainingIds = poolIds.filter((id) => !arenaCoveredIds.has(id));
+        if (remainingIds.length === 0) return null;
+        return { ...b, itemIds: remainingIds };
+      })
+      .filter((b): b is NonNullable<typeof b> => b !== null);
     return (
       <div className="pappTopoContainer pappTopoArena">
         {heroBlock && renderGenericBlock(heroBlock)}
+        {scenarioPicksNode}
         {arenaBlocks.map((b) => renderGenericBlock(b))}
         {metricBlocks.map((b) => renderGenericBlock(b))}
         {shortlistBarNode}
@@ -1388,6 +2081,7 @@ export function PAppCompositionView({
     return (
       <div className="pappTopoContainer pappTopoGallery">
         {heroBlock && renderGenericBlock(heroBlock)}
+        {scenarioPicksNode}
         {shortlistBarNode}
         {nonHeroBlocks.map((b) => renderGenericBlock(b, { gallery: true }))}
       </div>
@@ -1407,6 +2101,7 @@ export function PAppCompositionView({
   return (
     <div className="pappTopoContainer pappTopoJourney">
       {heroBlock && renderGenericBlock(heroBlock)}
+      {scenarioPicksNode}
       {(timelineBlocks.length > 0 || companionBlock) && (
         <div
           className={

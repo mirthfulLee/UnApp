@@ -114,7 +114,7 @@ import {
   isExplicitCompanionShellUrl,
   readCompanionBootMeta,
   stripUrlPairTicket,
-} from "./companionClient";
+} from "./companionBoot";
 import {
   getActiveDesktopLink,
   setActiveDesktopLink,

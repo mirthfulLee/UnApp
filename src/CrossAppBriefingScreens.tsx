@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
+  AlertCircle,
+  Award,
   Bike,
   BookOpen,
   Car,
+  Check,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -43,6 +46,72 @@ function envLabelOf(item: ResearchVenueRecommendation): string | null {
   if (env === "outdoor") return local("Outdoor", "户外");
   if (env === "mixed") return local("Mixed", "室内外");
   return null;
+}
+
+type ScreenRatingRow = {
+  dimension: string;
+  score: number;
+  maxScore: number;
+  pct: number;
+  displayScore: string;
+  note?: string;
+};
+
+function screenRatingsOf(item: ResearchVenueRecommendation): ScreenRatingRow[] {
+  if (Array.isArray(item.ratings) && item.ratings.length > 0) {
+    return item.ratings
+      .filter((r) => r && r.dimension && typeof r.score === "number" && r.score > 0)
+      .slice(0, 5)
+      .map((r) => {
+        const max =
+          typeof r.maxScore === "number" && Number.isFinite(r.maxScore) && r.maxScore > 0
+            ? r.maxScore
+            : r.score <= 5
+              ? 5
+              : r.score <= 10
+                ? 10
+                : 100;
+        const pct = Math.max(6, Math.min(100, Math.round((r.score / max) * 100)));
+        const scoreStr = Number.isInteger(r.score) ? String(r.score) : r.score.toFixed(1);
+        const displayScore =
+          max === 100 ? `${Math.round(r.score)}` : `${scoreStr}/${max}`;
+        return {
+          dimension: r.dimension,
+          score: r.score,
+          maxScore: max,
+          pct,
+          displayScore,
+          ...(r.note ? { note: r.note } : {}),
+        };
+      });
+  }
+  if (Array.isArray(item.scoreMetrics) && item.scoreMetrics.length > 0) {
+    return item.scoreMetrics
+      .filter((m) => m && m.label && typeof m.score === "number" && m.score > 0)
+      .slice(0, 5)
+      .map((m) => {
+        const max =
+          typeof m.maxScore === "number" && Number.isFinite(m.maxScore) && m.maxScore > 0
+            ? m.maxScore
+            : m.score <= 5
+              ? 5
+              : m.score <= 10
+                ? 10
+                : 100;
+        const pct = Math.max(6, Math.min(100, Math.round((m.score / max) * 100)));
+        const scoreStr = Number.isInteger(m.score) ? String(m.score) : m.score.toFixed(1);
+        const displayScore =
+          m.valueLabel || (max === 100 ? `${Math.round(m.score)}` : `${scoreStr}/${max}`);
+        return {
+          dimension: m.label,
+          score: m.score,
+          maxScore: max,
+          pct,
+          displayScore,
+        };
+      });
+  }
+  return [];
 }
 
 export function CrossAppDetailScreen({
@@ -94,6 +163,10 @@ export function CrossAppDetailScreen({
     setPhotoDismissed(false);
   }, [resolvedPhoto]);
   const showDetailPhoto = Boolean(resolvedPhoto && !photoDismissed);
+  const ratings = useMemo(() => screenRatingsOf(item), [item]);
+  const specs = item.specs?.slice(0, 4) ?? [];
+  const pros = item.pros?.filter((p) => p.trim().length > 0) ?? [];
+  const tradeoffs = item.tradeoffs?.filter((t) => t.trim().length > 0) ?? [];
 
   return (
     <article
@@ -108,16 +181,26 @@ export function CrossAppDetailScreen({
             <h2>{title}</h2>
             <span className="cabBadge cat">{item.category}</span>
           </div>
-          <div className="cabBadgeRow">
-            {distLabel && (
-              <span className="cabBadge dist">
-                <MapPin size={12} />
-                {distLabel}
-              </span>
-            )}
-            {envLabel && <span className="cabBadge env">{envLabel}</span>}
-            {fitLabel && <span className="cabBadge fit">{fitLabel}</span>}
-          </div>
+          {(item.bestFor || distLabel || envLabel || fitLabel) && (
+            <div className="cabBadgeRow">
+              {item.bestFor && (
+                <span className="cabBadge bestFor">
+                  <Award size={12} />
+                  {item.bestFor}
+                </span>
+              )}
+              {distLabel && (
+                <span className="cabBadge dist">
+                  <MapPin size={12} />
+                  {distLabel}
+                </span>
+              )}
+              {envLabel && <span className="cabBadge env">{envLabel}</span>}
+              {fitLabel && fitLabel !== item.bestFor && (
+                <span className="cabBadge fit">{fitLabel}</span>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="cabScreenHeaderActions">
@@ -188,6 +271,74 @@ export function CrossAppDetailScreen({
         )}
         <p className="cabDetailLead">{summary}</p>
 
+        {specs.length > 0 && (
+          <div className="cabDetailSection" data-detail-specs="">
+            <h3>{local("Key Specifications", "核心参数")}</h3>
+            <div className="cabDetailSpecsGrid">
+              {specs.map((sp, i) => (
+                <div key={`${sp.label}-${i}`} className="cabDetailSpecCard">
+                  <span className="cabDetailSpecLabel">{sp.label}</span>
+                  <strong className="cabDetailSpecValue">{sp.value}</strong>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {ratings.length > 0 && (
+          <div className="cabDetailSection" data-detail-ratings="">
+            <h3>{local("Dimension Scores", "多维度评分")}</h3>
+            <div className="cabDetailRatingsList">
+              {ratings.map((r) => (
+                <div key={r.dimension} className="cabDetailRatingRow">
+                  <div className="cabDetailRatingTop">
+                    <span className="cabDetailRatingDim">{r.dimension}</span>
+                    <strong className="cabDetailRatingScore">{r.displayScore}</strong>
+                  </div>
+                  <div className="cabDetailRatingTrack">
+                    <div
+                      className="cabDetailRatingFill"
+                      style={{ width: `${r.pct}%` }}
+                    />
+                  </div>
+                  {r.note && <small className="cabDetailRatingNote">{r.note}</small>}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {(pros.length > 0 || tradeoffs.length > 0) && (
+          <div className="cabDetailProsGrid" data-detail-pros-tradeoffs="">
+            {pros.length > 0 && (
+              <div className="cabDetailProBox">
+                <h4>{local("Strengths", "核心优势")}</h4>
+                <ul>
+                  {pros.map((p, i) => (
+                    <li key={i}>
+                      <Check size={13.5} strokeWidth={2.5} className="cabProIcon" />
+                      <span>{p}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {tradeoffs.length > 0 && (
+              <div className="cabDetailTradeoffBox">
+                <h4>{local("Trade-offs to Note", "需要注意的取舍")}</h4>
+                <ul>
+                  {tradeoffs.map((t, i) => (
+                    <li key={i}>
+                      <AlertCircle size={13.5} className="cabTradeoffIcon" />
+                      <span>{t}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+
         {item.tags && item.tags.length > 0 && (
           <div className="cabTagRow">
             {item.tags.map((tag) => (
@@ -250,14 +401,20 @@ export function CrossAppDetailScreen({
             data-papp-ask-pa={item.id}
             onClick={() =>
               onAskPa(
-                isZh
-                  ? `围绕「${title}」帮我继续安排前后衔接的玩法、用餐或交通建议`
-                  : `Build a detailed mini-plan around "${title}" with timing, food, and transit tips`,
+                hasCoord && hasAnchor
+                  ? isZh
+                    ? `围绕「${title}」帮我继续安排前后衔接的玩法、用餐或交通建议`
+                    : `Build a detailed mini-plan around "${title}" with timing, nearby stops, and transit tips`
+                  : isZh
+                    ? `围绕「${title}」帮我做更深入的细节分析、选购/使用建议或替代方案对比`
+                    : `Dive deeper into "${title}" with practical setup advice, caveats, and closest alternatives`,
               )
             }
           >
             <Sparkles size={14} />
-            {local("Ask PA to plan around this", "让 PA 围绕此项继续安排")}
+            {hasCoord && hasAnchor
+              ? local("Ask PA to plan around this", "让 PA 围绕此项继续安排")
+              : local("Ask PA to dive deeper", "让 PA 深入分析此项")}
           </button>
         )}
         {hasCoord && hasAnchor && (
@@ -600,6 +757,58 @@ export function CrossAppCompareScreen({
     .filter((d): d is number => typeof d === "number" && Number.isFinite(d));
   const minDist = distances.length ? Math.min(...distances) : null;
 
+  const hasSpatial = useMemo(
+    () =>
+      items.some(
+        (x) =>
+          typeof x.distanceKm === "number" ||
+          typeof x.lat === "number" ||
+          Boolean(x.proximityLabelZh || x.proximityLabelEn) ||
+          Boolean(x.indoorOutdoor) ||
+          Boolean(x.weatherFitZh || x.weatherFitEn),
+      ),
+    [items],
+  );
+
+  const ratingsMap = useMemo(() => {
+    const map = new Map<string, ScreenRatingRow[]>();
+    for (const item of items) {
+      map.set(item.id, screenRatingsOf(item));
+    }
+    return map;
+  }, [items]);
+
+  const specLabels = useMemo(() => {
+    const names = new Set<string>();
+    for (const item of items) {
+      for (const sp of item.specs ?? []) {
+        if (sp.label) names.add(sp.label);
+      }
+    }
+    return Array.from(names).slice(0, 6);
+  }, [items]);
+
+  const ratingDims = useMemo(() => {
+    const names = new Set<string>();
+    for (const item of items) {
+      for (const r of ratingsMap.get(item.id) ?? []) {
+        names.add(r.dimension);
+      }
+    }
+    return Array.from(names).slice(0, 6);
+  }, [items, ratingsMap]);
+
+  const hasProsOrTradeoffs = useMemo(
+    () =>
+      items.some(
+        (x) => (x.pros && x.pros.length > 0) || (x.tradeoffs && x.tradeoffs.length > 0),
+      ),
+    [items],
+  );
+
+  const useStructuredMatrix =
+    specLabels.length > 0 || ratingDims.length > 0 || hasProsOrTradeoffs;
+
   return (
     <section
       className="cabScreen cabCompareScreen"
@@ -619,10 +828,15 @@ export function CrossAppCompareScreen({
             </h2>
           </div>
           <p className="cabScreenSubtitle">
-            {local(
-              "Compare distance, setting, context suitability, and highlights side by side.",
-              "从距离耗时、室内外场景、适配度与核心亮点横向对比，点击即可进入详情或路线。",
-            )}
+            {useStructuredMatrix && !hasSpatial
+              ? local(
+                  "Compare specs, dimension scores, strengths, and trade-offs side by side.",
+                  "从核心参数、维度评分、优势与取舍并排对比，点击可进入详情页。",
+                )
+              : local(
+                  "Compare key metrics, suitability, and highlights side by side.",
+                  "从关键指标、场景适配与核心亮点横向对比，点击即可进入详情。",
+                )}
           </p>
         </div>
         {onAskPa && items.length >= 2 && (
@@ -631,14 +845,18 @@ export function CrossAppCompareScreen({
             className="primary cabActionBtn"
             onClick={() =>
               onAskPa(
-                isZh
-                  ? `请对比我选中的 ${items.map((x) => x.title || x.name).join("、")}，给出推荐顺序和顺路安排`
-                  : `Compare my selected picks (${items.map((x) => x.title || x.name).join(", ")}) and recommend the best order`,
+                hasSpatial
+                  ? isZh
+                    ? `请对比我选中的 ${items.map((x) => x.title || x.name).join("、")}，给出推荐顺序和顺路安排`
+                    : `Compare my selected picks (${items.map((x) => x.title || x.name).join(", ")}) and recommend the best order`
+                  : isZh
+                    ? `请深度对比我选中的 ${items.map((x) => x.title || x.name).join("、")}，帮我做出最终取舍建议`
+                    : `Compare my selected picks (${items.map((x) => x.title || x.name).join(", ")}) and recommend the best final choice`,
               )
             }
           >
             <Send size={13.5} />
-            {local("Ask PA to rank & plan", "让 PA 综合排序并编排")}
+            {local("Ask PA to rank & advise", "让 PA 综合排序并建议")}
           </button>
         )}
       </header>
@@ -648,10 +866,235 @@ export function CrossAppCompareScreen({
           <Compass size={20} color="var(--sub)" />
           <p>
             {local(
-              "Star at least 2 items to compare them side by side.",
-              "请至少收藏 2 个候选项以进行横向对比。",
+              "Select at least 2 items to compare them side by side.",
+              "请至少选择 2 个候选项以进行横向对比。",
             )}
           </p>
+        </div>
+      ) : useStructuredMatrix ? (
+        <div className="cabCompareMatrixWrap" data-compare-matrix="">
+          <table className="cabCompareTable">
+            <thead>
+              <tr>
+                <th className="cabCompareDimCol">
+                  {local("Criteria", "对比维度")}
+                </th>
+                {items.map((item) => {
+                  const title = item.title || item.name;
+                  const isStarred = shortlistedIds.includes(item.id);
+                  const hasCoord =
+                    typeof item.lat === "number" && typeof item.lng === "number";
+                  return (
+                    <th
+                      key={item.id}
+                      className="cabCompareItemCol"
+                      data-compare-item={item.id}
+                    >
+                      <div className="cabCompareColHead">
+                        <div>
+                          <h3>{title}</h3>
+                          <div className="cabBadgeRow">
+                            {item.bestFor ? (
+                              <span className="cabBadge bestFor">{item.bestFor}</span>
+                            ) : (
+                              <span className="cabBadge cat">{item.category}</span>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className={"cabStarBtn" + (isStarred ? " on" : "")}
+                          aria-label={
+                            isStarred
+                              ? local("Remove from shortlist", "移出候选")
+                              : local("Add to shortlist", "加入候选")
+                          }
+                          onClick={() => onToggleShortlist(item.id)}
+                        >
+                          <Star size={14.5} fill={isStarred ? "currentColor" : "none"} />
+                        </button>
+                      </div>
+                      <div className="cabCompareHeadActions">
+                        <button
+                          type="button"
+                          className="secondary cabActionBtn"
+                          data-papp-compare-detail={item.id}
+                          onClick={() => onOpenDetail(item)}
+                        >
+                          {local("Details →", "详情 →")}
+                        </button>
+                        {hasCoord && hasAnchor && (
+                          <button
+                            type="button"
+                            className="secondary cabActionBtn"
+                            data-papp-compare-route={item.id}
+                            onClick={() => onOpenRoute(item)}
+                          >
+                            <Route size={13} />
+                            {local("Route →", "路线 →")}
+                          </button>
+                        )}
+                      </div>
+                    </th>
+                  );
+                })}
+              </tr>
+            </thead>
+            <tbody>
+              {specLabels.map((label) => (
+                <tr key={`spec-${label}`}>
+                  <th scope="row" className="cabCompareDimLabel">
+                    {label}
+                  </th>
+                  {items.map((item) => {
+                    const found = item.specs?.find((s) => s.label === label);
+                    return (
+                      <td key={item.id} className="cabCompareValCell">
+                        <strong>{found?.value || "—"}</strong>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+
+              {ratingDims.map((dim) => {
+                let bestPct = -1;
+                for (const item of items) {
+                  const found = ratingsMap.get(item.id)?.find((r) => r.dimension === dim);
+                  if (found && found.pct > bestPct) bestPct = found.pct;
+                }
+                return (
+                  <tr key={`rating-${dim}`} className="cabCompareRatingRow">
+                    <th scope="row" className="cabCompareDimLabel">
+                      {dim}
+                    </th>
+                    {items.map((item) => {
+                      const found = ratingsMap
+                        .get(item.id)
+                        ?.find((r) => r.dimension === dim);
+                      if (!found) {
+                        return (
+                          <td key={item.id} className="cabCompareValCell">
+                            —
+                          </td>
+                        );
+                      }
+                      const isWinner = bestPct > 0 && found.pct === bestPct;
+                      return (
+                        <td
+                          key={item.id}
+                          className={
+                            "cabCompareValCell" + (isWinner ? " winner" : "")
+                          }
+                          data-compare-winner={isWinner ? "true" : undefined}
+                        >
+                          <div className="cabCompareBarCell">
+                            <div className="cabCompareBarTop">
+                              <strong>{found.displayScore}</strong>
+                              {isWinner && (
+                                <span className="cabWinnerChip">
+                                  <Award size={11} />
+                                  {local("Best", "领先")}
+                                </span>
+                              )}
+                            </div>
+                            <div className="cabDetailRatingTrack">
+                              <div
+                                className="cabDetailRatingFill"
+                                style={{ width: `${found.pct}%` }}
+                              />
+                            </div>
+                            {found.note && (
+                              <small className="cabCompareBarNote">{found.note}</small>
+                            )}
+                          </div>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+
+              {hasProsOrTradeoffs && (
+                <>
+                  <tr>
+                    <th scope="row" className="cabCompareDimLabel">
+                      {local("Strengths", "核心优势")}
+                    </th>
+                    {items.map((item) => (
+                      <td key={item.id} className="cabCompareValCell">
+                        {item.pros && item.pros.length > 0 ? (
+                          <ul className="cabCompareProList">
+                            {item.pros.slice(0, 3).map((p, i) => (
+                              <li key={i}>
+                                <Check size={12.5} strokeWidth={2.6} className="cabProIcon" />
+                                <span>{p}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                  <tr>
+                    <th scope="row" className="cabCompareDimLabel">
+                      {local("Trade-offs", "主要取舍")}
+                    </th>
+                    {items.map((item) => (
+                      <td key={item.id} className="cabCompareValCell">
+                        {item.tradeoffs && item.tradeoffs.length > 0 ? (
+                          <ul className="cabCompareTradeoffList">
+                            {item.tradeoffs.slice(0, 2).map((t, i) => (
+                              <li key={i}>
+                                <AlertCircle size={12.5} className="cabTradeoffIcon" />
+                                <span>{t}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                </>
+              )}
+
+              {hasSpatial && (
+                <tr>
+                  <th scope="row" className="cabCompareDimLabel">
+                    {local("Distance & travel", "距离与耗时")}
+                  </th>
+                  {items.map((item) => {
+                    const distLabel = isZh
+                      ? item.proximityLabelZh
+                      : item.proximityLabelEn;
+                    const isNearest =
+                      minDist !== null &&
+                      typeof item.distanceKm === "number" &&
+                      item.distanceKm === minDist;
+                    return (
+                      <td key={item.id} className="cabCompareValCell">
+                        <span>
+                          {distLabel ||
+                            (typeof item.distanceKm === "number"
+                              ? `${item.distanceKm} km`
+                              : "—")}
+                        </span>
+                        {isNearest && (
+                          <span className="cabBadge fit" style={{ marginLeft: 6 }}>
+                            {local("Nearest", "最近")}
+                          </span>
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              )}
+            </tbody>
+          </table>
         </div>
       ) : (
         <div className="cabCompareGrid">
@@ -660,7 +1103,7 @@ export function CrossAppCompareScreen({
             const distLabel = isZh ? item.proximityLabelZh : item.proximityLabelEn;
             const fitLabel =
               item.contextFit || (isZh ? item.weatherFitZh : item.weatherFitEn);
-            const envLabel = envLabelOf(item) ?? local("General", "通用");
+            const envLabel = envLabelOf(item);
             const isNearest =
               minDist !== null &&
               typeof item.distanceKm === "number" &&
@@ -702,23 +1145,29 @@ export function CrossAppCompareScreen({
                 </div>
 
                 <dl className="cabCompareMatrix">
-                  <div>
-                    <dt>{local("Distance & travel", "距离与耗时")}</dt>
-                    <dd>
-                      {distLabel ||
-                        (typeof item.distanceKm === "number"
-                          ? `${item.distanceKm} km`
-                          : "—")}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>{local("Setting", "室内外场景")}</dt>
-                    <dd>{envLabel}</dd>
-                  </div>
-                  <div>
-                    <dt>{local("Context fit", "天气 / 场景适配")}</dt>
-                    <dd>{fitLabel || "—"}</dd>
-                  </div>
+                  {hasSpatial && (
+                    <div>
+                      <dt>{local("Distance & travel", "距离与耗时")}</dt>
+                      <dd>
+                        {distLabel ||
+                          (typeof item.distanceKm === "number"
+                            ? `${item.distanceKm} km`
+                            : "—")}
+                      </dd>
+                    </div>
+                  )}
+                  {envLabel && (
+                    <div>
+                      <dt>{local("Setting", "室内外场景")}</dt>
+                      <dd>{envLabel}</dd>
+                    </div>
+                  )}
+                  {fitLabel && (
+                    <div>
+                      <dt>{local("Context fit", "场景适配")}</dt>
+                      <dd>{fitLabel}</dd>
+                    </div>
+                  )}
                   {item.bestTime && (
                     <div>
                       <dt>{local("Best time", "建议时段")}</dt>

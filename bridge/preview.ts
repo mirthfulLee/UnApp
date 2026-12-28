@@ -1818,7 +1818,7 @@ export const privateBridge: Plugin = {
                 },
               });
               slotRelease = lease.release;
-              armExecutionTimeout(90_000);
+              armExecutionTimeout(150_000);
 
               // Dual-Actor Follow-Up Actuation on Active PApp (same-phase refine only)
               if (provider.id !== "demo-stream" && shouldActuateActivePApp(cmd)) {
@@ -2492,7 +2492,7 @@ export const privateBridge: Plugin = {
             ...(reflecting ? { maxConcurrent: 1 } : {}),
             signal: controller.signal,
           });
-          armExecutionTimeout(90_000);
+          armExecutionTimeout(150_000);
           try {
           let research: CrossAppResearchResult | null = null;
           if (

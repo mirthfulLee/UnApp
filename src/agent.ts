@@ -528,7 +528,7 @@ export class LocalAgent extends AbstractAgent {
           const value = await post(
             "intent",
             data,
-            AbortSignal.any([controller.signal, AbortSignal.timeout(95000)]),
+            AbortSignal.any([controller.signal, AbortSignal.timeout(160000)]),
             this.flight?.id,
           );
           if (controller.signal.aborted) return { aborted: true as const };
@@ -676,7 +676,7 @@ export class LocalAgent extends AbstractAgent {
                 ...(session.progressLabel ? { progressLabel: session.progressLabel } : {}),
               });
             },
-            AbortSignal.any([controller.signal, AbortSignal.timeout(95000)]),
+            AbortSignal.any([controller.signal, AbortSignal.timeout(160000)]),
             metricId,
             streamQuery,
           );

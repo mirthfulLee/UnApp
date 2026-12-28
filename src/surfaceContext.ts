@@ -97,6 +97,13 @@ export const pappSurfaceStateSchema = z.strictObject({
   activeDetailItem: z
     .strictObject({ id: pappIdSchema, title: pappTitleSchema })
     .nullable(),
+  activeScenario: z
+    .strictObject({
+      label: pappTitleSchema,
+      itemId: pappIdSchema,
+    })
+    .nullable()
+    .optional(),
   activeRoute: z
     .strictObject({
       screen: safeIdSchema(32, /^[a-z][a-zA-Z0-9_-]{0,31}$/),
@@ -383,11 +390,26 @@ function buildPAppSurfaceState(
         }
       : undefined;
 
+  const scenarioRec = interaction.activeScenarioItemId
+    ? idToRec.get(interaction.activeScenarioItemId)
+    : undefined;
+  const activeScenario =
+    interaction.activeScenarioLabel && interaction.activeScenarioItemId
+      ? {
+          label: redactSensitiveText(interaction.activeScenarioLabel, 48) || "Scenario",
+          itemId: safeRecId(
+            scenarioRec?.id ?? interaction.activeScenarioItemId,
+            0,
+          ),
+        }
+      : undefined;
+
   return {
     sortBy: redactSensitiveText(interaction.sortBy || "recommended", 32) || "recommended",
     viewMode: interaction.viewMode,
     shortlistedItems,
     activeDetailItem,
+    ...(activeScenario ? { activeScenario } : {}),
     activeRoute,
     ...(anchor ? { anchor } : {}),
     allItemsOutline,

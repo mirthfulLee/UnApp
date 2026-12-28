@@ -301,6 +301,8 @@ export type PAppInteractionState = {
   activeDetailItemId: string | null;
   activeRoute: { itemId: string; mode: PAppTravelMode } | null;
   routeHistory?: PAppRouteHistory;
+  activeScenarioLabel?: string | null;
+  activeScenarioItemId?: string | null;
   lastPaActionSummary?: string;
   lastPaActionAt?: string;
 };
@@ -393,6 +395,12 @@ export function defaultPAppInteractionState(
     activeDetailItemId: existing?.activeDetailItemId ?? null,
     activeRoute: existing?.activeRoute ? { ...existing.activeRoute } : null,
     routeHistory,
+    ...(existing?.activeScenarioLabel
+      ? { activeScenarioLabel: existing.activeScenarioLabel }
+      : {}),
+    ...(existing?.activeScenarioItemId
+      ? { activeScenarioItemId: existing.activeScenarioItemId }
+      : {}),
     ...(existing?.lastPaActionSummary
       ? { lastPaActionSummary: existing.lastPaActionSummary }
       : {}),

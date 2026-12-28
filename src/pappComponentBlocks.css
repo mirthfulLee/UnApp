@@ -1157,3 +1157,566 @@
     min-width: 340px;
   }
 }
+
+/* ==========================================================================
+   Phase 21B: Scenario Quick-Picks Bento, Rich Visual Comparison Arena Cards,
+   Spec Chips, Multi-Dimension Score Bars & Strengths/Trade-offs
+   ========================================================================== */
+
+/* 11. Interactive Scenario Quick-Picks Bento Strip */
+.pappScenarioSection {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pappScenarioHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.pappScenarioHeading {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  letter-spacing: -0.01em;
+}
+
+.pappScenarioActiveBar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pappScenarioActivePill {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--papp-chip-bg, rgba(17, 129, 106, 0.11));
+  color: var(--papp-chip-ink, var(--ink));
+}
+
+.pappScenarioGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+
+.pappScenarioCard {
+  position: relative;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface, #ffffff);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  cursor: pointer;
+  min-width: 0;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.14s ease,
+    background 0.16s ease;
+}
+
+.pappScenarioCard:hover {
+  border-color: var(--papp-accent-border, var(--line));
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
+}
+
+.pappScenarioCard.active {
+  border-color: var(--papp-accent, #11816a);
+  background: color-mix(in srgb, var(--papp-accent, #11816a) 6%, var(--surface, #ffffff));
+  box-shadow: 0 0 0 2px var(--papp-accent-soft, rgba(17, 129, 106, 0.14)),
+    0 8px 20px rgba(15, 23, 42, 0.06);
+}
+
+.pappScenarioCardTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pappScenarioBadge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2.5px 8.5px;
+  border-radius: 999px;
+  background: var(--papp-chip-bg, rgba(17, 129, 106, 0.11));
+  color: var(--papp-chip-ink, #0b523f);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.pappScenarioFocusedDot {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--papp-accent, #11816a);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.pappScenarioWinnerRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.pappScenarioEntity {
+  font-size: 14.5px;
+  font-weight: 750;
+  color: var(--ink);
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.pappScenarioMetric {
+  font-size: 11.5px;
+  font-weight: 650;
+  padding: 2px 7.5px;
+  border-radius: 7px;
+  background: var(--soft, #f4f7f6);
+  border: 1px solid var(--line);
+  color: var(--papp-accent-strong, var(--ink));
+  font-variant-numeric: tabular-nums;
+  max-width: 100%;
+}
+
+.pappScenarioVerdict {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.48;
+  color: var(--sub);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.pappScenarioFooter {
+  margin-top: auto;
+  padding-top: 2px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.pappScenarioDetailBtn {
+  border: none;
+  background: transparent;
+  color: var(--papp-accent-strong, #11816a);
+  font-size: 11.5px;
+  font-weight: 650;
+  padding: 2px 4px;
+  min-height: 22px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+}
+
+.pappScenarioDetailBtn:hover {
+  background: var(--papp-accent-soft, rgba(17, 129, 106, 0.08));
+}
+
+/* 12. Structured Card Elements: Positioning Pill, Primary Metric, Spec Chips, Pros & Trade-offs */
+.pappScenarioFocusBanner {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2.5px 8.5px;
+  border-radius: 999px;
+  background: var(--papp-accent, #11816a);
+  color: #ffffff;
+}
+
+.pappVisualCard.scenarioFocused,
+.pappArenaCard.scenarioFocused {
+  border-color: var(--papp-accent, #11816a);
+  box-shadow: 0 0 0 2.5px var(--papp-accent-soft, rgba(17, 129, 106, 0.18)),
+    0 10px 24px rgba(15, 23, 42, 0.08);
+}
+
+.pappBestForPill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11.5px;
+  font-weight: 650;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--papp-chip-bg, rgba(17, 129, 106, 0.11));
+  color: var(--papp-chip-ink, #0b523f);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.pappPrimaryMetricBadge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12.5px;
+  font-weight: 750;
+  padding: 2.5px 8.5px;
+  border-radius: 8px;
+  background: var(--papp-accent-soft, rgba(17, 129, 106, 0.1));
+  border: 1px solid var(--papp-accent-border, rgba(17, 129, 106, 0.22));
+  color: var(--papp-accent-strong, #0a5643);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pappSpecChips {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(84px, 100%), 1fr));
+  gap: 6px;
+}
+
+.pappSpecChip {
+  display: grid;
+  gap: 1px;
+  padding: 6px 8.5px;
+  border-radius: 9px;
+  background: var(--soft, #f6f8f8);
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+
+.pappSpecChip small {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pappSpecChip strong {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* Enhanced Score Bar Gradient & Active Dimension Highlight */
+.pappMiniBarRow {
+  grid-template-columns: minmax(76px, 0.9fr) minmax(56px, 1.1fr) auto;
+}
+
+.pappMiniBarLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pappMiniBarFill {
+  background: linear-gradient(
+    90deg,
+    var(--papp-accent, #11816a) 0%,
+    color-mix(in srgb, var(--papp-accent, #11816a) 72%, #60a5fa) 100%
+  );
+}
+
+.pappMiniBarRow.focused {
+  padding: 3px 6px;
+  margin: 0 -6px;
+  border-radius: 7px;
+  background: var(--papp-accent-soft, rgba(17, 129, 106, 0.09));
+}
+
+.pappMiniBarRow.focused .pappMiniBarLabel,
+.pappMiniBarRow.focused .pappMiniBarVal {
+  color: var(--papp-accent-strong, var(--ink));
+  font-weight: 700;
+}
+
+.pappProsTradeoffs {
+  display: grid;
+  gap: 4.5px;
+  padding-top: 2px;
+  font-size: 12px;
+  line-height: 1.42;
+}
+
+.pappProLine,
+.pappTradeoffLine {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pappProLine span {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.pappProIcon {
+  color: #109264;
+  flex: none;
+  margin-top: 2px;
+}
+
+.pappTradeoffLine span {
+  color: var(--sub);
+  overflow-wrap: anywhere;
+}
+
+.pappTradeoffIcon {
+  color: #c97706;
+  flex: none;
+  margin-top: 2px;
+}
+
+/* 13. Upgraded Visual Comparison Arena (Dimension Sort Pills + Candidate Cards) */
+.pappArenaHeader {
+  gap: 8px 12px;
+}
+
+.pappArenaCompareBtn {
+  border-color: var(--papp-accent-border, var(--line));
+  color: var(--papp-accent-strong, var(--ink));
+  font-weight: 600;
+}
+
+.pappArenaDimPills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pappArenaDimCaption {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--sub);
+  margin-right: 2px;
+}
+
+.pappDimPill {
+  border: 1px solid var(--line);
+  background: var(--soft, #f7f9f8);
+  color: var(--sub);
+  border-radius: 999px;
+  padding: 4px 11px;
+  min-height: 26px;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.pappDimPill:hover {
+  border-color: var(--papp-accent-border, var(--line));
+  color: var(--ink);
+}
+
+.pappDimPill.on {
+  background: var(--papp-accent, #11816a);
+  border-color: var(--papp-accent, #11816a);
+  color: #ffffff;
+  font-weight: 650;
+}
+
+.pappArenaCardGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(256px, 100%), 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+
+.pappArenaCard {
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface, #ffffff);
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  cursor: pointer;
+  min-width: 0;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.14s ease;
+}
+
+.pappArenaCard:hover {
+  border-color: var(--papp-accent-border, var(--line));
+  transform: translateY(-2px);
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.07);
+}
+
+.pappArenaCard.dimLeader {
+  border-color: var(--papp-accent-border, rgba(17, 129, 106, 0.45));
+}
+
+.pappArenaCard.starred {
+  border-color: rgba(217, 119, 6, 0.45);
+}
+
+.pappArenaCardHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pappArenaCardTitleBlock {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pappArenaCardTitleBlock h4 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 750;
+  line-height: 1.3;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.pappArenaCardBadges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pappArenaCardHeadRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.pappArenaCardBars {
+  padding-top: 2px;
+}
+
+.pappArenaCardFoot {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pappArenaSelectPill {
+  border: 1px solid var(--line);
+  background: var(--soft, #f6f8f8);
+  color: var(--sub);
+  border-radius: 999px;
+  padding: 3px 9px;
+  min-height: 24px;
+  font-size: 11.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.pappArenaSelectPill:hover {
+  border-color: var(--papp-accent-border, var(--line));
+  color: var(--ink);
+}
+
+.pappArenaSelectPill.on {
+  border-color: rgba(217, 119, 6, 0.42);
+  background: rgba(217, 119, 6, 0.1);
+  color: #b45309;
+}
+
+.pappArenaDetailCue {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--papp-accent-strong, #11816a);
+}
+
+.pappArenaMatrixWrap {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+
+.pappArenaMatrixHeadBtn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.pappArenaMatrixHeadBtn:hover {
+  color: var(--papp-accent-strong, #11816a);
+  text-decoration: underline;
+}
+
+.pappArenaTable .scenarioCol {
+  background: var(--papp-accent-soft, rgba(17, 129, 106, 0.06));
+}
+
+:root[data-theme="dark"] .pappScenarioMetric,
+:root[data-theme="dark"] .pappPrimaryMetricBadge,
+:root[data-theme="dark"] .pappBestForPill,
+:root[data-theme="dark"] .pappScenarioBadge,
+:root[data-theme="dark"] .pappScenarioDetailBtn,
+:root[data-theme="dark"] .pappArenaDetailCue,
+:root[data-theme="dark"] .pappArenaCompareBtn {
+  color: #e6f4f0;
+}
+
+:root[data-theme="dark"] .pappSpecChip,
+:root[data-theme="dark"] .pappArenaSelectPill,
+:root[data-theme="dark"] .pappDimPill {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+:root[data-theme="dark"] .pappMiniBarTrack {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+@media (max-width: 520px) {
+  .pappScenarioCard {
+    padding: 11px 12px;
+  }
+  .pappArenaCard {
+    padding: 12px;
+  }
+  .pappMiniBarRow {
+    grid-template-columns: minmax(68px, 0.85fr) minmax(44px, 1fr) auto;
+    gap: 6px;
+  }
+}

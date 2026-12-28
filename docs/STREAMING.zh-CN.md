@@ -145,10 +145,10 @@ export UNAPP_ACP_MODEL=optional-model
 
 读取旧版 `runtime.json`（如旧的 `activeProvider: "antigravity"` + `mode: "ag-ui" | "cli"`、`activeProvider: "acp"` + `acp.agentId` 或 `activeProvider: "codex"`）时会在内存中自动无损映射到新结构，不破坏既有配置、密钥与 `0600` 文件权限。
 
-### `/api/intent/stream` 安全边界
+### `/api/intent/stream` 安全边界与双层并发调度（`bridge/concurrencyScheduler.ts`）
 
 - 与 `/api/intent` 保持一致的回环同源校验（`127.0.0.1`、`host`、`origin`、`sec-fetch-site: same-origin`、`x-personal-agent: 1`），非回环部署启用 fail-closed 口令鉴权。
-- 严格保留 24 KiB 请求体限额（`maxBytes`）、前台并发互斥、60 秒超时及客户端断连 `AbortSignal` 即时清理。
+- 严格保留 24 KiB 请求体限额（`maxBytes`）、**双层同后端并发调度**（第一层按单轻应用/单会话 FIFO 互斥确保同一持久化后端线程不竞态；第二层跨轻应用按 `UNAPP_MAX_CONCURRENT_PER_AGENT`（默认 `4`）并行执行，溢出请求进入可中止 FIFO 队列并发送 SSE `queue` 进度事件而非返回 `409 busy`）、单请求独立 `AbortSignal` 即时清理及空闲额外子进程回收。
 - 前端在遇到 `404` / `405` / `501` 时平滑回退到 `/api/intent`。
 
 ## 6. 分段性能指标（`src/uiMetrics.ts`）

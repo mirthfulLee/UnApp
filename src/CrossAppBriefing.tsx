@@ -27,6 +27,7 @@ import type {
   CrossAppPrefetchedData,
   PAppComposition,
   PAppInteractionState,
+  PAppScenarioPick,
   PAppTravelMode,
   ResearchVenueRecommendation,
 } from "./crossAppResearchTypes.ts";
@@ -59,6 +60,7 @@ import {
   readArticleZeroToken,
 } from "./pluginClient.ts";
 import { readChoices, resolveDefaults } from "./uiChoices.ts";
+import { smartTruncate } from "./smartTruncate.ts";
 import { dedupeCardTags, isPromptEchoText } from "./pappMedia.ts";
 import { PAppRouteBar } from "./PAppRouteBar.tsx";
 import { CrossAppMapCanvas } from "./CrossAppMapCanvas.tsx";
@@ -522,18 +524,34 @@ export function CrossAppBriefing({
     [pushScreen],
   );
 
-  const openCompareScreen = useCallback(() => {
-    const ids =
-      interactionRef.current.shortlistedIds.length >= 2
-        ? interactionRef.current.shortlistedIds
-        : visibleItems.slice(0, 4).map((x) => x.id);
-    if (ids.length < 2) return;
-    pushScreen({
-      kind: "compare",
-      itemIds: ids,
-      title: local(`Compare (${ids.length})`, `方案对比 (${ids.length})`),
-    });
-  }, [pushScreen, visibleItems]);
+  const openCompareScreen = useCallback(
+    (explicitIds?: string[]) => {
+      const ids =
+        explicitIds && explicitIds.length >= 2
+          ? explicitIds
+          : interactionRef.current.shortlistedIds.length >= 2
+            ? interactionRef.current.shortlistedIds
+            : visibleItems.slice(0, 4).map((x) => x.id);
+      if (ids.length < 2) return;
+      pushScreen({
+        kind: "compare",
+        itemIds: ids,
+        title: local(`Compare (${ids.length})`, `方案对比 (${ids.length})`),
+      });
+    },
+    [pushScreen, visibleItems],
+  );
+
+  const handleSelectScenario = useCallback(
+    (pick: PAppScenarioPick | null) => {
+      updateInteraction((prev) => ({
+        ...prev,
+        activeScenarioLabel: pick ? pick.scenarioLabel : null,
+        activeScenarioItemId: pick ? pick.entityId : null,
+      }));
+    },
+    [updateInteraction],
+  );
 
   const toggleShortlist = (itemId: string) => {
     updateInteraction((prev) => {
@@ -749,7 +767,7 @@ export function CrossAppBriefing({
             type="button"
             className="primary cabActionBtn"
             data-papp-open-compare=""
-            onClick={openCompareScreen}
+            onClick={() => openCompareScreen()}
           >
             <Columns2 size={13} />
             {local(
@@ -791,20 +809,21 @@ export function CrossAppBriefing({
         "互动轻应用实时概览与推荐",
       )}
     >
-      {/* Sleek Intra-PApp Route Bar (hidden at root when no forward history) */}
-      <PAppRouteBar
-        breadcrumbs={crumbs}
-        canGoBack={canBack}
-        canGoForward={canForward}
-        hasHistory={routeHistory.entries.length > 1}
-        onBack={() => {
-          handleGoBack();
-        }}
-        onForward={() => {
-          handleGoForward();
-        }}
-        onBreadcrumb={handleJumpBreadcrumb}
-      />
+      {/* Sleek Intra-PApp Route Bar (hidden on Home when neither Back nor Forward is available) */}
+      {(activeRouteEntry.kind !== "home" || canBack || canForward) && (
+        <PAppRouteBar
+          breadcrumbs={crumbs}
+          canGoBack={canBack}
+          canGoForward={canForward}
+          onBack={() => {
+            handleGoBack();
+          }}
+          onForward={() => {
+            handleGoForward();
+          }}
+          onBreadcrumb={handleJumpBreadcrumb}
+        />
+      )}
 
       {/* Transparent PA Action Feedback Pill */}
       {interaction.lastPaActionSummary && (
@@ -934,10 +953,14 @@ export function CrossAppBriefing({
                 detailItemId={detailItem?.id}
                 hoveredId={hoveredId}
                 shortlistedIds={interaction.shortlistedIds}
+                activeScenarioLabel={interaction.activeScenarioLabel ?? null}
+                activeScenarioItemId={interaction.activeScenarioItemId ?? null}
                 shortlistBarNode={shortlistBarNode}
                 onHover={setHoveredId}
                 onToggleShortlist={toggleShortlist}
                 onOpenDetail={openDetailScreen}
+                onSelectScenario={handleSelectScenario}
+                onOpenCompare={openCompareScreen}
               />
             </Suspense>
           ) : (
@@ -1118,8 +1141,7 @@ export function CrossAppBriefing({
                         target="_blank"
                         rel="noopener noreferrer"
                       >
-                        {g.title.slice(0, 26)}
-                        {g.title.length > 26 ? "…" : ""}
+                        {smartTruncate(g.title, 32)}
                         <ExternalLink size={11} />
                       </a>
                     ) : null,

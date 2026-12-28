@@ -1585,7 +1585,7 @@ export function Studio({
       data-overlay-open={navState.overlay ? navState.overlay.kind : "none"}
     >
       <div className="stMainSurface" hidden={!isMainView}>
-        {!t.research && studioCanForward && (
+        {!t.research && isMainView && studioCanForward && (
           <PAppRouteBar
             breadcrumbs={navState.stack.map((entry, idx) => ({
               title: entry.title,
@@ -1594,7 +1594,6 @@ export function Studio({
             }))}
             canGoBack={studioCanBack}
             canGoForward={studioCanForward}
-            hasHistory
             backClassName="stBackBtn"
             crumbsClassName="stBreadcrumbs"
             crumbBtnClassName="stCrumbBtn"
