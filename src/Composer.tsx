@@ -177,7 +177,7 @@ export function Composer({
   readOnlyNotice?: {
     label: string;
     onBackToLatest: () => void;
-    onForkToEdit: () => void;
+    onForkToEdit?: () => void;
   };
   paPaused?: {
     name: string;
@@ -523,13 +523,15 @@ export function Composer({
             >
               {local("Back to latest", "返回最新")}
             </button>
-            <button
-              type="button"
-              className="primary"
-              onClick={readOnlyNotice.onForkToEdit}
-            >
-              {local("Fork to edit", "分叉后修改")}
-            </button>
+            {readOnlyNotice.onForkToEdit && (
+              <button
+                type="button"
+                className="primary"
+                onClick={readOnlyNotice.onForkToEdit}
+              >
+                {local("Fork to edit", "分叉后修改")}
+              </button>
+            )}
           </div>
         </div>
       )}

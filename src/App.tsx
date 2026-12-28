@@ -57,6 +57,13 @@ import {
   removeTaskSnapshot,
   saveTaskSnapshot,
 } from "./checkpoints";
+import {
+  getHistoryEntryLabel,
+  readEnableFork,
+  readEnableSnapshots,
+  writeEnableFork,
+  writeEnableSnapshots,
+} from "./powerPrefs";
 import { clearEphemeralMiniRows } from "./attachments";
 import {
   getLanguage,
@@ -333,6 +340,10 @@ export function App() {
   const [showContextUsage, setShowContextUsage] = useState<boolean>(
     readShowContextUsage,
   );
+  const [enableSnapshots, setEnableSnapshots] = useState<boolean>(
+    readEnableSnapshots,
+  );
+  const [enableFork, setEnableFork] = useState<boolean>(readEnableFork);
   const [pinIntervalDraft, setPinIntervalDraft] =
     useState<PinRefreshInterval>(readDefaultPinRefresh);
   const pinCoordinatorRef = useRef<PinnedRefreshCoordinator | null>(null);
@@ -495,6 +506,7 @@ export function App() {
     persist,
     streamMode,
     resolveWindowSelectionForSource,
+    enableSnapshots,
   );
   const busy = queue.jobs.length > 0;
   const review = queue.review;
@@ -910,6 +922,7 @@ export function App() {
       ? getTaskCheckpoints(task).find((cp) => cp.id === leftPreview.checkpointId)
       : undefined;
   const activePaAutoSnapshot =
+    enableSnapshots &&
     task &&
     !activeLeftCheckpoint &&
     !task.building &&
@@ -1016,6 +1029,7 @@ export function App() {
     sourceTaskId: string,
     opts?: { checkpointId?: string; openInSplit?: boolean },
   ) {
+    if (!enableFork) return;
     void import("./checkpointsFork").then(({ forkTaskFromWorkspace }) => {
       let forkedId = "";
       update((next) => {
@@ -1403,24 +1417,48 @@ export function App() {
       }
       readOnlyNotice={
         focusedPreviewCheckpoint && focusedLiveTask
-          ? {
-              label: local(
-                `Viewing snapshot "${getCheckpointSnapshotName(focusedPreviewCheckpoint) || focusedPreviewCheckpoint.summary}" (read-only). Return to latest or fork to edit.`,
-                `正在查看快照「${getCheckpointSnapshotName(focusedPreviewCheckpoint) || focusedPreviewCheckpoint.summary}」（只读），请返回最新状态或分叉后修改。`,
-              ),
-              onBackToLatest: () => {
-                if (effectiveFocusedPane === "right" && rightLiveTask) {
-                  setSplitRight({ kind: "task", taskId: rightLiveTask.id });
-                } else {
-                  setLeftPreview(null);
-                }
-              },
-              onForkToEdit: () =>
-                handleForkTask(focusedLiveTask.id, {
-                  checkpointId: focusedPreviewCheckpoint.id,
-                  openInSplit: effectiveFocusedPane === "right",
-                }),
-            }
+          ? (() => {
+              const snapLabel = enableSnapshots
+                ? getCheckpointSnapshotName(focusedPreviewCheckpoint)
+                : undefined;
+              return {
+                label: snapLabel
+                  ? enableFork
+                    ? local(
+                        `Viewing snapshot "${snapLabel}" (read-only). Back to latest or fork to edit.`,
+                        `正在查看快照「${snapLabel}」（只读），请返回最新或分叉后修改。`,
+                      )
+                    : local(
+                        `Viewing snapshot "${snapLabel}" (read-only). Back to latest to continue.`,
+                        `正在查看快照「${snapLabel}」（只读），请返回最新继续。`,
+                      )
+                  : enableFork
+                    ? local(
+                        `Previewing historical turn (read-only). Back to latest or fork to edit.`,
+                        `正在预览历史会话（只读），请返回最新或分叉后修改。`,
+                      )
+                    : local(
+                        `Previewing historical turn (read-only). Back to latest to continue.`,
+                        `正在预览历史会话（只读），请返回最新继续。`,
+                      ),
+                onBackToLatest: () => {
+                  if (effectiveFocusedPane === "right" && rightLiveTask) {
+                    setSplitRight({ kind: "task", taskId: rightLiveTask.id });
+                  } else {
+                    setLeftPreview(null);
+                  }
+                },
+                ...(enableFork
+                  ? {
+                      onForkToEdit: () =>
+                        handleForkTask(focusedLiveTask.id, {
+                          checkpointId: focusedPreviewCheckpoint.id,
+                          openInSplit: effectiveFocusedPane === "right",
+                        }),
+                    }
+                  : {}),
+              };
+            })()
           : undefined
       }
       q={{
@@ -1593,31 +1631,35 @@ export function App() {
     },
     {
       id: "bookmarks",
-      label: local("Snapshots & history", "快照与历史"),
+      label: getHistoryEntryLabel(enableSnapshots),
       disabled: !task,
       run: () => show("bookmarks"),
     },
-    {
-      id: "fork",
-      label: local("Fork PApp", "分叉此轻应用"),
-      disabled: !task,
-      run: () =>
-        task &&
-        handleForkTask(task.id, {
-          checkpointId: activeLeftCheckpoint?.id,
-        }),
-    },
-    {
-      id: "forkSplit",
-      label: local("Fork PApp in split view", "分叉此轻应用并在分屏中打开"),
-      disabled: !task,
-      run: () =>
-        task &&
-        handleForkTask(task.id, {
-          checkpointId: activeLeftCheckpoint?.id,
-          openInSplit: true,
-        }),
-    },
+    ...(enableFork
+      ? [
+          {
+            id: "fork",
+            label: local("Fork PApp", "分叉此轻应用"),
+            disabled: !task,
+            run: () =>
+              task &&
+              handleForkTask(task.id, {
+                checkpointId: activeLeftCheckpoint?.id,
+              }),
+          },
+          {
+            id: "forkSplit",
+            label: local("Fork PApp in split view", "分叉此轻应用并在分屏中打开"),
+            disabled: !task,
+            run: () =>
+              task &&
+              handleForkTask(task.id, {
+                checkpointId: activeLeftCheckpoint?.id,
+                openInSplit: true,
+              }),
+          },
+        ]
+      : []),
     {
       id: "share",
       label: local("Share PApp (.html)", "分享此轻应用 (.html)"),
@@ -1626,7 +1668,7 @@ export function App() {
         if (leftRenderedTask) {
           void handleShareTask(
             leftRenderedTask,
-            activeLeftCheckpoint
+            enableSnapshots && activeLeftCheckpoint
               ? getCheckpointSnapshotName(activeLeftCheckpoint)
               : undefined,
           );
@@ -1714,14 +1756,16 @@ export function App() {
       disabled: !s.tasks.some((t) => t.id === x.original),
       run: () => go(x.original),
     })),
-    ...s.tasks.flatMap((t) =>
-      getTaskSnapshots(t).map((cp) => ({
-        id: `bookmark:${t.id}:${cp.id}`,
-        label: `${getCheckpointSnapshotName(cp) ?? cp.summary} · ${displayName(t)}`,
-        group: local("Snapshots", "快照"),
-        run: () => handleOpenBookmark(t.id, cp.id),
-      })),
-    ),
+    ...(enableSnapshots
+      ? s.tasks.flatMap((t) =>
+          getTaskSnapshots(t).map((cp) => ({
+            id: `bookmark:${t.id}:${cp.id}`,
+            label: `${getCheckpointSnapshotName(cp) ?? cp.summary} · ${displayName(t)}`,
+            group: local("Snapshots", "快照"),
+            run: () => handleOpenBookmark(t.id, cp.id),
+          })),
+        )
+      : []),
   ];
   const registry = new Map(actions.map((a) => [a.id, a]));
   const desktopActionRef = useRef<(action: string) => void>(() => {});
@@ -2389,7 +2433,7 @@ export function App() {
                   }}
                 >
                   {local("Right", "右")} ·{" "}
-                  {(rightCheckpoint
+                  {(enableSnapshots && rightCheckpoint
                     ? getCheckpointSnapshotName(rightCheckpoint)
                     : undefined) || displayName(rightRenderedTask)}
                 </button>
@@ -2558,7 +2602,7 @@ export function App() {
                             onShare={() =>
                               void handleShareTask(
                                 leftRenderedTask,
-                                activeLeftCheckpoint
+                                enableSnapshots && activeLeftCheckpoint
                                   ? getCheckpointSnapshotName(activeLeftCheckpoint)
                                   : undefined,
                               )
@@ -2575,12 +2619,14 @@ export function App() {
                             }}
                             showTimeline={Boolean(plan)}
                             onTimeline={() => show("timeline")}
+                            enableSnapshots={enableSnapshots}
+                            enableFork={enableFork}
                           />
                         </Suspense>
                       )}
                       {(task?.forkedFrom ||
-                        activePaAutoSnapshot ||
-                        taskSnapshots.length > 0 ||
+                        (enableSnapshots &&
+                          (activePaAutoSnapshot || taskSnapshots.length > 0)) ||
                         activeLeftCheckpoint ||
                         activeCrossAppReturn) && (
                         <Lazy>
@@ -2591,6 +2637,8 @@ export function App() {
                             activeLeftCheckpoint={activeLeftCheckpoint}
                             activePaAutoSnapshot={activePaAutoSnapshot}
                             activeCrossAppReturn={activeCrossAppReturn}
+                            enableSnapshots={enableSnapshots}
+                            enableFork={enableFork}
                             onGoTask={(id) => go(id)}
                             onSelectPreview={(cpId) =>
                               setLeftPreview(
@@ -2661,6 +2709,8 @@ export function App() {
                             : null;
                         })()}
                         activePreviewId={activeLeftCheckpoint?.id}
+                        enableSnapshots={enableSnapshots}
+                        enableFork={enableFork}
                         onSelectPreview={(cpId) =>
                           setLeftPreview(
                             cpId ? { taskId: task.id, checkpointId: cpId } : null,
@@ -2720,6 +2770,8 @@ export function App() {
                     rightRenderedTask={rightRenderedTask}
                     rightLiveTask={rightLiveTask}
                     rightCheckpoint={rightCheckpoint}
+                    enableSnapshots={enableSnapshots}
+                    enableFork={enableFork}
                     isFocused={effectiveFocusedPane === "right"}
                     mobileHidden={mobileSplitTab !== "right"}
                     splitRatio={splitRatio}
@@ -2755,6 +2807,8 @@ export function App() {
                                 : null;
                             })()}
                             activePreviewId={rightCheckpoint?.id}
+                            enableSnapshots={enableSnapshots}
+                            enableFork={enableFork}
                             onSelectPreview={(cpId) =>
                               setSplitRight(
                                 cpId
@@ -3057,6 +3111,16 @@ export function App() {
               } catch {
                 /* ignore */
               }
+            }}
+            enableSnapshots={enableSnapshots}
+            onToggleEnableSnapshots={(nextVal) => {
+              setEnableSnapshots(nextVal);
+              writeEnableSnapshots(nextVal);
+            }}
+            enableFork={enableFork}
+            onToggleEnableFork={(nextVal) => {
+              setEnableFork(nextVal);
+              writeEnableFork(nextVal);
             }}
             pinIntervalDraft={pinIntervalDraft}
             setPinIntervalDraft={setPinIntervalDraft}

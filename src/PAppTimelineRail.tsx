@@ -71,6 +71,8 @@ export function PAppTimelineRail({
   pane = "left",
   inFlightTurn,
   activePreviewId,
+  enableSnapshots = false,
+  enableFork = false,
   onSelectPreview,
   onSaveSnapshot,
   onRemoveSnapshot,
@@ -80,14 +82,20 @@ export function PAppTimelineRail({
   pane?: "left" | "right";
   inFlightTurn?: TimelineInFlightTurn | null;
   activePreviewId?: string;
+  enableSnapshots?: boolean;
+  enableFork?: boolean;
   onSelectPreview: (checkpointId: string | null) => void;
   onSaveSnapshot: (checkpointId: string, name: string) => void;
   onRemoveSnapshot?: (checkpointId: string) => void;
   onForkCheckpoint: (checkpointId: string) => void;
 }) {
   const nodes = useMemo(
-    () => buildTimelineRailNodes(task, { inFlightTurn }),
-    [task, inFlightTurn],
+    () =>
+      buildTimelineRailNodes(task, {
+        inFlightTurn,
+        includeSnapshots: enableSnapshots,
+      }),
+    [task, inFlightTurn, enableSnapshots],
   );
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
   const [pinned, setPinned] = useState(false);
@@ -264,7 +272,7 @@ export function PAppTimelineRail({
       return;
     }
     // Clicking a colored Snapshot tick immediately enters Snapshot preview
-    if (node.snapshot) {
+    if (enableSnapshots && node.snapshot) {
       if (activePreviewId === node.snapshot.id) {
         onSelectPreview(null);
       } else {
@@ -308,7 +316,11 @@ export function PAppTimelineRail({
         data-rail-pane={pane}
         data-turn-count={String(nodes.length)}
         role="navigation"
-        aria-label={local("Turn & snapshot timeline", "交互与快照时间轴")}
+        aria-label={
+          enableSnapshots
+            ? local("Turn & snapshot timeline", "交互与快照时间轴")
+            : local("Session history timeline", "历史会话时间轴")
+        }
         onMouseEnter={clearCloseTimer}
         onMouseMove={handleRailMouseMove}
         onMouseLeave={() => {
@@ -322,17 +334,18 @@ export function PAppTimelineRail({
           </span>
         )}
         {nodes.map((node) => {
-          const isSnapshot = Boolean(node.snapshot);
-          const isPaSnapshot = node.snapshotSource === "pa";
+          const isSnapshot = Boolean(enableSnapshots && node.snapshot);
+          const isPaSnapshot = isSnapshot && node.snapshotSource === "pa";
           const isInFlight = Boolean(node.inFlight);
           const isActive = activePreviewId
-            ? node.snapshot?.id === activePreviewId ||
+            ? (isSnapshot && node.snapshot?.id === activePreviewId) ||
               node.checkpoint?.id === activePreviewId
             : node.isLatest;
           const isHovered = activeIdx === node.index;
-          const label = node.snapshotName
-            ? `${node.snapshotName} · ${node.prompt.slice(0, 48)}`
-            : node.prompt.slice(0, 60);
+          const label =
+            isSnapshot && node.snapshotName
+              ? `${node.snapshotName} · ${node.prompt.slice(0, 48)}`
+              : node.prompt.slice(0, 60);
           return (
             <button
               key={node.key}
@@ -370,91 +383,131 @@ export function PAppTimelineRail({
       {focusedNode &&
         cardPos &&
         typeof document !== "undefined" &&
-        createPortal(
-          <div
-            ref={cardRef}
-            className={
-              "timelinePreviewCard" +
-              (focusedNode.snapshot
-                ? focusedNode.snapshotSource === "pa"
-                  ? " hasPaSnapshot"
-                  : " hasSnapshot"
-                : focusedNode.inFlight
-                  ? " isInFlight"
-                  : "")
-            }
-            data-timeline-preview-card=""
-            data-preview-index={String(focusedNode.index)}
-            data-in-flight={focusedNode.inFlight ? "true" : undefined}
-            role="dialog"
-            aria-label={local("Turn preview", "节点预览")}
-            style={{
-              top: `${cardPos.top}px`,
-              left: `${cardPos.left}px`,
-            }}
-            onMouseEnter={() => {
-              clearAimTimer();
-              clearCloseTimer();
-            }}
-            onMouseLeave={() => {
-              if (!pinned) scheduleClose();
-            }}
-          >
-            <div className="timelineFocusCard" data-timeline-focus-card="">
-              <div className="timelineFocusMeta">
-                {focusedNode.snapshot && focusedNode.snapshotName && (
-                  <span
-                    className={
-                      "timelineSnapshotBadge" +
-                      (focusedNode.snapshotSource === "pa" ? " pa" : "")
-                    }
-                    data-timeline-snapshot-badge=""
-                    data-snapshot-source={focusedNode.snapshotSource}
-                  >
-                    {focusedNode.snapshotSource === "pa" ? (
-                      <Sparkles size={11} />
-                    ) : (
-                      <Camera size={11} />
-                    )}
-                    <span className="timelineSnapshotBadgeText">
-                      {focusedNode.snapshotName}
+        (() => {
+          const focusedIsSnapshot = Boolean(
+            enableSnapshots && focusedNode.snapshot,
+          );
+          const focusedTargetCp =
+            (focusedIsSnapshot ? focusedNode.snapshot : undefined) ??
+            focusedNode.checkpoint;
+          const isReturnLatest = Boolean(
+            activePreviewId &&
+              (focusedNode.isLatest ||
+                (focusedTargetCp && activePreviewId === focusedTargetCp.id)),
+          );
+          const canPreviewTurn = Boolean(
+            !isReturnLatest && focusedTargetCp && !focusedNode.isLatest,
+          );
+          const canRemoveSnapshot = Boolean(
+            enableSnapshots &&
+              focusedIsSnapshot &&
+              focusedTargetCp &&
+              onRemoveSnapshot &&
+              !(focusedNode.isLatest && activePreviewId),
+          );
+          const canSaveSnapshot = Boolean(
+            enableSnapshots &&
+              !focusedIsSnapshot &&
+              focusedTargetCp &&
+              !(focusedNode.isLatest && activePreviewId),
+          );
+          const canForkTurn = Boolean(
+            enableFork &&
+              focusedTargetCp &&
+              !(focusedNode.isLatest && activePreviewId),
+          );
+          const hasActions = Boolean(
+            !focusedNode.inFlight &&
+              (isReturnLatest ||
+                canPreviewTurn ||
+                canRemoveSnapshot ||
+                canSaveSnapshot ||
+                canForkTurn),
+          );
+          return createPortal(
+            <div
+              ref={cardRef}
+              className={
+                "timelinePreviewCard" +
+                (focusedIsSnapshot
+                  ? focusedNode.snapshotSource === "pa"
+                    ? " hasPaSnapshot"
+                    : " hasSnapshot"
+                  : focusedNode.inFlight
+                    ? " isInFlight"
+                    : "")
+              }
+              data-timeline-preview-card=""
+              data-preview-index={String(focusedNode.index)}
+              data-in-flight={focusedNode.inFlight ? "true" : undefined}
+              role="dialog"
+              aria-label={local("Turn preview", "节点预览")}
+              style={{
+                top: `${cardPos.top}px`,
+                left: `${cardPos.left}px`,
+              }}
+              onMouseEnter={() => {
+                clearAimTimer();
+                clearCloseTimer();
+              }}
+              onMouseLeave={() => {
+                if (!pinned) scheduleClose();
+              }}
+            >
+              <div className="timelineFocusCard" data-timeline-focus-card="">
+                <div className="timelineFocusMeta">
+                  {focusedIsSnapshot && focusedNode.snapshotName && (
+                    <span
+                      className={
+                        "timelineSnapshotBadge" +
+                        (focusedNode.snapshotSource === "pa" ? " pa" : "")
+                      }
+                      data-timeline-snapshot-badge=""
+                      data-snapshot-source={focusedNode.snapshotSource}
+                    >
+                      {focusedNode.snapshotSource === "pa" ? (
+                        <Sparkles size={11} />
+                      ) : (
+                        <Camera size={11} />
+                      )}
+                      <span className="timelineSnapshotBadgeText">
+                        {focusedNode.snapshotName}
+                      </span>
+                      {focusedNode.snapshotSource === "pa" && (
+                        <span className="timelineSnapshotSourceTag">PA</span>
+                      )}
                     </span>
-                    {focusedNode.snapshotSource === "pa" && (
-                      <span className="timelineSnapshotSourceTag">PA</span>
-                    )}
+                  )}
+                  {focusedNode.inFlight && (
+                    <span
+                      className="timelineInFlightBadge"
+                      data-timeline-in-flight-badge=""
+                    >
+                      <LoaderCircle size={11} className="spin" />
+                      <span>{local("Generating…", "生成中…")}</span>
+                    </span>
+                  )}
+                  <span className="timelineTimeLabel">
+                    #{focusedNode.turnNumber ?? focusedNode.index + 1}
+                    {focusedNode.at
+                      ? ` · ${formatShortTime(focusedNode.at)}`
+                      : ""}
                   </span>
-                )}
-                {focusedNode.inFlight && (
-                  <span
-                    className="timelineInFlightBadge"
-                    data-timeline-in-flight-badge=""
-                  >
-                    <LoaderCircle size={11} className="spin" />
-                    <span>{local("Generating…", "生成中…")}</span>
-                  </span>
-                )}
-                <span className="timelineTimeLabel">
-                  #{focusedNode.turnNumber ?? focusedNode.index + 1}
-                  {focusedNode.at ? ` · ${formatShortTime(focusedNode.at)}` : ""}
-                </span>
-              </div>
+                </div>
 
-              <p className="timelinePromptText" dir="auto">
-                {focusedNode.prompt}
-              </p>
-
-              {focusedNode.answer && (
-                <p className="timelineAnswerText" dir="auto">
-                  {focusedNode.answer}
+                <p className="timelinePromptText" dir="auto">
+                  {focusedNode.prompt}
                 </p>
-              )}
 
-              {!focusedNode.inFlight &&
-                (focusedNode.snapshot ||
-                  focusedNode.checkpoint ||
-                  (focusedNode.isLatest && activePreviewId)) && (
+                {focusedNode.answer && (
+                  <p className="timelineAnswerText" dir="auto">
+                    {focusedNode.answer}
+                  </p>
+                )}
+
+                {hasActions && (
                   <div className="timelineActionsRow">
-                    {focusedNode.isLatest && activePreviewId ? (
+                    {isReturnLatest && (
                       <button
                         type="button"
                         className="timelineActionBtn primaryAction"
@@ -466,104 +519,80 @@ export function PAppTimelineRail({
                         }}
                       >
                         <RotateCcw size={12} />
-                        {local("Return to latest", "返回最新")}
+                        {local("Back to latest", "返回最新")}
                       </button>
-                    ) : focusedNode.snapshot ? (
-                      <>
-                        {!focusedNode.isLatest && (
-                          <button
-                            type="button"
-                            className="timelineActionBtn primaryAction"
-                            data-timeline-preview-btn=""
-                            onClick={() => {
-                              onSelectPreview(focusedNode.snapshot!.id);
-                              setPinned(false);
-                              setActiveIdx(null);
-                            }}
-                          >
-                            <Eye size={12} />
-                            {local("Preview", "预览快照")}
-                          </button>
-                        )}
-                        {onRemoveSnapshot && (
-                          <button
-                            type="button"
-                            className="timelineActionBtn"
-                            data-timeline-remove-snapshot-btn=""
-                            onClick={() => {
-                              onRemoveSnapshot(focusedNode.snapshot!.id);
-                            }}
-                          >
-                            <CameraOff size={12} />
-                            {local("Remove snapshot", "取消快照")}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="timelineActionBtn"
-                          data-timeline-fork-btn=""
-                          onClick={() => {
-                            onForkCheckpoint(focusedNode.snapshot!.id);
-                            setPinned(false);
-                            setActiveIdx(null);
-                          }}
-                        >
-                          <GitBranch size={12} />
-                          {local("Fork", "分叉")}
-                        </button>
-                      </>
-                    ) : focusedNode.checkpoint ? (
-                      <>
-                        {!focusedNode.isLatest && (
-                          <button
-                            type="button"
-                            className="timelineActionBtn"
-                            data-timeline-preview-btn=""
-                            onClick={() => {
-                              onSelectPreview(focusedNode.checkpoint!.id);
-                              setPinned(false);
-                              setActiveIdx(null);
-                            }}
-                          >
-                            <Eye size={12} />
-                            {local("Preview", "预览")}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="timelineActionBtn"
-                          data-timeline-save-snapshot-btn=""
-                          onClick={() => {
-                            onSaveSnapshot(
-                              focusedNode.checkpoint!.id,
-                              defaultSnapshotNameFor(focusedNode),
-                            );
-                          }}
-                        >
-                          <Camera size={12} />
-                          {local("Save snapshot", "存为快照")}
-                        </button>
-                        <button
-                          type="button"
-                          className="timelineActionBtn"
-                          data-timeline-fork-btn=""
-                          onClick={() => {
-                            onForkCheckpoint(focusedNode.checkpoint!.id);
-                            setPinned(false);
-                            setActiveIdx(null);
-                          }}
-                        >
-                          <GitBranch size={12} />
-                          {local("Fork", "分叉")}
-                        </button>
-                      </>
-                    ) : null}
+                    )}
+                    {canPreviewTurn && focusedTargetCp && (
+                      <button
+                        type="button"
+                        className={
+                          "timelineActionBtn" +
+                          (focusedIsSnapshot ? " primaryAction" : "")
+                        }
+                        data-timeline-preview-btn=""
+                        onClick={() => {
+                          onSelectPreview(focusedTargetCp.id);
+                          setPinned(false);
+                          setActiveIdx(null);
+                        }}
+                      >
+                        <Eye size={12} />
+                        {focusedIsSnapshot
+                          ? local("Preview", "预览快照")
+                          : local("Preview", "预览")}
+                      </button>
+                    )}
+                    {canRemoveSnapshot && focusedTargetCp && onRemoveSnapshot && (
+                      <button
+                        type="button"
+                        className="timelineActionBtn"
+                        data-timeline-remove-snapshot-btn=""
+                        onClick={() => {
+                          onRemoveSnapshot(focusedTargetCp.id);
+                        }}
+                      >
+                        <CameraOff size={12} />
+                        {local("Remove snapshot", "取消快照")}
+                      </button>
+                    )}
+                    {canSaveSnapshot && focusedTargetCp && (
+                      <button
+                        type="button"
+                        className="timelineActionBtn"
+                        data-timeline-save-snapshot-btn=""
+                        onClick={() => {
+                          onSaveSnapshot(
+                            focusedTargetCp.id,
+                            defaultSnapshotNameFor(focusedNode),
+                          );
+                        }}
+                      >
+                        <Camera size={12} />
+                        {local("Save snapshot", "存为快照")}
+                      </button>
+                    )}
+                    {canForkTurn && focusedTargetCp && (
+                      <button
+                        type="button"
+                        className="timelineActionBtn"
+                        data-timeline-fork-btn=""
+                        onClick={() => {
+                          onForkCheckpoint(focusedTargetCp.id);
+                          setPinned(false);
+                          setActiveIdx(null);
+                        }}
+                      >
+                        <GitBranch size={12} />
+                        {local("Fork", "分叉")}
+                      </button>
+                    )}
                   </div>
                 )}
-            </div>
-          </div>,
-          document.body,
-        )}
+              </div>
+            </div>,
+            document.body,
+          );
+        })()}
     </>
   );
 }

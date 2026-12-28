@@ -1117,6 +1117,9 @@ test.describe("Phase 3B Product Purity, Three-Tier Headerless Shell (R5-R12), 3-
       return route.continue();
     });
 
+    await page.addInitScript(() => {
+      window.localStorage.setItem("personal-agent.enable-fork.1", "1");
+    });
     await page.setViewportSize({ width: 1440, height: 920 });
     await page.goto(`${PROD_PURITY_ORIGIN}/?scope=batch5-${Date.now()}`);
     await expect(page.locator("[data-pa]")).toBeVisible();

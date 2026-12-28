@@ -333,6 +333,9 @@ test.describe("Phase 8: Optimistic Building Stage, Morph Auto-Snapshots, Context
   }) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
+    await page.addInitScript(() => {
+      window.localStorage.setItem("personal-agent.enable-snapshots.1", "1");
+    });
 
     let intentTurn = 0;
     await page.route("**/*", async (route) => {
@@ -429,6 +432,10 @@ test.describe("Phase 8: Optimistic Building Stage, Morph Auto-Snapshots, Context
   }) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
+    await page.addInitScript(() => {
+      window.localStorage.setItem("personal-agent.enable-snapshots.1", "1");
+      window.localStorage.setItem("personal-agent.enable-fork.1", "1");
+    });
 
     await page.route("**/*", async (route) => {
       const u = new URL(route.request().url());

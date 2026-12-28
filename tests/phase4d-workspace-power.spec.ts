@@ -147,6 +147,10 @@ test.describe("Phase 4D: Named Bookmarks, Fork, Split View & Standalone Interact
       return route.continue();
     });
 
+    await page.addInitScript(() => {
+      window.localStorage.setItem("personal-agent.enable-snapshots.1", "1");
+      window.localStorage.setItem("personal-agent.enable-fork.1", "1");
+    });
     await page.setViewportSize({ width: 1440, height: 920 });
     await page.goto(`${ORIGIN}/?scope=phase4d-${Date.now()}`);
     await expect(page.locator("[data-pa]")).toBeVisible();

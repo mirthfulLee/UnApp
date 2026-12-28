@@ -248,6 +248,10 @@ export type RuntimeSettingsPanelProps = {
   onSelectDefaultPinRefresh: (interval: PinRefreshInterval) => void;
   showContextUsage?: boolean;
   onToggleShowContextUsage?: (next: boolean) => void;
+  enableSnapshots?: boolean;
+  onToggleEnableSnapshots?: (next: boolean) => void;
+  enableFork?: boolean;
+  onToggleEnableFork?: (next: boolean) => void;
   busy: boolean;
   saved: boolean;
   hasReview: boolean;
@@ -291,6 +295,10 @@ export function RuntimeSettingsPanel({
   onSelectDefaultPinRefresh,
   showContextUsage = false,
   onToggleShowContextUsage,
+  enableSnapshots = false,
+  onToggleEnableSnapshots,
+  enableFork = false,
+  onToggleEnableFork,
   busy,
   saved,
   hasReview,
@@ -817,6 +825,54 @@ export function RuntimeSettingsPanel({
                       onChange={(e) =>
                         onToggleShowContextUsage(e.target.checked)
                       }
+                    />
+                  </label>
+                )}
+                {onToggleEnableSnapshots && (
+                  <label className="settingsPrefRow settingsToggleRow">
+                    <span className="settingsPrefLabelBlock">
+                      <span>
+                        {local("Enable snapshots", "启用快照")}
+                      </span>
+                      <small className="rtHint">
+                        {local(
+                          "Save key milestones as named snapshots (including PA auto-snapshots) and highlight them on the timeline rail",
+                          "允许将关键演进节点存为快照（含 PA 自动快照），并在历史刻度轨高亮标记",
+                        )}
+                      </small>
+                    </span>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      aria-label={local("Enable snapshots", "启用快照")}
+                      data-settings-enable-snapshots=""
+                      checked={enableSnapshots}
+                      onChange={(e) =>
+                        onToggleEnableSnapshots(e.target.checked)
+                      }
+                    />
+                  </label>
+                )}
+                {onToggleEnableFork && (
+                  <label className="settingsPrefRow settingsToggleRow">
+                    <span className="settingsPrefLabelBlock">
+                      <span>
+                        {local("Enable fork", "启用分叉")}
+                      </span>
+                      <small className="rtHint">
+                        {local(
+                          "Branch the current PApp or any historical turn into a new independent PApp",
+                          "允许从当前轻应用或任意历史轮次分叉出独立的新轻应用",
+                        )}
+                      </small>
+                    </span>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      aria-label={local("Enable fork", "启用分叉")}
+                      data-settings-enable-fork=""
+                      checked={enableFork}
+                      onChange={(e) => onToggleEnableFork(e.target.checked)}
                     />
                   </label>
                 )}

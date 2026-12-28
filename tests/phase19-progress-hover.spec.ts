@@ -348,6 +348,9 @@ test.describe("Phase 19 (R68 + R69 + R70): Clean progress bar + full-request hov
   }) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
+    await page.addInitScript(() => {
+      window.localStorage.setItem("personal-agent.enable-snapshots.1", "1");
+    });
     await setupZhHost(page);
     await page.setViewportSize({ width: 1360, height: 860 });
 

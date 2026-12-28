@@ -215,6 +215,9 @@ test.describe("Phase 9B: Right-Edge Turn & Colored Snapshot Scrubber Rail, Role-
   }) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
+    await page.addInitScript(() => {
+      window.localStorage.setItem("personal-agent.enable-snapshots.1", "1");
+    });
     await page.setViewportSize({ width: 1360, height: 860 });
 
     let intentTurn = 0;

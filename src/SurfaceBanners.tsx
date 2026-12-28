@@ -3,6 +3,7 @@ import {
   Camera,
   Columns2,
   GitBranch,
+  History,
   Plus,
   Sparkles,
   X,
@@ -22,6 +23,8 @@ export function SurfaceBanners({
   activeLeftCheckpoint,
   activePaAutoSnapshot,
   activeCrossAppReturn,
+  enableSnapshots = false,
+  enableFork = false,
   onGoTask,
   onSelectPreview,
   onDismissPaAutoSnapshot,
@@ -36,6 +39,8 @@ export function SurfaceBanners({
   activeLeftCheckpoint?: TaskCheckpoint;
   activePaAutoSnapshot?: TaskPaAutoSnapshotMeta;
   activeCrossAppReturn: CrossAppEntry | null;
+  enableSnapshots?: boolean;
+  enableFork?: boolean;
   onGoTask: (id: string) => void;
   onSelectPreview: (checkpointId: string | null) => void;
   onDismissPaAutoSnapshot: () => void;
@@ -44,6 +49,10 @@ export function SurfaceBanners({
   onCompareSnapshotInSplit: (checkpointId: string) => void;
   onCrossAppBack: () => void;
 }) {
+  const activeSnapName =
+    enableSnapshots && activeLeftCheckpoint
+      ? getCheckpointSnapshotName(activeLeftCheckpoint)
+      : undefined;
   return (
     <>
       {task?.forkedFrom && (
@@ -72,7 +81,7 @@ export function SurfaceBanners({
           )}
         </div>
       )}
-      {task && activePaAutoSnapshot && (
+      {enableSnapshots && task && activePaAutoSnapshot && (
         <div
           className="paSnapshotPill"
           role="status"
@@ -103,7 +112,7 @@ export function SurfaceBanners({
           </button>
         </div>
       )}
-      {task && taskSnapshots.length > 0 && (
+      {enableSnapshots && task && taskSnapshots.length > 0 && (
         <div
           className="bookmarkCapsuleStrip"
           data-snapshot-strip=""
@@ -149,17 +158,22 @@ export function SurfaceBanners({
           data-snapshot-preview-banner=""
         >
           <div className="bmPreviewText">
-            <Camera size={15} />
+            {activeSnapName ? <Camera size={15} /> : <History size={15} />}
             <span>
-              {getCheckpointSnapshotName(activeLeftCheckpoint)
+              {activeSnapName
                 ? local(
-                    `Viewing snapshot: ${getCheckpointSnapshotName(activeLeftCheckpoint)}`,
-                    `正在查看快照：${getCheckpointSnapshotName(activeLeftCheckpoint)}`,
+                    `Viewing snapshot: ${activeSnapName}`,
+                    `正在查看快照：${activeSnapName}`,
                   )
-                : local(
-                    `Viewing snapshot: ${activeLeftCheckpoint.summary}`,
-                    `正在查看历史快照：${activeLeftCheckpoint.summary}`,
-                  )}
+                : activeLeftCheckpoint.turnCount > 0
+                  ? local(
+                      `Previewing turn #${activeLeftCheckpoint.turnCount}: ${activeLeftCheckpoint.summary}`,
+                      `正在预览第 ${activeLeftCheckpoint.turnCount} 轮历史：${activeLeftCheckpoint.summary}`,
+                    )
+                  : local(
+                      `Previewing history: ${activeLeftCheckpoint.summary}`,
+                      `正在预览历史会话：${activeLeftCheckpoint.summary}`,
+                    )}
             </span>
           </div>
           <div className="bmPreviewActions">
@@ -169,26 +183,32 @@ export function SurfaceBanners({
               data-snapshot-exit-preview=""
               onClick={() => onSelectPreview(null)}
             >
-              {local("Return to latest", "返回最新状态")}
+              {local("Back to latest", "返回最新")}
             </button>
-            <button
-              type="button"
-              className="secondary bmPreviewBtn"
-              data-snapshot-fork=""
-              onClick={() => onForkSnapshot(activeLeftCheckpoint.id)}
-            >
-              <GitBranch size={13} />
-              {local("Fork from snapshot", "从此快照分叉")}
-            </button>
-            <button
-              type="button"
-              className="secondary bmPreviewBtn"
-              data-snapshot-split-compare=""
-              onClick={() => onCompareSnapshotInSplit(activeLeftCheckpoint.id)}
-            >
-              <Columns2 size={13} />
-              {local("Compare in split", "在分屏中对比")}
-            </button>
+            {enableFork && (
+              <button
+                type="button"
+                className="secondary bmPreviewBtn"
+                data-snapshot-fork=""
+                onClick={() => onForkSnapshot(activeLeftCheckpoint.id)}
+              >
+                <GitBranch size={13} />
+                {activeSnapName
+                  ? local("Fork from snapshot", "从此快照分叉")
+                  : local("Fork from here", "从此处分叉")}
+              </button>
+            )}
+            {enableSnapshots && (
+              <button
+                type="button"
+                className="secondary bmPreviewBtn"
+                data-snapshot-split-compare=""
+                onClick={() => onCompareSnapshotInSplit(activeLeftCheckpoint.id)}
+              >
+                <Columns2 size={13} />
+                {local("Compare in split", "在分屏中对比")}
+              </button>
+            )}
           </div>
         </div>
       )}

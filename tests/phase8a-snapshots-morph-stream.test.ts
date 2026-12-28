@@ -351,10 +351,17 @@ test("Dual-mode refine vs morph classification, prompt/schema unlock, and PA pro
     text: kerryCtaPrompt,
     mode: "codex",
   };
-  const committed = commitRun(liveBeforeMorph, baseBeforeMorph, morphedDraft.next, morphJob, {
-    mode: "morph",
-    proactiveSnapshotTitle: "圣诞周边去处海选",
-  });
+  const committed = commitRun(
+    liveBeforeMorph,
+    baseBeforeMorph,
+    morphedDraft.next,
+    morphJob,
+    {
+      mode: "morph",
+      proactiveSnapshotTitle: "圣诞周边去处海选",
+    },
+    { enableSnapshots: true },
+  );
   const finalTask = committed.tasks.find((t) => t.id === mini.id) as Mini & Task;
   assert.ok(finalTask);
   assert.equal(finalTask.archetype?.id, "schedule");

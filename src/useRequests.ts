@@ -77,7 +77,10 @@ export function useRequests(
   resolveWindowSelection?: (
     sourceTaskId: string,
   ) => WindowModelSelection | string | undefined,
+  enableSnapshots = false,
 ) {
+  const enableSnapshotsRef = useRef(enableSnapshots);
+  enableSnapshotsRef.current = enableSnapshots;
   const early = usePreparations();
   const [progressiveId, stage] = useState("");
   const [streamingByTarget, setStreamingByTarget] = useState<
@@ -765,7 +768,9 @@ export function useRequests(
     const patch = runner?.modelPatch;
     const next = patch
       ? (await import("./rebase")).rebase(live, p.base, p.job, patch)
-      : commitRun(live, p.base, p.result, p.job, evolutionMeta);
+      : commitRun(live, p.base, p.result, p.job, evolutionMeta, {
+          enableSnapshots: enableSnapshotsRef.current,
+        });
     const target = next.tasks.find((t) => t.id === p.result.active);
     if (patch && target) {
       const baseTask = p.base.tasks.find((t) => t.id === p.result.active);

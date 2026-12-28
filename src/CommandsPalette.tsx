@@ -3,6 +3,7 @@ import { Keyboard, Search } from "lucide-react";
 import { local } from "./i18n";
 import { Modal } from "./ui";
 import { hint, type Action } from "./Commands";
+import { getCommandPaletteSearchPlaceholder } from "./powerPrefs";
 
 function composing(e: KeyboardEvent) {
   return e.isComposing || e.keyCode === 229;
@@ -11,10 +12,12 @@ function composing(e: KeyboardEvent) {
 export function Commands({
   actions,
   help,
+  enableSnapshots = false,
   close,
 }: {
   actions: Action[];
   help: boolean;
+  enableSnapshots?: boolean;
   close: () => void;
 }) {
   const [query, set] = useState("");
@@ -51,10 +54,7 @@ export function Commands({
           <input
             autoFocus
             role="combobox"
-            placeholder={local(
-              "Search commands, PApps, and snapshots",
-              "搜索命令、轻应用和快照",
-            )}
+            placeholder={getCommandPaletteSearchPlaceholder(enableSnapshots)}
             aria-expanded="true"
             aria-label={local("Search commands and PApps", "搜索命令和轻应用")}
             aria-controls="actions"

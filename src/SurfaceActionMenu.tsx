@@ -8,6 +8,7 @@ import {
   Columns2,
   Ellipsis,
   GitBranch,
+  History,
   MessagesSquare,
   PanelsTopLeft,
   Pin,
@@ -56,6 +57,8 @@ export type SurfaceActionMenuProps = {
   onDelete: () => void;
   showTimeline?: boolean;
   onTimeline?: () => void;
+  enableSnapshots?: boolean;
+  enableFork?: boolean;
 };
 
 export function SurfaceActionMenu({
@@ -85,6 +88,8 @@ export function SurfaceActionMenu({
   onDelete,
   showTimeline,
   onTimeline,
+  enableSnapshots = false,
+  enableFork = false,
 }: SurfaceActionMenuProps) {
   const [open, setOpen] = useState(false);
   const [splitView, setSplitView] = useState(false);
@@ -168,9 +173,13 @@ export function SurfaceActionMenu({
                 data-surface-snapshot=""
                 onClick={() => runAndClose(onBookmarks)}
               >
-                <Camera size={15} />
-                <span>{local("Snapshots & history", "快照与历史")}</span>
-                {bookmarkCount > 0 && (
+                {enableSnapshots ? <Camera size={15} /> : <History size={15} />}
+                <span>
+                  {enableSnapshots
+                    ? local("Snapshots & history", "快照与历史")
+                    : local("Session history", "历史会话")}
+                </span>
+                {enableSnapshots && bookmarkCount > 0 && (
                   <b className="surfaceMenuCount">{bookmarkCount}</b>
                 )}
               </button>
@@ -200,16 +209,18 @@ export function SurfaceActionMenu({
 
               <div className="surfaceMenuSep" role="separator" />
 
-              <button
-                type="button"
-                role="menuitem"
-                className="surfaceMenuItem"
-                data-surface-fork=""
-                onClick={() => runAndClose(onFork)}
-              >
-                <GitBranch size={15} />
-                <span>{local("Fork PApp", "分叉此轻应用")}</span>
-              </button>
+              {enableFork && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="surfaceMenuItem"
+                  data-surface-fork=""
+                  onClick={() => runAndClose(onFork)}
+                >
+                  <GitBranch size={15} />
+                  <span>{local("Fork PApp", "分叉此轻应用")}</span>
+                </button>
+              )}
               <button
                 type="button"
                 role="menuitem"
@@ -295,19 +306,21 @@ export function SurfaceActionMenu({
                   <div className="surfaceMenuSep" role="separator" />
                 </>
               )}
-              <button
-                type="button"
-                role="menuitem"
-                className="surfaceMenuItem"
-                data-split-option-fork=""
-                onClick={() => runAndClose(onForkInSplit)}
-              >
-                <GitBranch size={15} />
-                <span>
-                  {local("Fork & open on right", "分叉并在右侧分屏打开")}
-                </span>
-              </button>
-              {taskBookmarks.length > 0 && (
+              {enableFork && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="surfaceMenuItem"
+                  data-split-option-fork=""
+                  onClick={() => runAndClose(onForkInSplit)}
+                >
+                  <GitBranch size={15} />
+                  <span>
+                    {local("Fork & open on right", "分叉并在右侧分屏打开")}
+                  </span>
+                </button>
+              )}
+              {enableSnapshots && taskBookmarks.length > 0 && (
                 <>
                   <div className="surfaceMenuSep" role="separator" />
                   <div className="surfaceMenuHead">
@@ -349,6 +362,17 @@ export function SurfaceActionMenu({
                   ))}
                 </>
               )}
+              {!isSplitOpen &&
+                !enableFork &&
+                !(enableSnapshots && taskBookmarks.length > 0) &&
+                otherSplitCandidates.length === 0 && (
+                  <div className="surfaceMenuHead">
+                    {local(
+                      "Open another PApp to compare side by side",
+                      "再打开一个轻应用即可并排分屏对比",
+                    )}
+                  </div>
+                )}
             </div>
           )}
         </div>

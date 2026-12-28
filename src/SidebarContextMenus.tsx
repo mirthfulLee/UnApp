@@ -4,6 +4,7 @@ import {
   Camera,
   Columns2,
   GitBranch,
+  History,
   MessagesSquare,
   Pause,
   Pin,
@@ -136,6 +137,8 @@ export type PAppContextMenuProps = {
   isPinned: boolean;
   snapshotCount: number;
   canOpenInSplit: boolean;
+  enableSnapshots?: boolean;
+  enableFork?: boolean;
   anchor: ContextMenuAnchor;
   onPin: () => void;
   onRename: () => void;
@@ -153,6 +156,8 @@ export function PAppContextMenu({
   isPinned,
   snapshotCount,
   canOpenInSplit,
+  enableSnapshots = false,
+  enableFork = false,
   anchor,
   onPin,
   onRename,
@@ -210,9 +215,13 @@ export function PAppContextMenu({
         data-papp-menu-snapshots={taskId}
         onClick={() => run(onSnapshots)}
       >
-        <Camera size={15} />
-        <span>{local("Snapshots…", "快照…")}</span>
-        {snapshotCount > 0 && (
+        {enableSnapshots ? <Camera size={15} /> : <History size={15} />}
+        <span>
+          {enableSnapshots
+            ? local("Snapshots…", "快照…")
+            : local("Session history…", "历史会话…")}
+        </span>
+        {enableSnapshots && snapshotCount > 0 && (
           <b className="surfaceMenuCount">{snapshotCount}</b>
         )}
       </button>
@@ -226,16 +235,18 @@ export function PAppContextMenu({
         <MessagesSquare size={15} />
         <span>{local("Conversation log…", "对话记录…")}</span>
       </button>
-      <button
-        type="button"
-        role="menuitem"
-        className="ctxMenuItem"
-        data-papp-menu-fork={taskId}
-        onClick={() => run(onFork)}
-      >
-        <GitBranch size={15} />
-        <span>{local("Fork PApp", "分叉此轻应用")}</span>
-      </button>
+      {enableFork && (
+        <button
+          type="button"
+          role="menuitem"
+          className="ctxMenuItem"
+          data-papp-menu-fork={taskId}
+          onClick={() => run(onFork)}
+        >
+          <GitBranch size={15} />
+          <span>{local("Fork PApp", "分叉此轻应用")}</span>
+        </button>
+      )}
       {canOpenInSplit && (
         <button
           type="button"

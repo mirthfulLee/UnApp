@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from "react";
-import { ArrowLeftRight, Camera, GitBranch, X } from "lucide-react";
+import { ArrowLeftRight, Camera, GitBranch, History, X } from "lucide-react";
 import { getCheckpointSnapshotName } from "./checkpoints";
 import { local } from "./i18n";
 import type { Task, TaskCheckpoint } from "./model";
@@ -10,6 +10,8 @@ export function SplitPaneRight({
   rightRenderedTask,
   rightLiveTask,
   rightCheckpoint,
+  enableSnapshots = false,
+  enableFork = false,
   isFocused,
   mobileHidden,
   splitRatio,
@@ -26,6 +28,8 @@ export function SplitPaneRight({
   rightRenderedTask: Task;
   rightLiveTask: Task;
   rightCheckpoint?: TaskCheckpoint;
+  enableSnapshots?: boolean;
+  enableFork?: boolean;
   isFocused: boolean;
   mobileHidden: boolean;
   splitRatio: number;
@@ -39,9 +43,10 @@ export function SplitPaneRight({
   rail?: ReactNode;
   children: ReactNode;
 }) {
-  const snapName = rightCheckpoint
-    ? getCheckpointSnapshotName(rightCheckpoint)
-    : undefined;
+  const snapName =
+    enableSnapshots && rightCheckpoint
+      ? getCheckpointSnapshotName(rightCheckpoint)
+      : undefined;
 
   return (
     <>
@@ -69,7 +74,8 @@ export function SplitPaneRight({
       >
         <div className="splitPaneHeader" data-split-pane-header="right">
           <div className="splitPaneTitle">
-            {rightCheckpoint && <Camera size={13} />}
+            {rightCheckpoint &&
+              (snapName ? <Camera size={13} /> : <History size={13} />)}
             <strong>
               {snapName
                 ? `${displayName(rightLiveTask)} · ${snapName}`
@@ -77,15 +83,21 @@ export function SplitPaneRight({
             </strong>
             {rightCheckpoint && (
               <span className="splitBookmarkTag">
-                {local("Snapshot", "快照对比")}
+                {snapName
+                  ? local("Snapshot", "快照对比")
+                  : local("History", "历史预览")}
               </span>
             )}
           </div>
           <div className="splitPaneControls">
-            {rightCheckpoint && (
+            {enableFork && rightCheckpoint && (
               <IconButton
                 data-split-right-fork=""
-                label={local("Fork from snapshot", "从此快照分叉")}
+                label={
+                  snapName
+                    ? local("Fork from snapshot", "从此快照分叉")
+                    : local("Fork from here", "从此处分叉")
+                }
                 onClick={onForkRightSnapshot}
               >
                 <GitBranch size={15} />

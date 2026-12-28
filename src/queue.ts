@@ -212,6 +212,7 @@ export function commitRun(
   result: Workspace,
   job: Job,
   evolutionMeta?: EvolutionMeta,
+  opts?: { enableSnapshots?: boolean },
 ) {
   const next = structuredClone(live);
   const shellIdx =
@@ -318,11 +319,20 @@ export function commitRun(
       if (!merged.alias) delete merged.alias;
       if (morphCheck.isMorph) {
         delete merged.routeHistory;
-        autoSnapshotBeforeMorph(merged, now, {
-          title: evolutionMeta?.proactiveSnapshotTitle,
-          note: evolutionMeta?.proactiveSnapshotNote,
-          lang,
-        });
+        if (opts?.enableSnapshots) {
+          autoSnapshotBeforeMorph(merged, now, {
+            title: evolutionMeta?.proactiveSnapshotTitle,
+            note: evolutionMeta?.proactiveSnapshotNote,
+            lang,
+          });
+        } else {
+          delete merged.lastPaAutoSnapshot;
+          if (!now.building) {
+            const scratch = structuredClone(now);
+            recordTaskCheckpoint(scratch);
+            merged.checkpoints = scratch.checkpoints;
+          }
+        }
       }
       next.tasks[index] = merged;
     }

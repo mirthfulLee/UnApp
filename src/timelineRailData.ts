@@ -130,8 +130,12 @@ export function shouldHoldTimelineSwitch(
 
 export function buildTimelineRailNodes(
   task: Task,
-  opts?: { inFlightTurn?: TimelineInFlightTurn | null },
+  opts?: {
+    inFlightTurn?: TimelineInFlightTurn | null;
+    includeSnapshots?: boolean;
+  },
 ): TimelineRailNode[] {
+  const includeSnapshots = opts?.includeSnapshots !== false;
   const turns = recordedTurns(task)
     .slice()
     .sort((a, b) => a.at - b.at);
@@ -159,13 +163,15 @@ export function buildTimelineRailNodes(
 
   if (turns.length === 0) {
     for (const cp of checkpoints) {
-      const snapName = getCheckpointSnapshotName(cp);
+      const snapName = includeSnapshots ? getCheckpointSnapshotName(cp) : undefined;
       const isSnap = Boolean(snapName);
       nodes.push({
         key: `cp:${cp.id}`,
         prompt: snapName || cp.summary,
         answer: stripMarkdownForPreview(
-          cp.snapshotNote || (snapName ? cp.summary : ""),
+          includeSnapshots
+            ? cp.snapshotNote || (snapName ? cp.summary : "")
+            : "",
         ),
         at: cp.createdAt,
         checkpoint: cp,
@@ -187,7 +193,7 @@ export function buildTimelineRailNodes(
         const bucket = byTurn.get(tc);
         if (bucket) bucket.push(cp);
         else byTurn.set(tc, [cp]);
-      } else if (isNamedSnapshot(cp)) {
+      } else if (includeSnapshots && isNamedSnapshot(cp)) {
         overflowNamed.push(cp);
       }
     }
@@ -210,7 +216,9 @@ export function buildTimelineRailNodes(
       const turn = turns[i];
       const turnNumber = i + 1;
       const matched = byTurn.get(turnNumber) ?? [];
-      const named = matched.filter((cp) => isNamedSnapshot(cp));
+      const named = includeSnapshots
+        ? matched.filter((cp) => isNamedSnapshot(cp))
+        : [];
       const bestSnapshot = named.at(-1);
       const bestCheckpoint = bestSnapshot ?? matched.at(-1);
       const snapName = bestSnapshot

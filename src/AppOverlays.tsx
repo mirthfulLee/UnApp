@@ -218,6 +218,10 @@ export type AppOverlaysProps = {
   onSelectDefaultPinRefresh: (next: PinRefreshInterval) => void;
   showContextUsage: boolean;
   onToggleShowContextUsage: (next: boolean) => void;
+  enableSnapshots: boolean;
+  onToggleEnableSnapshots: (next: boolean) => void;
+  enableFork: boolean;
+  onToggleEnableFork: (next: boolean) => void;
   viewed?: { id: string; past: boolean };
   viewedTask?: Task;
   modalTaskId: string | null;
@@ -319,6 +323,10 @@ export function AppOverlays({
   onSelectDefaultPinRefresh,
   showContextUsage,
   onToggleShowContextUsage,
+  enableSnapshots,
+  onToggleEnableSnapshots,
+  enableFork,
+  onToggleEnableFork,
   viewed,
   viewedTask,
   modalTaskId,
@@ -450,6 +458,7 @@ export function AppOverlays({
                 : actions.filter((a) => a.id !== "palette")
             }
             help={overlay === "help"}
+            enableSnapshots={enableSnapshots}
             close={close}
           />
         </Lazy>
@@ -458,6 +467,7 @@ export function AppOverlays({
         <Lazy>
           <Transcript
             task={viewedTask}
+            enableSnapshots={enableSnapshots}
             close={() => show(viewed?.past ? "history" : null)}
           />
         </Lazy>
@@ -478,6 +488,8 @@ export function AppOverlays({
                     ? activeLeftCheckpoint.id
                     : undefined
                 }
+                enableSnapshots={enableSnapshots}
+                enableFork={enableFork}
                 onSaveSnapshot={(name) => {
                   update((n) => {
                     const cur = n.tasks.find((x) => x.id === snapTask.id);
@@ -599,6 +611,10 @@ export function AppOverlays({
             onSelectDefaultPinRefresh={onSelectDefaultPinRefresh}
             showContextUsage={showContextUsage}
             onToggleShowContextUsage={onToggleShowContextUsage}
+            enableSnapshots={enableSnapshots}
+            onToggleEnableSnapshots={onToggleEnableSnapshots}
+            enableFork={enableFork}
+            onToggleEnableFork={onToggleEnableFork}
             busy={busy}
             saved={saved}
             hasReview={!!review}
@@ -774,6 +790,8 @@ export function AppOverlays({
                 canOpenInSplit={Boolean(
                   !menuTask.archived && task && menuTask.id !== task.id,
                 )}
+                enableSnapshots={enableSnapshots}
+                enableFork={enableFork}
                 anchor={pappMenu.anchor}
                 onPin={() => {
                   if (isMenuPinned) {

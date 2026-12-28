@@ -18,21 +18,31 @@ const formatTimestamp = (at: number) =>
     timeStyle: "medium",
   }).format(at);
 
-export function Transcript({ task, close }: { task: Task; close: () => void }) {
+export function Transcript({
+  task,
+  enableSnapshots = false,
+  close,
+}: {
+  task: Task;
+  enableSnapshots?: boolean;
+  close: () => void;
+}) {
   const label = getLabel();
   const turns = recordedTurns(task).sort((a, b) => a.at - b.at);
   const snapshotsByTurn = new Map<
     number,
     { name: string; source: "user" | "pa" }
   >();
-  for (const cp of getTaskCheckpoints(task)) {
-    if (!isNamedSnapshot(cp)) continue;
-    const name = getCheckpointSnapshotName(cp);
-    if (name && cp.turnCount > 0) {
-      snapshotsByTurn.set(cp.turnCount, {
-        name,
-        source: getCheckpointSnapshotSource(cp),
-      });
+  if (enableSnapshots) {
+    for (const cp of getTaskCheckpoints(task)) {
+      if (!isNamedSnapshot(cp)) continue;
+      const name = getCheckpointSnapshotName(cp);
+      if (name && cp.turnCount > 0) {
+        snapshotsByTurn.set(cp.turnCount, {
+          name,
+          source: getCheckpointSnapshotSource(cp),
+        });
+      }
     }
   }
 
