@@ -25,6 +25,7 @@ import type {
   ResearchVenueRecommendation,
 } from "./crossAppResearchTypes.ts";
 import { sanitizeCardMicroCopy } from "./pappContract.ts";
+import { smartTruncate } from "./smartTruncate.ts";
 import { isAcceptableLoadedImage, resolvePAppMediaUrl } from "./pappMedia.ts";
 import type {
   ArticleDetailResult,
@@ -305,7 +306,7 @@ export function CrossAppDetailScreen({
                   >
                     <BookOpen size={13.5} />
                     <span>{local("Read Source Guide →", "阅读攻略原文 →")}</span>
-                    <small>{src.title.slice(0, 32)}</small>
+                    <small>{smartTruncate(src.title, 32)}</small>
                   </button>
                   <a
                     className="cabExtLinkIcon"

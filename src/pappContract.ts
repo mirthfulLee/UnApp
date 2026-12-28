@@ -3,12 +3,15 @@ import {
   defaultPAppInteractionState,
   type CrossAppPrefetchedData,
   type CuratedPAppSourceRef,
+  type PAppEntityRating,
+  type PAppEntitySpec,
   type PAppEnvironment,
   type PAppInteractionState,
   type PAppTravelMode,
   type PAppViewMode,
   type ResearchVenueRecommendation,
 } from "./crossAppResearchTypes.ts";
+import { smartTruncate } from "./smartTruncate.ts";
 import {
   createPAppRouteHistory,
   currentPAppRoute,
@@ -34,11 +37,10 @@ const CLIENT_LEAD_GEN_RE =
 const CONTROL_CHARS_RE = /[\p{Cc}\p{Cf}<>]/gu;
 
 function cleanSafeStr(raw: string, maxLen: number): string {
-  return raw
-    .replace(CONTROL_CHARS_RE, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, maxLen);
+  return smartTruncate(
+    raw.replace(CONTROL_CHARS_RE, "").replace(/\s+/g, " ").trim(),
+    maxLen,
+  );
 }
 
 export function stripPAppSpamNoise(raw: string): string {
@@ -69,17 +71,8 @@ export function sanitizeCardMicroCopy(
     .map((s) => s.trim())
     .filter((s) => s.length >= 6);
   const first = sentences[0] ?? base;
-
   if (first.length <= limit) return first;
-
-  const slice = first.slice(0, limit - 1);
-  const boundary = isCjk
-    ? Math.max(slice.lastIndexOf("，"), slice.lastIndexOf("；"), slice.lastIndexOf("、"))
-    : Math.max(slice.lastIndexOf(","), slice.lastIndexOf(";"), slice.lastIndexOf(" "));
-  if (boundary >= Math.floor(limit * 0.55)) {
-    return slice.slice(0, boundary).trim() + "…";
-  }
-  return slice.trim() + "…";
+  return smartTruncate(first, limit);
 }
 
 export function isSafeHttpUrl(raw: unknown): raw is string {
@@ -167,6 +160,57 @@ export function sanitizeCuratedPAppItem(
   const addressHint = raw.addressHint
     ? cleanSafeStr(stripPAppSpamNoise(raw.addressHint), 80)
     : undefined;
+  const bestFor = raw.bestFor
+    ? cleanSafeStr(stripPAppSpamNoise(raw.bestFor), 40)
+    : undefined;
+  const specs: PAppEntitySpec[] = Array.isArray(raw.specs)
+    ? raw.specs
+        .filter((s): s is PAppEntitySpec => Boolean(s && typeof s === "object"))
+        .map((s) => ({
+          label: cleanSafeStr(stripPAppSpamNoise(String(s.label ?? "")), 24),
+          value: cleanSafeStr(stripPAppSpamNoise(String(s.value ?? "")), 36),
+        }))
+        .filter((s) => s.label && s.value)
+        .slice(0, 4)
+    : [];
+  const ratings: PAppEntityRating[] = Array.isArray(raw.ratings)
+    ? raw.ratings
+        .filter((r): r is PAppEntityRating => Boolean(r && typeof r === "object"))
+        .map((r) => {
+          const maxScore =
+            typeof r.maxScore === "number" && Number.isFinite(r.maxScore) && r.maxScore > 0
+              ? Math.min(100, r.maxScore)
+              : 10;
+          const score =
+            typeof r.score === "number" && Number.isFinite(r.score)
+              ? Math.max(0, Math.min(maxScore, Number(r.score.toFixed(1))))
+              : 0;
+          const note =
+            typeof r.note === "string" && r.note.trim()
+              ? cleanSafeStr(stripPAppSpamNoise(r.note), 64)
+              : undefined;
+          return {
+            dimension: cleanSafeStr(stripPAppSpamNoise(String(r.dimension ?? "")), 28),
+            score,
+            maxScore,
+            ...(note ? { note } : {}),
+          };
+        })
+        .filter((r) => r.dimension && r.score > 0)
+        .slice(0, 5)
+    : [];
+  const pros = Array.isArray(raw.pros)
+    ? raw.pros
+        .map((p) => cleanSafeStr(stripPAppSpamNoise(String(p ?? "")), 64))
+        .filter((p) => p.length >= 2)
+        .slice(0, 3)
+    : [];
+  const tradeoffs = Array.isArray(raw.tradeoffs)
+    ? raw.tradeoffs
+        .map((t) => cleanSafeStr(stripPAppSpamNoise(String(t ?? "")), 64))
+        .filter((t) => t.length >= 2)
+        .slice(0, 2)
+    : [];
 
   const sources: CuratedPAppSourceRef[] = [];
   if (Array.isArray(raw.sources)) {
@@ -202,6 +246,11 @@ export function sanitizeCuratedPAppItem(
     ...(detailHighlights.length ? { detailHighlights } : {}),
     ...(bestTime ? { bestTime } : {}),
     ...(tips ? { tips } : {}),
+    ...(bestFor ? { bestFor } : {}),
+    ...(specs.length ? { specs } : {}),
+    ...(ratings.length ? { ratings } : {}),
+    ...(pros.length ? { pros } : {}),
+    ...(tradeoffs.length ? { tradeoffs } : {}),
     ...(sources.length ? { sources } : {}),
     ...(sources[0] ? { sourceTitle: sources[0].title, sourceUrl: sources[0].url } : {}),
     environment,
@@ -222,14 +271,10 @@ export function sanitizeCuratedPAppItem(
       : {}),
     ...(raw.weatherFitZh
       ? { weatherFitZh: cleanSafeStr(raw.weatherFitZh, 32) }
-      : contextFit && lang === "zh"
-        ? { weatherFitZh: contextFit }
-        : {}),
+      : {}),
     ...(raw.weatherFitEn
       ? { weatherFitEn: cleanSafeStr(raw.weatherFitEn, 40) }
-      : contextFit && lang === "en"
-        ? { weatherFitEn: contextFit }
-        : {}),
+      : {}),
   };
 }
 

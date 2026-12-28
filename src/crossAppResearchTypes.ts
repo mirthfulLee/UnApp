@@ -196,10 +196,32 @@ export type PAppComponentBlock =
   | PAppInteractiveChecklistBlock
   | PAppAccordionGuideBlock;
 
+export type PAppScenarioPick = {
+  scenarioLabel: string;
+  entityId: string;
+  entityName: string;
+  winningMetric: string;
+  verdict: string;
+};
+
+export type PAppEntitySpec = {
+  label: string;
+  value: string;
+};
+
+export type PAppEntityRating = {
+  dimension: string;
+  score: number;
+  maxScore?: number;
+  note?: string;
+};
+
 export type PAppComposition = {
   moodPalette: PAppMoodPalette;
   layoutTopology: PAppLayoutTopology;
   blocks: PAppComponentBlock[];
+  /** 2-4 scenario winner spotlights enabling interactive scenario-lens filtering/highlighting. */
+  scenarioPicks?: PAppScenarioPick[];
 };
 
 export type PAppScoreMetric = {
@@ -238,6 +260,16 @@ export type ResearchVenueRecommendation = {
   visualMotif?: PAppVisualMotif;
   /** Optional quantitative score metrics for comparison/bento cards. */
   scoreMetrics?: PAppScoreMetric[];
+  /** 2-4 crisp quantitative key-value spec pills (e.g. Price, Weight, Battery, Stars, Duration). */
+  specs?: PAppEntitySpec[];
+  /** 3-5 domain-appropriate scored dimensions (e.g. 0-10 or 1-5) for visual rating bars. */
+  ratings?: PAppEntityRating[];
+  /** Short positioning badge (e.g. "Best for 8h Coding", "Quiet Forest Cafe"). */
+  bestFor?: string;
+  /** 2-3 crisp distinct strengths (<= 60 chars each). */
+  pros?: string[];
+  /** 1-2 honest caveats / trade-offs (<= 60 chars each). */
+  tradeoffs?: string[];
   lat?: number;
   lng?: number;
   address?: string;
@@ -297,6 +329,8 @@ export type CrossAppPrefetchedData = {
   interactionState?: PAppInteractionState;
   /** Composable component blocks + layout topology + mood palette blueprint (R63). */
   composition?: PAppComposition;
+  /** Top-level mirror of composition.scenarioPicks for convenient consumption by interactive views. */
+  scenarioPicks?: PAppScenarioPick[];
   /** Non-blocking proactive PA follow-up questions attached to this PApp. */
   paQuestions?: import("./paQuestions.ts").PAQuestion[];
   /** Warm 1-sentence companion note for open-ended exploration when paQuestions is empty (R62). */

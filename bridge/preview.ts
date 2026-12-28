@@ -25,8 +25,10 @@ import { handleMediaImageRoute } from "./mediaProxy.ts";
 import { classifyMultiTurnEvolution } from "../src/pappEvolution.ts";
 import { reflectionInput } from "../src/reflection.ts";
 import { BridgeError } from "./codex.ts";
+import { BridgeConcurrencyScheduler } from "./concurrencyScheduler.ts";
 import { disposeAllCodexSessions, evictCodexSession } from "./codexAppServer.ts";
 import { disposeAllAcpSessions, evictAcpSession } from "./acp.ts";
+import { smartTruncate } from "../src/smartTruncate.ts";
 import { getResultBackendSession } from "./sessionContext.ts";
 import {
   activeAgentId,
@@ -50,8 +52,10 @@ import {
   actuatePAppWithProvider,
   attachCommandResearch,
   buildCrossAppRecommendationSpec,
+  createEmptyCurationContext,
   curatePAppWithProvider,
   executeCrossAppResearch,
+  isSubstantiveAppWorthyIntent,
   shouldUpgradeIntentWithResearch,
   type CrossAppResearchResult,
 } from "./crossAppResearch.ts";
@@ -779,9 +783,8 @@ export const privateBridge: Plugin = {
   name: "personal-agent-local-codex",
   configurePreviewServer(server) {
     assertAccessPolicy(process.env, server.config.preview.host);
-    const team = new Set<AbortController>();
-    let foreground: AbortController | undefined;
-    let background: AbortController | undefined;
+    const activeControllers = new Set<AbortController>();
+    const scheduler = new BridgeConcurrencyScheduler();
     const distIndexPath = resolve(
       server.config.root,
       server.config.build.outDir,
@@ -789,6 +792,8 @@ export const privateBridge: Plugin = {
     );
 
     server.httpServer?.once("close", () => {
+      for (const c of activeControllers) c.abort();
+      activeControllers.clear();
       void disposeAllCodexSessions();
       void disposeAllAcpSessions();
     });
@@ -1574,43 +1579,29 @@ export const privateBridge: Plugin = {
         }
         res.setHeader("X-Unapp-Usage", "none");
         const streamingIntent = isStreamIntentUrl(req.url);
-        const isStatusProbe = req.url === "/api/status";
         const isSessionEvict = req.url === "/api/sessions/evict";
         const mcp =
           req.url === "/api/mcp" ||
           req.url === "/api/google" ||
           req.url === "/api/mock-google";
-        const skipForegroundLock = mcp || isStatusProbe || isSessionEvict;
-        const isForegroundJob =
-          req.url === "/api/intent" || streamingIntent || req.url === "/api/delegate";
-        if (isForegroundJob && foreground) {
-          const previous = foreground;
-          const start = Date.now();
-          while (
-            foreground === previous &&
-            Date.now() - start < (previous.signal.aborted ? 2000 : 160)
-          ) {
-            await new Promise((r) => setTimeout(r, 20));
-          }
-          if (res.destroyed || req.destroyed) return;
-        }
-        if (!skipForegroundLock && foreground) return send(res, { error: "busy" });
         const coordinating = req.url === "/api/coordinate";
-        if (!skipForegroundLock && team.size && (!coordinating || team.size >= 2))
-          return send(res, { error: "busy" });
         const reflecting = req.url === "/api/reflect";
-        if (reflecting && background) return send(res, { error: "busy" });
 
         const controller = new AbortController();
-        if (coordinating) {
-          team.add(controller);
-          background?.abort();
-        } else if (reflecting) background = controller;
-        else if (!skipForegroundLock) {
-          foreground = controller;
-          if (isForegroundJob) background?.abort();
+        activeControllers.add(controller);
+        let timeout: ReturnType<typeof setTimeout> | null = setTimeout(
+          () => controller.abort(),
+          300_000,
+        );
+        timeout.unref?.();
+        const armExecutionTimeout = (ms = 90_000) => {
+          if (timeout) clearTimeout(timeout);
+          timeout = setTimeout(() => controller.abort(), ms);
+          timeout.unref?.();
+        };
+        if (mcp || isSessionEvict || req.url === "/api/status") {
+          armExecutionTimeout(90_000);
         }
-        const timeout = setTimeout(() => controller.abort(), 90000);
         res.once("close", () => controller.abort());
 
         try {
@@ -1695,12 +1686,12 @@ export const privateBridge: Plugin = {
               : { mode: "refine" as const, reason: "fresh" };
             const isMorphTurn = Boolean(cmd.surfaceContext && evolution.mode === "morph");
             const proactiveSnapshotTitle = isMorphTurn
-              ? (cmd.surfaceContext?.title || "").trim().slice(0, 28) || undefined
+              ? smartTruncate((cmd.surfaceContext?.title || "").trim(), 28) || undefined
               : undefined;
             let lastSeq = 0;
             let lastEventAt = Date.now();
             let providerEmittedOps = 0;
-            // Immediately flush HTTP 200 SSE headers at T=0ms before provider/plugin work
+            // Immediately flush HTTP 200 SSE headers at T=0ms before slot wait/provider/plugin work
             beginSse(res);
             const emitResearchProgress = (upd: {
               stage: string;
@@ -1769,6 +1760,7 @@ export const privateBridge: Plugin = {
                 durationMs: Date.now() - streamStartedAt,
               });
             };
+            let slotRelease: (() => void) | null = null;
             try {
               const provider = isExplicitDemoStream
                 ? demoAllowedNow
@@ -1792,6 +1784,41 @@ export const privateBridge: Plugin = {
                   : normalizeAgentId(rawWindowAgent) ??
                     (query.provider ? normalizeAgentId(query.provider) : null) ??
                     activeAgentId(process.env);
+
+              // R72 Two-Tier Concurrency Scheduler:
+              // - Tier 1 serializes same-PApp / same-backendSession turns
+              // - Tier 2 runs distinct PApps on the same Agent backend in parallel
+              //   (overflow bursts wait gracefully in FIFO queue, never failing with "busy")
+              const streamSessionKeys = [
+                cmd.pappId ? `papp:${cmd.pappId}` : `surface:${surfaceId}`,
+                cmd.backendSession?.sessionId
+                  ? `session:${cmd.backendSession.agentId}:${cmd.backendSession.sessionId}`
+                  : undefined,
+              ];
+              const lease = await scheduler.acquireSlot({
+                agentKey: streamTelemetryAgentId,
+                sessionKeys: streamSessionKeys,
+                signal: controller.signal,
+                onWait: (info) => {
+                  if (!hasFaultInjection) {
+                    emitResearchProgress(
+                      info.reason === "session"
+                        ? {
+                            stage: "queue",
+                            label: "Waiting for previous turn on this PApp…",
+                            labelZh: "等待当前轻应用上一轮完成…",
+                          }
+                        : {
+                            stage: "queue",
+                            label: "Waiting for an execution slot…",
+                            labelZh: "等待空闲执行通道…",
+                          },
+                    );
+                  }
+                },
+              });
+              slotRelease = lease.release;
+              armExecutionTimeout(90_000);
 
               // Dual-Actor Follow-Up Actuation on Active PApp (same-phase refine only)
               if (provider.id !== "demo-stream" && shouldActuateActivePApp(cmd)) {
@@ -1865,15 +1892,23 @@ export const privateBridge: Plugin = {
                   onProgress: emitResearchProgress,
                 }).catch(() => null);
 
-                if (research && research.plan.isRecommendationOrSynthesis) {
+                const wantsStructuredPApp = Boolean(
+                  research?.plan.isRecommendationOrSynthesis ||
+                    ((!cmd.surfaceContext || isMorphTurn) &&
+                      isSubstantiveAppWorthyIntent(cmd.text)),
+                );
+
+                if (wantsStructuredPApp) {
                   let curateUsage: string | undefined;
+                  const curationInput = research ?? createEmptyCurationContext(cmd);
                   const curated = await curatePAppWithProvider(
                     provider,
                     cmd,
-                    research,
+                    curationInput,
                     {
                       signal: controller.signal,
                       onProgress: emitResearchProgress,
+                      allowEvidenceFree: true,
                       reportUsage: (h) => {
                         curateUsage = h;
                         streamReportedUsage = h;
@@ -1960,6 +1995,11 @@ export const privateBridge: Plugin = {
               let capturedBackendSession: BackendSessionRef | undefined;
               let streamedInitialRowCount = 0;
               let streamedTitle = "";
+              let deferredEssayCommit: {
+                ev: Record<string, unknown>;
+                seq: number;
+                answerText: string;
+              } | null = null;
               await provider.inferStream(
                 cmd,
                 {
@@ -2121,7 +2161,7 @@ export const privateBridge: Plugin = {
                         const probeIntent: Intent = {
                           action: "design",
                           spec: {
-                            title: (streamedTitle || cmd.text).slice(0, 24) || "Guide",
+                            title: smartTruncate(streamedTitle || cmd.text, 24) || "Guide",
                             layout: "cards",
                             fields: [
                               {
@@ -2198,10 +2238,24 @@ export const privateBridge: Plugin = {
                       };
                     }
                   }
+                  const finalCommitIntent =
+                    ev.type === "commit"
+                      ? ((commitOverrides.intent ?? ev.intent) as
+                          | { action?: string }
+                          | undefined)
+                      : undefined;
+                  const canAttachResearch =
+                    Boolean(research) &&
+                    finalCommitIntent?.action !== "answer" &&
+                    (research!.prefetched.recommendations.length > 0 ||
+                      Boolean(research!.prefetched.weather) ||
+                      Boolean(research!.prefetched.anchor));
                   const commitExtras =
                     ev.type === "commit"
                       ? {
-                          ...(research ? { research: research.prefetched } : {}),
+                          ...(canAttachResearch
+                            ? { research: research!.prefetched }
+                            : {}),
                           ...(capturedBackendSession
                             ? { backendSession: capturedBackendSession }
                             : {}),
@@ -2216,7 +2270,36 @@ export const privateBridge: Plugin = {
                           ...commitOverrides,
                         }
                       : {};
+                  if (
+                    ev.type === "commit" &&
+                    finalCommitIntent?.action === "answer" &&
+                    "research" in commitExtras
+                  ) {
+                    delete (commitExtras as Record<string, unknown>).research;
+                  }
                   const outEv = { ...ev, seq: nextSeq, ...commitExtras };
+                  const maybeAnswerText =
+                    ev.type === "commit" &&
+                    finalCommitIntent?.action === "answer" &&
+                    typeof (finalCommitIntent as { answer?: unknown }).answer === "string"
+                      ? (finalCommitIntent as { answer: string }).answer
+                      : "";
+                  if (
+                    ev.type === "commit" &&
+                    provider.id !== "demo-stream" &&
+                    !cmd.app &&
+                    providerEmittedOps === 0 &&
+                    (!cmd.surfaceContext || isMorphTurn) &&
+                    isSubstantiveAppWorthyIntent(cmd.text) &&
+                    maybeAnswerText.length >= 120
+                  ) {
+                    deferredEssayCommit = {
+                      ev: outEv as Record<string, unknown>,
+                      seq: nextSeq,
+                      answerText: maybeAnswerText,
+                    };
+                    return;
+                  }
                   writeSse(res, outEv.type, outEv, nextSeq);
                 },
                 controller.signal,
@@ -2225,6 +2308,84 @@ export const privateBridge: Plugin = {
                   if (!res.headersSent) res.setHeader("X-Unapp-Usage", h);
                 },
               );
+              if (deferredEssayCommit && !res.destroyed && !res.writableEnded && !controller.signal.aborted) {
+                const { ev: fallbackEv, seq: fallbackSeq, answerText } = deferredEssayCommit;
+                const repaired = await curatePAppWithProvider(
+                  provider,
+                  cmd,
+                  research ?? createEmptyCurationContext(cmd),
+                  {
+                    signal: controller.signal,
+                    onProgress: emitResearchProgress,
+                    allowEvidenceFree: true,
+                    draftToStructure: answerText,
+                  },
+                ).catch(() => null);
+                if (repaired && !res.destroyed && !res.writableEnded && !controller.signal.aborted) {
+                  const repairedSpec = buildCrossAppRecommendationSpec(
+                    repaired,
+                    parsed.data.lang,
+                  );
+                  const repairedGuidance = applyProactiveGuidancePolicy({
+                    paQuestions: repaired.paQuestions,
+                    paNote: repaired.paNote,
+                    surfaceContext: cmd.surfaceContext,
+                    evolutionMode: isMorphTurn ? "morph" : "refine",
+                    lang: parsed.data.lang,
+                  });
+                  const synthEvents = intentToStreamEvents(
+                    { action: "design", spec: repairedSpec },
+                    {
+                      runId,
+                      surfaceId,
+                      baseRevision,
+                      lang: parsed.data.lang,
+                    },
+                    provider.id,
+                    streamReportedUsage,
+                    {
+                      ...(repairedGuidance.paQuestions.length > 0
+                        ? { paQuestions: repairedGuidance.paQuestions }
+                        : {}),
+                      ...(repairedGuidance.paNote
+                        ? { paNote: repairedGuidance.paNote }
+                        : {}),
+                    },
+                  );
+                  for (const sev of synthEvents) {
+                    if (sev.type === "start" && providerEmittedStart) continue;
+                    const nextSeq = ++lastSeq;
+                    const outRepaired =
+                      sev.type === "commit"
+                        ? {
+                            ...sev,
+                            seq: nextSeq,
+                            research: repaired,
+                            ...(repairedGuidance.paQuestions.length > 0
+                              ? { paQuestions: repairedGuidance.paQuestions }
+                              : {}),
+                            ...(repairedGuidance.paNote
+                              ? { paNote: repairedGuidance.paNote }
+                              : {}),
+                            ...(capturedBackendSession
+                              ? { backendSession: capturedBackendSession }
+                              : {}),
+                            ...(isMorphTurn
+                              ? {
+                                  evolutionMode: "morph" as const,
+                                  ...(proactiveSnapshotTitle
+                                    ? { proactiveSnapshotTitle }
+                                    : {}),
+                                }
+                              : {}),
+                          }
+                        : { ...sev, seq: nextSeq };
+                    writeSse(res, outRepaired.type, outRepaired, nextSeq);
+                  }
+                } else if (!res.destroyed && !res.writableEnded) {
+                  writeSse(res, "commit", fallbackEv, fallbackSeq);
+                }
+              }
               recordStreamTurn(!streamHadError, streamFinalCommit);
             } catch (err) {
               stopHeartbeat();
@@ -2250,6 +2411,7 @@ export const privateBridge: Plugin = {
                 );
               }
             } finally {
+              slotRelease?.();
               stopHeartbeat();
               if (!res.destroyed && !res.writableEnded) res.end();
             }
@@ -2307,6 +2469,31 @@ export const privateBridge: Plugin = {
             req.url === "/api/intent" && data?.success
               ? (data.data as { modelId?: string }).modelId
               : undefined;
+          const intentCmdForSlot =
+            req.url === "/api/intent" && data?.success
+              ? (data.data as Command)
+              : undefined;
+          const nonStreamSessionKeys: Array<string | undefined> = [];
+          if (reflecting) {
+            nonStreamSessionKeys.push("reflect:background");
+          } else if (intentCmdForSlot) {
+            if (intentCmdForSlot.pappId) {
+              nonStreamSessionKeys.push(`papp:${intentCmdForSlot.pappId}`);
+            }
+            if (intentCmdForSlot.backendSession?.sessionId) {
+              nonStreamSessionKeys.push(
+                `session:${intentCmdForSlot.backendSession.agentId}:${intentCmdForSlot.backendSession.sessionId}`,
+              );
+            }
+          }
+          const nonStreamLease = await scheduler.acquireSlot({
+            agentKey: reflecting ? "reflect" : intentTelemetryAgentId,
+            sessionKeys: nonStreamSessionKeys,
+            ...(reflecting ? { maxConcurrent: 1 } : {}),
+            signal: controller.signal,
+          });
+          armExecutionTimeout(90_000);
+          try {
           let research: CrossAppResearchResult | null = null;
           if (
             req.url === "/api/intent" &&
@@ -2359,16 +2546,27 @@ export const privateBridge: Plugin = {
               }
             }
             if (!cmdData.app) {
+              const intentMorph = cmdData.surfaceContext
+                ? classifyMultiTurnEvolution(cmdData.text, cmdData.surfaceContext).mode ===
+                  "morph"
+                : false;
               research = await executeCrossAppResearch(cmdData, {
                 signal: controller.signal,
               }).catch(() => null);
-              if (research && research.plan.isRecommendationOrSynthesis) {
+              const wantsStructuredIntentPApp = Boolean(
+                research?.plan.isRecommendationOrSynthesis ||
+                  ((!cmdData.surfaceContext || intentMorph) &&
+                    isSubstantiveAppWorthyIntent(cmdData.text)),
+              );
+              if (wantsStructuredIntentPApp) {
+                const curationInput = research ?? createEmptyCurationContext(cmdData);
                 const curated = await curatePAppWithProvider(
                   intentProvider,
                   cmdData,
-                  research,
+                  curationInput,
                   {
                     signal: controller.signal,
+                    allowEvidenceFree: true,
                     reportUsage: (h) => {
                       intentReportedUsage = h;
                       res.setHeader("X-Unapp-Usage", h);
@@ -2436,9 +2634,10 @@ export const privateBridge: Plugin = {
                     evolutionMode: "morph" as const,
                     ...(cmdData.surfaceContext?.title
                       ? {
-                          proactiveSnapshotTitle: cmdData.surfaceContext.title
-                            .trim()
-                            .slice(0, 28),
+                          proactiveSnapshotTitle: smartTruncate(
+                            cmdData.surfaceContext.title.trim(),
+                            28,
+                          ),
                         }
                       : {}),
                   }
@@ -2453,6 +2652,65 @@ export const privateBridge: Plugin = {
                 paQuestions?: unknown;
                 paNote?: unknown;
               };
+              // R73: If a substantive app-worthy intent unexpectedly emitted a Markdown
+              // essay (`action: "answer"`), run one fast structured JSON conversion pass!
+              if (
+                intentProvider.id !== "demo-stream" &&
+                !cmdData.app &&
+                rec.intent.action === "answer" &&
+                (!cmdData.surfaceContext || morphCheck?.mode === "morph") &&
+                isSubstantiveAppWorthyIntent(cmdData.text) &&
+                rec.intent.answer.length >= 120
+              ) {
+                const repaired = await curatePAppWithProvider(
+                  intentProvider,
+                  cmdData,
+                  research ?? createEmptyCurationContext(cmdData),
+                  {
+                    signal: controller.signal,
+                    allowEvidenceFree: true,
+                    draftToStructure: rec.intent.answer,
+                  },
+                ).catch(() => null);
+                if (repaired) {
+                  const repairedSpec = buildCrossAppRecommendationSpec(
+                    repaired,
+                    cmdData.lang,
+                  );
+                  const repairedGuidance = applyProactiveGuidancePolicy({
+                    paQuestions: repaired.paQuestions,
+                    paNote: repaired.paNote,
+                    surfaceContext: cmdData.surfaceContext,
+                    evolutionMode: morphCheck?.mode,
+                    lang: cmdData.lang,
+                  });
+                  answer = {
+                    intent: { action: "design" as const, spec: repairedSpec },
+                    research: repaired,
+                    ...(repairedGuidance.paQuestions.length > 0
+                      ? { paQuestions: repairedGuidance.paQuestions }
+                      : {}),
+                    ...(repairedGuidance.paNote
+                      ? { paNote: repairedGuidance.paNote }
+                      : {}),
+                    ...morphExtras,
+                    ...sessionExtra,
+                  };
+                  recordUnappUsage({
+                    agentId: intentTelemetryAgentId,
+                    modelId: intentModelId,
+                    ok: !controller.signal.aborted,
+                    reportedUsageHeader: intentReportedUsage,
+                    promptText: raw,
+                    responseText: JSON.stringify(answer),
+                    durationMs: Date.now() - intentStartedAt,
+                  });
+                  return send(
+                    res,
+                    controller.signal.aborted ? { error: "timeout" } : answer,
+                  );
+                }
+              }
               const upgradedIntent: Intent =
                 research && shouldUpgradeIntentWithResearch(rec.intent, research)
                   ? {
@@ -2477,7 +2735,10 @@ export const privateBridge: Plugin = {
                       lang: cmdData.lang,
                       intent: upgradedIntent,
                       initialRows: sanitizeInitialRows(rec.initialRows),
-                      research: research?.prefetched,
+                      research:
+                        upgradedIntent.action === "answer"
+                          ? undefined
+                          : research?.prefetched,
                       paQuestions: fallbackGuidance.paQuestions,
                       paNote: fallbackGuidance.paNote,
                       surfaceContext: cmdData.surfaceContext,
@@ -2486,14 +2747,19 @@ export const privateBridge: Plugin = {
                   : {
                       intent: upgradedIntent,
                       initialRows: sanitizeInitialRows(rec.initialRows),
-                      research: research?.prefetched,
+                      research:
+                        upgradedIntent.action === "answer"
+                          ? undefined
+                          : research?.prefetched,
                       paQuestions: fallbackGuidance.paQuestions,
                       paNote: fallbackGuidance.paNote,
                     };
               answer = {
                 intent: gated.intent,
                 ...(gated.initialRows?.length ? { initialRows: gated.initialRows } : {}),
-                ...(gated.research ? { research: gated.research } : {}),
+                ...(gated.research && gated.intent.action !== "answer"
+                  ? { research: gated.research }
+                  : {}),
                 ...(gated.paQuestions?.length ? { paQuestions: gated.paQuestions } : {}),
                 ...(gated.paNote ? { paNote: gated.paNote } : {}),
                 ...morphExtras,
@@ -2522,6 +2788,9 @@ export const privateBridge: Plugin = {
             });
           }
           send(res, controller.signal.aborted ? { error: "timeout" } : answer);
+          } finally {
+            nonStreamLease.release();
+          }
         } catch (error) {
           if (req.url === "/api/intent" || reflecting || coordinating || req.url === "/api/delegate") {
             recordUnappUsage({
@@ -2543,10 +2812,8 @@ export const privateBridge: Plugin = {
             res.end();
           }
         } finally {
-          clearTimeout(timeout);
-          team.delete(controller);
-          if (reflecting) background = undefined;
-          else if (foreground === controller) foreground = undefined;
+          if (timeout) clearTimeout(timeout);
+          activeControllers.delete(controller);
         }
       }),
     );

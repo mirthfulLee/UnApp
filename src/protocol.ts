@@ -27,6 +27,14 @@ export type {
   PAQuestion,
   PAQuestionOption,
 } from "./paQuestions.ts";
+export type {
+  CrossAppPrefetchedData,
+  PAppComposition,
+  PAppEntityRating,
+  PAppEntitySpec,
+  PAppScenarioPick,
+  ResearchVenueRecommendation,
+} from "./crossAppResearchTypes.ts";
 
 export const providers = ["codex"] as const;
 export type Provider = (typeof providers)[number];

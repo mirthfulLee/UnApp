@@ -36,7 +36,10 @@ import {
   extractRawUsageContextTokens,
   shouldReuseBackendSession,
 } from "../sessionContext.ts";
-import { coerceModelTextToIntent } from "./streamOps.ts";
+import {
+  coerceModelTextToIntent,
+  extractJsonObjectFromModelText,
+} from "./streamOps.ts";
 import {
   intentToStreamEvents,
   type ModelProvider,
@@ -267,15 +270,19 @@ export function createOpenAICompatibleProvider(
       const cleaned = stripCodeFences(content);
       if (isPAppBridgeRequest(data)) {
         try {
-          return validatePAppBridgeOutput(data, JSON.parse(cleaned));
+          const parsedJson = extractJsonObjectFromModelText(content);
+          if (parsedJson === undefined) throw new SyntaxError("no_json_object");
+          return validatePAppBridgeOutput(data, parsedJson);
         } catch {
           throw new BridgeError("invalid");
         }
       }
       let out: unknown;
       try {
+        const parsedJson = extractJsonObjectFromModelText(content);
+        if (parsedJson === undefined) throw new SyntaxError("no_json_object");
         out = extractValidatedIntentEnvelope(
-          JSON.parse(cleaned),
+          parsedJson,
           "lang" in data && data.lang === "zh" ? "zh" : "en",
         );
       } catch {

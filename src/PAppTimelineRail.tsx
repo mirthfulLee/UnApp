@@ -18,6 +18,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { local, locale } from "./i18n";
+import { smartTruncate } from "./smartTruncate";
 import type { Task } from "./model";
 import {
   buildTimelineRailNodes,
@@ -299,7 +300,7 @@ export function PAppTimelineRail({
   const defaultSnapshotNameFor = (node: TimelineRailNode): string => {
     const cleanPrompt = node.prompt.replace(/\s+/g, " ").trim();
     if (cleanPrompt.length >= 2) {
-      return cleanPrompt.slice(0, 28);
+      return smartTruncate(cleanPrompt, 28);
     }
     return local(
       `Snapshot ${node.turnNumber ?? node.index + 1}`,
@@ -344,8 +345,8 @@ export function PAppTimelineRail({
           const isHovered = activeIdx === node.index;
           const label =
             isSnapshot && node.snapshotName
-              ? `${node.snapshotName} · ${node.prompt.slice(0, 48)}`
-              : node.prompt.slice(0, 60);
+              ? `${node.snapshotName} · ${smartTruncate(node.prompt, 48)}`
+              : smartTruncate(node.prompt, 60);
           return (
             <button
               key={node.key}

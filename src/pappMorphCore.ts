@@ -6,6 +6,7 @@ import {
   saveTaskSnapshot,
 } from "./checkpoints.ts";
 import { iso, type Task, type TaskCheckpoint } from "./model.ts";
+import { smartTruncate } from "./smartTruncate.ts";
 import { tree, type Mini, type Row, type Spec } from "./studio.ts";
 
 export type EvolutionMode = "refine" | "morph";
@@ -110,7 +111,7 @@ export function deriveProactiveSnapshotTitle(
   lang: "en" | "zh" = "zh",
 ): string {
   const clean = (s: string) =>
-    s.replace(CONTROL_CHARS_RE, "").replace(/\s+/g, " ").trim().slice(0, 28);
+    smartTruncate(s.replace(CONTROL_CHARS_RE, "").replace(/\s+/g, " ").trim(), 28);
 
   if (explicitTitle?.trim()) {
     const t = clean(explicitTitle);

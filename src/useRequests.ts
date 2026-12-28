@@ -164,12 +164,11 @@ export function useRequests(
   };
 
   function getActiveDirtyTracker(targetId = getActiveTargetKey()): DirtyStateTracker | undefined {
+    if (!targetId) return undefined;
     const runningForTarget = latest.current.find(
       (j) => isJobForTask(j, targetId) && activeRunnersRef.current.has(j.id),
     );
-    if (runningForTarget) return dirtyTrackersRef.current.get(runningForTarget.id);
-    const firstRunnerId = activeRunnersRef.current.keys().next().value;
-    return firstRunnerId ? dirtyTrackersRef.current.get(firstRunnerId) : undefined;
+    return runningForTarget ? dirtyTrackersRef.current.get(runningForTarget.id) : undefined;
   }
 
   function editStreaming(fn: (task: Mini) => void, targetId = getActiveTargetKey()) {

@@ -56,9 +56,11 @@ import {
   StreamOpCollector,
   buildOptimizedStreamPrompt,
   coerceModelTextToIntent,
+  extractJsonObjectFromModelText,
   normalizeUsage,
   stripCodeFences,
 } from "./providers/streamOps.ts";
+import { runWithSessionMutex } from "./concurrencyScheduler.ts";
 import {
   attachResultBackendSession,
   buildContinuationPrompt,
@@ -283,12 +285,27 @@ function clearAcpEntryTimer(entry: PooledAcpEntry): void {
   }
 }
 
+function resolveAcpExtraWorkerIdleTtlMs(): number {
+  const raw = process.env.UNAPP_EXTRA_WORKER_IDLE_TTL_MS?.trim();
+  if (raw && /^\d+$/.test(raw)) {
+    const n = Number.parseInt(raw, 10);
+    if (n >= 50 && n <= ACP_SESSION_IDLE_TTL_MS) return n;
+  }
+  return 2 * 60 * 1000;
+}
+
 function armAcpEntryTimer(
   entry: PooledAcpEntry,
-  ttlMs = ACP_SESSION_IDLE_TTL_MS,
+  ttlMs = acpSessionPool.size > 1
+    ? resolveAcpExtraWorkerIdleTtlMs()
+    : ACP_SESSION_IDLE_TTL_MS,
 ): void {
   clearAcpEntryTimer(entry);
   entry.idleTimer = setTimeout(() => {
+    if (entry.busy) {
+      armAcpEntryTimer(entry);
+      return;
+    }
     if (acpSessionPool.get(entry.sessionId) === entry) {
       acpSessionPool.delete(entry.sessionId);
     }
@@ -709,6 +726,40 @@ async function runAcpSession(
   reusedSession: boolean;
   backendSession?: BackendSessionRef;
 }> {
+  const effectiveAgentId = opts.agentId || opts.providerId || target.agentId || "acp";
+  const mutexKey =
+    opts.reuseSession && opts.resumeSessionId
+      ? `acp-session:${effectiveAgentId}:${opts.resumeSessionId}`
+      : undefined;
+  return runWithSessionMutex(mutexKey, signal, () =>
+    runAcpSessionInner(
+      target,
+      promptText,
+      opts,
+      callbacks,
+      signal,
+      continuationPromptText,
+    ),
+  );
+}
+
+async function runAcpSessionInner(
+  target: Extract<ResolvedAcpTarget, { found: true }>,
+  promptText: string,
+  opts: AcpRunOptions,
+  callbacks: {
+    onTextChunk: (text: string) => void;
+    onUsage?: (raw: unknown) => void;
+  },
+  signal: AbortSignal,
+  continuationPromptText?: string,
+): Promise<{
+  stopReason?: string;
+  stderrText: string;
+  sessionId: string;
+  reusedSession: boolean;
+  backendSession?: BackendSessionRef;
+}> {
   signal.throwIfAborted();
   const effectiveAgentId = opts.agentId || opts.providerId || target.agentId || "acp";
   const authorizedDirKey = opts.authorizedDir?.trim() || "";
@@ -1040,6 +1091,10 @@ async function executeClaudeCli(
             : undefined))
       : undefined;
 
+  return runWithSessionMutex(
+    resumeId ? `claude-session:${resumeId}` : undefined,
+    signal,
+    async () => {
   const workspace = await resolveReadOnlyWorkspaceCwd(
     opts.authorizedDir,
     "unapp-claude-run-",
@@ -1146,7 +1201,9 @@ async function executeClaudeCli(
       if (!candidateText.trim()) throw new BridgeError("invalid");
       const cleaned = stripCodeFences(candidateText);
       try {
-        out = validateStructuredOutput(data, JSON.parse(cleaned));
+        const parsedJson = extractJsonObjectFromModelText(candidateText);
+        if (parsedJson === undefined) throw new SyntaxError("no_json_object");
+        out = validateStructuredOutput(data, parsedJson);
       } catch {
         if (!pappReq && !collaboration && !delegating && !batch) {
           out = coerceModelTextToIntent(candidateText, {
@@ -1185,6 +1242,8 @@ async function executeClaudeCli(
   } finally {
     await workspace.cleanup();
   }
+    },
+  );
 }
 
 async function streamClaudeCli(
@@ -1205,6 +1264,10 @@ async function streamClaudeCli(
           : undefined))
     : undefined;
 
+  return runWithSessionMutex(
+    resumeId ? `claude-session:${resumeId}` : undefined,
+    signal,
+    async () => {
   const workspace = await resolveReadOnlyWorkspaceCwd(
     opts.authorizedDir,
     "unapp-claude-stream-",
@@ -1342,6 +1405,8 @@ async function streamClaudeCli(
   } finally {
     await workspace.cleanup();
   }
+    },
+  );
 }
 
 export async function executeAcp(
@@ -1418,7 +1483,9 @@ export async function executeAcp(
 
   let out: unknown;
   try {
-    out = validateStructuredOutput(data, JSON.parse(cleaned));
+    const parsedJson = extractJsonObjectFromModelText(collected);
+    if (parsedJson === undefined) throw new SyntaxError("no_json_object");
+    out = validateStructuredOutput(data, parsedJson);
   } catch {
     if (!pappReq && !collaboration && !delegating && !batch) {
       out = coerceModelTextToIntent(collected, {

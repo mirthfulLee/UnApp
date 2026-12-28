@@ -3,6 +3,7 @@ import {
   type CrossAppPrefetchedData,
 } from "./crossAppResearchTypes.ts";
 import { applyPAppActions, type PAppAction } from "./pappContract.ts";
+import { smartTruncate } from "./smartTruncate.ts";
 import { createDataset } from "./ui/datasets.ts";
 import { ensureMiniDatasets, syncMiniRowsDataset } from "./data/store.ts";
 import { tree, type Mini, type Row, type Spec } from "./studio.ts";
@@ -41,7 +42,7 @@ export function projectResearchRowsForSpec(
 
   return research.recommendations.map((rec, i) => {
     const values: Record<string, string> = {
-      [firstField]: rec.name.slice(0, 140),
+      [firstField]: smartTruncate(rec.title || rec.name, 140),
     };
     if (catField) {
       values[catField.id] =
@@ -49,34 +50,38 @@ export function projectResearchRowsForSpec(
           ? catField.options.includes(rec.category)
             ? rec.category
             : catField.options[0]
-          : rec.category.slice(0, 80);
+          : smartTruncate(rec.category, 80);
     }
     if (distField && distField.type === "text") {
       const distText =
         lang === "zh"
           ? rec.proximityLabelZh || rec.address || (research.anchor?.city ?? "")
           : rec.proximityLabelEn || rec.address || (research.anchor?.city ?? "");
-      if (distText) values[distField.id] = distText.slice(0, 150);
+      if (distText) values[distField.id] = smartTruncate(distText, 150);
     }
     if (fitField) {
-      const rawFit = (lang === "zh" ? rec.weatherFitZh : rec.weatherFitEn) ?? "";
+      const rawFit =
+        (lang === "zh" ? rec.weatherFitZh : rec.weatherFitEn) ??
+        rec.bestFor ??
+        rec.contextFit ??
+        "";
       if (rawFit) {
         values[fitField.id] =
           fitField.type === "choice" && fitField.options.length > 0
             ? fitField.options.includes(rawFit)
               ? rawFit
               : fitField.options[0]
-            : rawFit.slice(0, 120);
+            : smartTruncate(rawFit, 120);
       }
     }
     if (notesField) {
-      values[notesField.id] = rec.highlights.slice(0, 155);
+      values[notesField.id] = smartTruncate(rec.summary || rec.highlights, 155);
     }
     // Fill any other required choice fields cleanly
     for (const f of spec.fields) {
       if (f.required && !values[f.id]) {
         if (f.type === "choice" && f.options.length > 0) values[f.id] = f.options[0];
-        else if (f.type === "text") values[f.id] = rec.name.slice(0, 120);
+        else if (f.type === "text") values[f.id] = smartTruncate(rec.title || rec.name, 120);
       }
     }
     return {

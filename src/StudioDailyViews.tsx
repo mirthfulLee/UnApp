@@ -17,6 +17,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { local, tr } from "./i18n.ts";
+import { smartTruncate } from "./smartTruncate.ts";
 import {
   cancelMcpWrite,
   confirmMcpWrite,
@@ -1175,7 +1176,7 @@ export function ChartSurface({
                         textAnchor="middle"
                         className="stSvgLabel"
                       >
-                        {(pt.label.length > 10 ? `${pt.label.slice(0, 9)}…` : pt.label)}
+                        {smartTruncate(pt.label, 10)}
                       </text>
                     </g>
                   );
@@ -1221,7 +1222,7 @@ export function ChartSurface({
                           {pt.value}
                         </text>
                         <text x={cx} y={H - 16} textAnchor="middle" className="stSvgLabel">
-                          {pt.period.length > 10 ? `${pt.period.slice(0, 9)}…` : pt.period}
+                          {smartTruncate(pt.period, 10)}
                         </text>
                       </g>
                     );

@@ -63,15 +63,25 @@ export function DecisionBoard({
     });
   };
   const visible = matching(t);
+  const hasRichInteractiveResearch = Boolean(
+    t.research &&
+      (t.research.recommendations.length > 0 ||
+        Boolean(t.research.weather) ||
+        Boolean(t.research.anchor)),
+  );
+  // R73: Never double-render a long Markdown essay wall above a rich interactive CrossAppBriefing!
+  const showVerdictSection = Boolean(summary || !hasRichInteractiveResearch);
   return (
     <article className="decision">
       <h1>{t.title}</h1>
       {t.routingNote && <p className="routingNote">{t.routingNote}</p>}
-      <section className="verdict">
-        {summary && <b>{l("Summary", "综合建议")}</b>}
-        <SafeMarkdown text={summary?.answer ?? p.answer} />
-      </section>
-      {t.research && (
+      {showVerdictSection && (
+        <section className="verdict">
+          {summary && <b>{l("Summary", "综合建议")}</b>}
+          <SafeMarkdown text={summary?.answer ?? p.answer} />
+        </section>
+      )}
+      {hasRichInteractiveResearch && t.research && (
         <Suspense fallback={null}>
           <CrossAppBriefing
             research={t.research}

@@ -1,3 +1,5 @@
+import { smartTruncate } from "./smartTruncate.ts";
+
 export type PAppRouteScreen = "home" | "detail" | "route" | "reader" | "compare" | string;
 export type PAppRouteTravelMode = "driving" | "cycling" | "walking";
 export type PAppRouteEntry = {
@@ -34,7 +36,7 @@ export const MAX_PAPP_ROUTE_HISTORY = 24;
 const CTRL_RE = /[\p{Cc}\p{Cf}<>]/gu;
 const SCREEN_ID_RE = /^[a-z][a-zA-Z0-9_-]{0,31}$/;
 const cleanTitle = (raw: string | undefined, fb: string) =>
-  (raw ?? "").replace(CTRL_RE, "").replace(/\s+/g, " ").trim().slice(0, 48) || fb;
+  smartTruncate((raw ?? "").replace(CTRL_RE, "").replace(/\s+/g, " ").trim(), 48) || fb;
 const cleanScroll = (v?: number) =>
   typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.round(v)) : 0;
 const clampIdx = (len: number, idx: number) => Math.max(0, Math.min(len - 1, idx));

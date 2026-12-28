@@ -8,8 +8,10 @@ import {
 import type { Intent } from "../src/protocol.ts";
 import type { ActiveSurfaceContext } from "../src/surfaceContext.ts";
 import { sanitizeCardMicroCopy, sanitizeCuratedPAppItem } from "../src/pappContract.ts";
+import { smartTruncate } from "../src/smartTruncate.ts";
 import { compileArchetype } from "../src/ui/archetypes.ts";
 import type { StudioSpec } from "../src/ui/protocol.ts";
+import { extractCandidateVenuesFromGuides } from "./crossAppResearch.ts";
 import { normalizePaNote } from "./pappLlmSchemas.ts";
 
 const CLASS_A_QUERY_RE =
@@ -123,29 +125,43 @@ function buildRecoveredRecommendationsFromResearch(
   research: CrossAppPrefetchedData,
   lang: "en" | "zh",
 ): ResearchVenueRecommendation[] {
+  // R73: NEVER surface raw SERP web article headlines (`research.guides[].title`) as fake
+  // candidate cards! Only recover concrete named entities extracted from guide text or
+  // structured non-SERP plugin facts (`extraNotes`).
   const recs: ResearchVenueRecommendation[] = [];
-  for (let i = 0; i < Math.min(6, research.guides.length); i += 1) {
-    const g = research.guides[i];
-    const summary = sanitizeCardMicroCopy(g.contentExcerpt || g.snippet, g.title);
-    recs.push(
-      sanitizeCuratedPAppItem(
-        {
-          id: `rec-recovered-${i + 1}`,
-          title: g.title.slice(0, 44),
-          name: g.title.slice(0, 44),
-          category: lang === "zh" ? "精选推荐" : "Curated Pick",
-          summary,
-          highlights: summary,
-          detailHighlights: g.contentExcerpt ? [g.contentExcerpt.slice(0, 130)] : [],
-          environment: "general",
-          sourceTitle: g.title,
-          sourceUrl: g.url,
-          sources: [{ title: g.title.slice(0, 60), url: g.url, source: g.source }],
-        },
-        i,
-        lang,
-      ),
+  if (research.guides.length > 0) {
+    const extracted = extractCandidateVenuesFromGuides(
+      research.guides,
+      research.anchor?.label,
+      6,
     );
+    for (let i = 0; i < extracted.length; i += 1) {
+      const cand = extracted[i];
+      const summary = sanitizeCardMicroCopy(cand.snippet, cand.name);
+      recs.push(
+        sanitizeCuratedPAppItem(
+          {
+            id: `rec-recovered-${i + 1}`,
+            title: smartTruncate(cand.name, 44),
+            name: smartTruncate(cand.name, 44),
+            category: lang === "zh" ? "精选推荐" : "Curated Pick",
+            summary,
+            highlights: summary,
+            environment: "general",
+            sourceTitle: cand.sourceTitle,
+            sourceUrl: cand.sourceUrl,
+            sources: [
+              {
+                title: smartTruncate(cand.sourceTitle, 60),
+                url: cand.sourceUrl,
+              },
+            ],
+          },
+          i,
+          lang,
+        ),
+      );
+    }
   }
   if (recs.length === 0 && research.extraNotes?.length) {
     for (let i = 0; i < Math.min(4, research.extraNotes.length); i += 1) {
@@ -154,11 +170,11 @@ function buildRecoveredRecommendationsFromResearch(
         sanitizeCuratedPAppItem(
           {
             id: `rec-note-${i + 1}`,
-            title: note.slice(0, 36),
-            name: note.slice(0, 36),
+            title: smartTruncate(note, 36),
+            name: smartTruncate(note, 36),
             category: lang === "zh" ? "实况信息" : "Live Fact",
-            summary: note.slice(0, 90),
-            highlights: note.slice(0, 90),
+            summary: smartTruncate(note, 90),
+            highlights: smartTruncate(note, 90),
             environment: "general",
           },
           i,
@@ -269,7 +285,7 @@ export function validateSubstantivePApp(
             input.lang === "zh" ? nextResearch.takeawayZh : nextResearch.takeawayEn,
             ...nextResearch.guides
               .slice(0, 5)
-              .map((g) => `- **${g.title}**：${g.snippet.slice(0, 140)}`),
+              .map((g) => `- **${g.title}**：${smartTruncate(g.snippet, 140)}`),
             ...(nextResearch.extraNotes ?? []).slice(0, 3).map((n) => `- ${n}`),
           ]
             .filter(Boolean)
@@ -278,15 +294,15 @@ export function validateSubstantivePApp(
       const prose = (input.fallbackText ?? "").trim();
       const body =
         prose.length >= 24 && !prose.startsWith("{")
-          ? prose.slice(0, 3500)
+          ? smartTruncate(prose, 3500)
           : researchDigest.length >= 20
-            ? researchDigest.slice(0, 3500)
+            ? smartTruncate(researchDigest, 3500)
             : input.lang === "zh"
-              ? `针对「${input.text.slice(0, 48)}」，当前未检索到足够的结构化条目，已为你拦截空白模板。你可以补充偏好（例如预算、片区或具体需求），我来继续为你整理完整推荐方案。`
-              : `No structured items were returned for "${input.text.slice(0, 48)}". Rather than showing an empty shell, please share a key preference (such as area, budget, or criteria) and I will assemble concrete recommendations.`;
+              ? `针对「${smartTruncate(input.text, 48)}」，当前未检索到足够的结构化条目，已为你拦截空白模板。你可以补充偏好（例如预算、片区或具体需求），我来继续为你整理完整推荐方案。`
+              : `No structured items were returned for "${smartTruncate(input.text, 48)}". Rather than showing an empty shell, please share a key preference (such as criteria, constraints, or priorities) and I will assemble concrete recommendations.`;
       const title =
-        (resolvedSpec?.title || input.text.replace(/[\p{Cc}\p{Cf}<>]/gu, "").trim()).slice(
-          0,
+        smartTruncate(
+          resolvedSpec?.title || input.text.replace(/[\p{Cc}\p{Cf}<>]/gu, "").trim(),
           48,
         ) || (input.lang === "zh" ? "推荐指南" : "Guide");
       nextIntent = {
@@ -298,6 +314,10 @@ export function validateSubstantivePApp(
         reason: "",
         skills: [],
       };
+      // R73: Never double-render uncurated/empty research underneath an answer surface
+      if (nextResearch && nextResearch.recommendations.length === 0) {
+        nextResearch = undefined;
+      }
     }
   }
 

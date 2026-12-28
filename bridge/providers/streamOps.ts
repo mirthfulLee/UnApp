@@ -1,4 +1,5 @@
 import { classifyMultiTurnEvolution } from "../../src/pappEvolution.ts";
+import { smartTruncate } from "../../src/smartTruncate.ts";
 import { BridgeError } from "../codex.ts";
 import {
   STATIC_STREAM_PREFIX,
@@ -52,6 +53,50 @@ export function stripCodeFences(text: string): string {
   return match ? match[1].trim() : trimmed;
 }
 
+/**
+ * Extracts a parsed JSON object from model text that may contain Markdown fences
+ * or brief leading/trailing prose around a JSON object. Returns `undefined` when
+ * no valid JSON object is present.
+ */
+export function extractJsonObjectFromModelText(text: string): unknown {
+  const trimmed = text.trim();
+  if (!trimmed) return undefined;
+
+  const tryParseObj = (candidate: string): unknown => {
+    try {
+      const parsed = JSON.parse(candidate);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed;
+      }
+    } catch {
+      /* ignore */
+    }
+    return undefined;
+  };
+
+  // 1. Direct or fully fenced JSON
+  const stripped = stripCodeFences(trimmed);
+  const direct = tryParseObj(stripped);
+  if (direct !== undefined) return direct;
+
+  // 2. Embedded fenced ```json ... ``` blocks
+  for (const block of extractEmbeddedJsonBlocks(trimmed)) {
+    const parsed = tryParseObj(block);
+    if (parsed !== undefined) return parsed;
+  }
+
+  // 3. Balanced top-level `{ ... }` extraction when model added brief preamble/epilogue prose
+  const firstBrace = trimmed.indexOf("{");
+  const lastBrace = trimmed.lastIndexOf("}");
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    const span = trimmed.slice(firstBrace, lastBrace + 1);
+    const parsed = tryParseObj(span);
+    if (parsed !== undefined) return parsed;
+  }
+
+  return undefined;
+}
+
 function extractEmbeddedJsonBlocks(text: string): string[] {
   const blocks: string[] = [];
   const fenceRe = /```(?:json|ndjson)?\s*\n([\s\S]*?)\n```/gi;
@@ -96,16 +141,16 @@ function deriveAnswerTitle(
   for (const line of markdown.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (/^#{1,4}\s+/.test(trimmed)) {
-      const candidate = cleanLine(trimmed).slice(0, 48).trim();
+      const candidate = smartTruncate(cleanLine(trimmed), 48);
       if (candidate.length >= 2) return candidate;
     }
   }
   if (fallbackTitle?.trim()) {
-    const candidate = cleanLine(fallbackTitle).slice(0, 48).trim();
+    const candidate = smartTruncate(cleanLine(fallbackTitle), 48);
     if (candidate.length >= 2) return candidate;
   }
   if (fallbackQuery?.trim()) {
-    const candidate = cleanLine(fallbackQuery).slice(0, 48).trim();
+    const candidate = smartTruncate(cleanLine(fallbackQuery), 48);
     if (candidate.length >= 2) return candidate;
   }
   return "Answer";

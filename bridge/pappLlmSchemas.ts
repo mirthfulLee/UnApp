@@ -6,13 +6,17 @@ import {
   type CuratedPAppSourceRef,
   type PAppComponentBlock,
   type PAppComposition,
+  type PAppEntityRating,
+  type PAppEntitySpec,
   type PAppLayoutTopology,
   type PAppMoodPalette,
+  type PAppScenarioPick,
   type PAppScoreMetric,
   type PAppVisualMotif,
   type ResearchGuideItem,
   type ResearchVenueRecommendation,
 } from "../src/crossAppResearchTypes.ts";
+import { smartTruncate } from "../src/smartTruncate.ts";
 import {
   normalizePaQuestions,
   type PAQuestion,
@@ -32,7 +36,10 @@ const CONTROL_CHARS_RE = /[\p{Cc}\p{Cf}<>]/gu;
 const CJK_RE = /[\u4e00-\u9fff]/;
 
 const cleanSafeStr = (raw: string, maxLen: number): string =>
-  raw.replace(CONTROL_CHARS_RE, "").replace(/\s+/g, " ").trim().slice(0, maxLen);
+  smartTruncate(
+    raw.replace(CONTROL_CHARS_RE, "").replace(/\s+/g, " ").trim(),
+    maxLen,
+  );
 
 export const MAX_PA_NOTE_ZH_CHARS = 48;
 export const MAX_PA_NOTE_EN_CHARS = 110;
@@ -42,19 +49,14 @@ export function normalizePaNote(
   lang: "en" | "zh" = "zh",
 ): string | undefined {
   if (typeof raw !== "string") return undefined;
-  const cleaned = cleanSafeStr(stripPAppSpamNoise(raw), 160);
+  const cleaned = stripPAppSpamNoise(raw)
+    .replace(CONTROL_CHARS_RE, "")
+    .replace(/\s+/g, " ")
+    .trim();
   if (cleaned.length < 4) return undefined;
   const isCjk = lang === "zh" || (lang !== "en" && CJK_RE.test(cleaned));
   const limit = isCjk ? MAX_PA_NOTE_ZH_CHARS : MAX_PA_NOTE_EN_CHARS;
-  if (cleaned.length <= limit) return cleaned;
-  const slice = cleaned.slice(0, limit - 1);
-  const boundary = isCjk
-    ? Math.max(slice.lastIndexOf("，"), slice.lastIndexOf("。"), slice.lastIndexOf("；"))
-    : Math.max(slice.lastIndexOf(","), slice.lastIndexOf("."), slice.lastIndexOf(" "));
-  if (boundary >= Math.floor(limit * 0.55)) {
-    return slice.slice(0, boundary).trim() + (isCjk ? "。" : ".");
-  }
-  return slice.trim() + "…";
+  return smartTruncate(cleaned, limit);
 }
 
 export const llmVisualMotifSchema = z.enum(PAPP_VISUAL_MOTIFS);
@@ -62,26 +64,51 @@ export const llmMoodPaletteSchema = z.enum(PAPP_MOOD_PALETTES);
 export const llmLayoutTopologySchema = z.enum(PAPP_LAYOUT_TOPOLOGIES);
 
 export const llmScoreMetricSchema = z.strictObject({
-  label: z.string().trim().min(1).max(20),
+  label: z.string().trim().min(1).max(32),
   score: z.number().min(0).max(100),
   maxScore: z.number().min(1).max(100),
-  valueLabel: z.string().max(24).nullable(),
+  valueLabel: z.string().max(32).nullable(),
+});
+
+export const llmEntitySpecSchema = z.strictObject({
+  label: z.string().trim().min(1).max(28),
+  value: z.string().trim().min(1).max(48),
+});
+
+export const llmEntityRatingSchema = z.strictObject({
+  dimension: z.string().trim().min(1).max(32),
+  score: z.number().min(0).max(100),
+  maxScore: z.number().min(1).max(100),
+  note: z.string().max(80).nullable(),
+});
+
+export const llmScenarioPickSchema = z.strictObject({
+  scenarioLabel: z.string().trim().min(1).max(40),
+  entityId: z.string().trim().min(1).max(48),
+  entityName: z.string().trim().min(1).max(60),
+  winningMetric: z.string().trim().min(1).max(48),
+  verdict: z.string().trim().min(1).max(120),
 });
 
 export const curatedPAppItemSchema = z.strictObject({
   id: z.string().trim().min(1).max(48),
-  title: z.string().trim().min(1).max(48),
-  placeQuery: z.string().max(64),
-  addressHint: z.string().max(80),
-  category: z.string().trim().min(1).max(24),
+  title: z.string().trim().min(1).max(64),
+  placeQuery: z.string().max(80),
+  addressHint: z.string().max(100),
+  category: z.string().trim().min(1).max(32),
   environment: z.enum(["indoor", "outdoor", "mixed", "general"]),
   visualMotif: llmVisualMotifSchema,
-  summary: z.string().trim().min(1).max(160),
-  tags: z.array(z.string().trim().min(1).max(16)).max(4),
-  contextFit: z.string().max(40),
-  highlights: z.array(z.string().trim().min(1).max(140)).max(5),
-  bestTime: z.string().max(56),
-  tips: z.string().max(160),
+  summary: z.string().trim().min(1).max(180),
+  tags: z.array(z.string().trim().min(1).max(24)).max(4),
+  contextFit: z.string().max(48),
+  bestFor: z.string().max(48),
+  specs: z.array(llmEntitySpecSchema).max(4),
+  ratings: z.array(llmEntityRatingSchema).max(5),
+  pros: z.array(z.string().trim().min(1).max(80)).max(3),
+  tradeoffs: z.array(z.string().trim().min(1).max(80)).max(2),
+  highlights: z.array(z.string().trim().min(1).max(160)).max(5),
+  bestTime: z.string().max(64),
+  tips: z.string().max(180),
   scoreMetrics: z.array(llmScoreMetricSchema).max(4),
   sourceIndices: z.array(z.int().min(0).max(20)).max(3),
 });
@@ -233,6 +260,7 @@ export const llmCompositionSchema = z.strictObject({
   moodPalette: llmMoodPaletteSchema,
   layoutTopology: llmLayoutTopologySchema,
   blocks: z.array(llmComponentBlockSchema).min(1).max(3),
+  scenarioPicks: z.array(llmScenarioPickSchema).max(4),
 });
 export type LlmCompositionInput = z.infer<typeof llmCompositionSchema>;
 
@@ -268,16 +296,441 @@ export const codexCreationOutputSchema = z.strictObject({
 });
 
 export const curatedPAppPayloadSchema = z.strictObject({
-  headline: z.string().trim().min(1).max(48),
+  headline: z.string().trim().min(1).max(64),
   takeaway: z.string().trim().min(1).max(220),
   suggestedViewMode: z.enum(["cards", "map"]),
   suggestedSortBy: z.enum(["recommended", "distance"]),
   composition: llmCompositionSchema,
   items: z.array(curatedPAppItemSchema).min(1).max(8),
   paQuestions: z.array(llmPaQuestionSchema).max(2),
-  paNote: z.string().max(140).nullable(),
+  paNote: z.string().max(160).nullable(),
 });
 export type CuratedPAppPayload = z.infer<typeof curatedPAppPayloadSchema>;
+
+/**
+ * Resiliently normalizes raw LLM curation JSON before strict Zod validation:
+ * - Backfills optional/new R73 fields (`specs`, `ratings`, `bestFor`, `pros`, `tradeoffs`, `scenarioPicks`)
+ * - Smart-truncates over-length strings instead of discarding valid structured responses
+ * - Ensures `composition` is always present and within block limits
+ */
+export function normalizeRawCuratedPayload(
+  raw: Record<string, unknown>,
+): Record<string, unknown> {
+  const safeStr = (v: unknown, max: number, fallback = ""): string => {
+    if (typeof v !== "string") return fallback;
+    const cleaned = v.replace(CONTROL_CHARS_RE, "").replace(/\s+/g, " ").trim();
+    return cleaned ? smartTruncate(cleaned, max) : fallback;
+  };
+  const safeNullableStr = (v: unknown, max: number): string | null => {
+    if (typeof v !== "string") return null;
+    const cleaned = v.replace(CONTROL_CHARS_RE, "").replace(/\s+/g, " ").trim();
+    return cleaned ? smartTruncate(cleaned, max) : null;
+  };
+
+  const rawItems = Array.isArray(raw.items)
+    ? raw.items.slice(0, 8).map((it, idx) => {
+        if (!it || typeof it !== "object" || Array.isArray(it)) return it;
+        const ir = it as Record<string, unknown>;
+        const title = safeStr(ir.title ?? ir.name, 64, `Pick ${idx + 1}`);
+        const category = safeStr(ir.category, 32, "Featured");
+        const motifRaw = String(ir.visualMotif ?? "");
+        const visualMotif = (PAPP_VISUAL_MOTIFS as readonly string[]).includes(motifRaw)
+          ? motifRaw
+          : inferVisualMotif(`${title} ${category}`);
+        const envRaw = String(ir.environment ?? "general");
+        const environment =
+          envRaw === "indoor" || envRaw === "outdoor" || envRaw === "mixed" || envRaw === "general"
+            ? envRaw
+            : "general";
+        const specs = Array.isArray(ir.specs)
+          ? ir.specs
+              .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === "object"))
+              .map((s) => ({
+                label: safeStr(s.label, 28),
+                value: safeStr(s.value, 48),
+              }))
+              .filter((s) => s.label && s.value)
+              .slice(0, 4)
+          : [];
+        const ratings = Array.isArray(ir.ratings)
+          ? ir.ratings
+              .filter((r): r is Record<string, unknown> => Boolean(r && typeof r === "object"))
+              .map((r) => {
+                const maxScore =
+                  typeof r.maxScore === "number" && Number.isFinite(r.maxScore) && r.maxScore >= 1
+                    ? Math.min(100, r.maxScore)
+                    : 10;
+                const score =
+                  typeof r.score === "number" && Number.isFinite(r.score)
+                    ? Math.max(0, Math.min(maxScore, Number(r.score.toFixed(1))))
+                    : 0;
+                return {
+                  dimension: safeStr(r.dimension ?? r.label, 32),
+                  score,
+                  maxScore,
+                  note: safeNullableStr(r.note, 80),
+                };
+              })
+              .filter((r) => r.dimension)
+              .slice(0, 5)
+          : [];
+        const scoreMetrics = Array.isArray(ir.scoreMetrics)
+          ? ir.scoreMetrics
+              .filter((m): m is Record<string, unknown> => Boolean(m && typeof m === "object"))
+              .map((m) => {
+                const maxScore =
+                  typeof m.maxScore === "number" && Number.isFinite(m.maxScore) && m.maxScore >= 1
+                    ? Math.min(100, m.maxScore)
+                    : 10;
+                const score =
+                  typeof m.score === "number" && Number.isFinite(m.score)
+                    ? Math.max(0, Math.min(maxScore, Number(m.score.toFixed(1))))
+                    : 0;
+                return {
+                  label: safeStr(m.label, 32),
+                  score,
+                  maxScore,
+                  valueLabel: safeNullableStr(m.valueLabel, 32),
+                };
+              })
+              .filter((m) => m.label)
+              .slice(0, 4)
+          : [];
+        const pros = Array.isArray(ir.pros)
+          ? ir.pros
+              .map((p) => safeStr(p, 80))
+              .filter(Boolean)
+              .slice(0, 3)
+          : [];
+        const tradeoffs = Array.isArray(ir.tradeoffs)
+          ? ir.tradeoffs
+              .map((t) => safeStr(t, 80))
+              .filter(Boolean)
+              .slice(0, 2)
+          : [];
+        const tags = Array.isArray(ir.tags)
+          ? ir.tags
+              .map((t) => safeStr(t, 24))
+              .filter(Boolean)
+              .slice(0, 4)
+          : [];
+        const highlights = Array.isArray(ir.highlights)
+          ? ir.highlights
+              .map((h) => safeStr(h, 160))
+              .filter(Boolean)
+              .slice(0, 5)
+          : [];
+        const sourceIndices = Array.isArray(ir.sourceIndices)
+          ? ir.sourceIndices
+              .filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 20)
+              .slice(0, 3)
+          : [];
+        return {
+          id: safeStr(ir.id, 48, `item-${idx + 1}`),
+          title,
+          placeQuery: safeStr(ir.placeQuery, 80),
+          addressHint: safeStr(ir.addressHint, 100),
+          category,
+          environment,
+          visualMotif,
+          summary: safeStr(ir.summary, 180, title),
+          tags,
+          contextFit: safeStr(ir.contextFit, 48),
+          bestFor: safeStr(ir.bestFor, 48),
+          specs,
+          ratings,
+          pros,
+          tradeoffs,
+          highlights,
+          bestTime: safeStr(ir.bestTime, 64),
+          tips: safeStr(ir.tips, 180),
+          scoreMetrics,
+          sourceIndices,
+        };
+      })
+    : raw.items;
+
+  const headline = safeStr(raw.headline, 64, "Overview");
+  const takeaway = safeStr(raw.takeaway, 220, headline);
+  const rawCompObj =
+    raw.composition && typeof raw.composition === "object" && !Array.isArray(raw.composition)
+      ? (raw.composition as Record<string, unknown>)
+      : null;
+
+  const rawScenarioPicks = Array.isArray(rawCompObj?.scenarioPicks)
+    ? rawCompObj!.scenarioPicks
+    : Array.isArray(raw.scenarioPicks)
+      ? raw.scenarioPicks
+      : [];
+  const scenarioPicks = rawScenarioPicks
+    .filter((sp): sp is Record<string, unknown> => Boolean(sp && typeof sp === "object"))
+    .map((sp) => ({
+      scenarioLabel: safeStr(sp.scenarioLabel, 40),
+      entityId: safeStr(sp.entityId, 48),
+      entityName: safeStr(sp.entityName, 60),
+      winningMetric: safeStr(sp.winningMetric, 48),
+      verdict: safeStr(sp.verdict, 120),
+    }))
+    .filter((sp) => sp.scenarioLabel && sp.entityId && sp.entityName && sp.winningMetric && sp.verdict)
+    .slice(0, 4);
+
+  const normalizeBlock = (b: unknown, idx: number): unknown => {
+    if (!b || typeof b !== "object" || Array.isArray(b)) return null;
+    const br = b as Record<string, unknown>;
+    const id = safeStr(br.id, 40, `block-${idx + 1}`);
+    const title = safeNullableStr(br.title, 48);
+    switch (br.type) {
+      case "hero-spotlight":
+        return {
+          type: "hero-spotlight",
+          id,
+          title,
+          insight: safeStr(br.insight, 120, takeaway),
+          chips: Array.isArray(br.chips)
+            ? br.chips
+                .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === "object"))
+                .map((c) => ({
+                  label: safeStr(c.label, 20),
+                  value: safeStr(c.value, 28),
+                  tone:
+                    c.tone === "accent" || c.tone === "positive" || c.tone === "neutral"
+                      ? c.tone
+                      : "neutral",
+                }))
+                .filter((c) => c.label && c.value)
+                .slice(0, 3)
+            : [],
+          visualMotif: (PAPP_VISUAL_MOTIFS as readonly string[]).includes(String(br.visualMotif))
+            ? br.visualMotif
+            : null,
+        };
+      case "visual-card-catalog":
+        return {
+          type: "visual-card-catalog",
+          id,
+          title,
+          variant:
+            br.variant === "bento-featured" || br.variant === "grid" || br.variant === "shelf"
+              ? br.variant
+              : "grid",
+          itemIds: Array.isArray(br.itemIds)
+            ? br.itemIds.map((x) => safeStr(x, 48)).filter(Boolean).slice(0, 12)
+            : [],
+        };
+      case "spatial-map":
+        return {
+          type: "spatial-map",
+          id,
+          title,
+          itemIds: Array.isArray(br.itemIds)
+            ? br.itemIds.map((x) => safeStr(x, 48)).filter(Boolean).slice(0, 12)
+            : [],
+          defaultZoom:
+            typeof br.defaultZoom === "number" && Number.isInteger(br.defaultZoom) && br.defaultZoom >= 4 && br.defaultZoom <= 18
+              ? br.defaultZoom
+              : null,
+        };
+      case "comparison-arena": {
+        const dims = Array.isArray(br.dimensions)
+          ? br.dimensions
+              .filter((d): d is Record<string, unknown> => Boolean(d && typeof d === "object"))
+              .map((d) => ({
+                label: safeStr(d.label, 24),
+                cells: Array.isArray(d.cells)
+                  ? d.cells
+                      .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === "object"))
+                      .map((c) => ({
+                        itemId: safeStr(c.itemId, 48),
+                        value: safeStr(c.value, 48),
+                      }))
+                      .filter((c) => c.itemId && c.value)
+                      .slice(0, 6)
+                  : [],
+              }))
+              .filter((d) => d.label && d.cells.length > 0)
+              .slice(0, 6)
+          : [];
+        if (dims.length === 0) return null;
+        return {
+          type: "comparison-arena",
+          id,
+          title,
+          itemIds: Array.isArray(br.itemIds)
+            ? br.itemIds.map((x) => safeStr(x, 48)).filter(Boolean).slice(0, 6)
+            : [],
+          dimensions: dims,
+          verdict: safeNullableStr(br.verdict, 120),
+        };
+      }
+      case "metric-bento": {
+        const metrics = Array.isArray(br.metrics)
+          ? br.metrics
+              .filter((m): m is Record<string, unknown> => Boolean(m && typeof m === "object"))
+              .map((m) => ({
+                label: safeStr(m.label, 24),
+                value: safeStr(m.value, 32),
+                ratio:
+                  typeof m.ratio === "number" && Number.isFinite(m.ratio) && m.ratio >= 0 && m.ratio <= 1
+                    ? m.ratio
+                    : null,
+                rangeLabel: safeNullableStr(m.rangeLabel, 32),
+                tone:
+                  m.tone === "accent" || m.tone === "positive" || m.tone === "warning" || m.tone === "neutral"
+                    ? m.tone
+                    : "neutral",
+              }))
+              .filter((m) => m.label && m.value)
+              .slice(0, 4)
+          : [];
+        if (metrics.length < 2) return null;
+        return { type: "metric-bento", id, title, metrics };
+      }
+      case "step-timeline": {
+        const steps = Array.isArray(br.steps)
+          ? br.steps
+              .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === "object"))
+              .map((s) => ({
+                stepLabel: safeStr(s.stepLabel, 24),
+                title: safeStr(s.title, 48),
+                detail: safeStr(s.detail, 120),
+                linkedItemId: safeNullableStr(s.linkedItemId, 48),
+              }))
+              .filter((s) => s.stepLabel && s.title && s.detail)
+              .slice(0, 8)
+          : [];
+        if (steps.length < 2) return null;
+        return { type: "step-timeline", id, title, steps };
+      }
+      case "interactive-checklist": {
+        const items = Array.isArray(br.items)
+          ? br.items
+              .filter((it): it is Record<string, unknown> => Boolean(it && typeof it === "object"))
+              .map((it, i) => ({
+                id: safeStr(it.id, 32, `ck-${i + 1}`),
+                label: safeStr(it.label, 48),
+                hint: safeNullableStr(it.hint, 72),
+                defaultChecked: Boolean(it.defaultChecked),
+                weight:
+                  typeof it.weight === "number" && Number.isFinite(it.weight) && it.weight >= 0 && it.weight <= 1000
+                    ? it.weight
+                    : null,
+              }))
+              .filter((it) => it.label)
+              .slice(0, 10)
+          : [];
+        if (items.length < 2) return null;
+        return {
+          type: "interactive-checklist",
+          id,
+          title,
+          mode:
+            br.mode === "checklist" || br.mode === "filter-toggles" || br.mode === "calculator"
+              ? br.mode
+              : "checklist",
+          items,
+        };
+      }
+      case "accordion-guide": {
+        const sections = Array.isArray(br.sections)
+          ? br.sections
+              .filter((sec): sec is Record<string, unknown> => Boolean(sec && typeof sec === "object"))
+              .map((sec, i) => ({
+                id: safeStr(sec.id, 32, `sec-${i + 1}`),
+                heading: safeStr(sec.heading, 48),
+                summary: safeNullableStr(sec.summary, 80),
+                bullets: Array.isArray(sec.bullets)
+                  ? sec.bullets.map((x) => safeStr(x, 120)).filter(Boolean).slice(0, 5)
+                  : [],
+                defaultOpen: Boolean(sec.defaultOpen),
+              }))
+              .filter((sec) => sec.heading && sec.bullets.length > 0)
+              .slice(0, 6)
+          : [];
+        if (sections.length === 0) return null;
+        return { type: "accordion-guide", id, title, sections };
+      }
+      default:
+        return null;
+    }
+  };
+
+  const normalizedBlocks = rawCompObj && Array.isArray(rawCompObj.blocks)
+    ? rawCompObj.blocks
+        .map((b, i) => normalizeBlock(b, i))
+        .filter((b): b is NonNullable<typeof b> => b !== null)
+        .slice(0, 3)
+    : [];
+
+  const fallbackBlocks = [
+    {
+      type: "hero-spotlight" as const,
+      id: "hero-1",
+      title: null,
+      insight: smartTruncate(takeaway, 120),
+      chips: [],
+      visualMotif: null,
+    },
+    {
+      type: "visual-card-catalog" as const,
+      id: "catalog-1",
+      title: null,
+      variant: "grid" as const,
+      itemIds: [],
+    },
+  ];
+
+  const compMood = (PAPP_MOOD_PALETTES as readonly string[]).includes(String(rawCompObj?.moodPalette))
+    ? String(rawCompObj!.moodPalette)
+    : "ocean-indigo";
+  const compLayout = (PAPP_LAYOUT_TOPOLOGIES as readonly string[]).includes(String(rawCompObj?.layoutTopology))
+    ? String(rawCompObj!.layoutTopology)
+    : "bento-mosaic";
+
+  const rawPaQuestions = Array.isArray(raw.paQuestions)
+    ? raw.paQuestions
+        .filter((q): q is Record<string, unknown> => Boolean(q && typeof q === "object"))
+        .map((q, qi) => {
+          const options = Array.isArray(q.options)
+            ? q.options
+                .filter((o): o is Record<string, unknown> => Boolean(o && typeof o === "object"))
+                .map((o, oi) => ({
+                  id: safeStr(o.id, 32, `opt-${oi + 1}`),
+                  label: safeStr(o.label, 40),
+                  description: safeNullableStr(o.description, 80),
+                }))
+                .filter((o) => o.label)
+                .slice(0, 5)
+            : [];
+          if (options.length < 2) return null;
+          const recId = safeStr(q.recommendedOptionId, 32);
+          return {
+            id: safeStr(q.id, 32, `q-${qi + 1}`),
+            prompt: safeStr(q.prompt, 120),
+            options,
+            recommendedOptionId: options.some((o) => o.id === recId) ? recId : options[0].id,
+            multiSelect: Boolean(q.multiSelect),
+          };
+        })
+        .filter((q): q is NonNullable<typeof q> => Boolean(q && q.prompt))
+        .slice(0, 2)
+    : [];
+
+  return {
+    headline,
+    takeaway,
+    suggestedViewMode: raw.suggestedViewMode === "map" ? "map" : "cards",
+    suggestedSortBy: raw.suggestedSortBy === "distance" ? "distance" : "recommended",
+    composition: {
+      moodPalette: compMood,
+      layoutTopology: compLayout,
+      blocks: normalizedBlocks.length > 0 ? normalizedBlocks : fallbackBlocks,
+      scenarioPicks,
+    },
+    items: rawItems,
+    paQuestions: rawPaQuestions,
+    paNote: safeNullableStr(raw.paNote, 160),
+  };
+}
 
 /**
  * Infers a domain-agnostic semantic visual motif from item/query metadata when
@@ -724,7 +1177,48 @@ export function normalizePAppComposition(
   if (blocks.length < 1) {
     return synthesizeDefaultComposition({ ...opts, items });
   }
-  return { moodPalette, layoutTopology, blocks };
+  const rawScenarioPicks = Array.isArray(rec.scenarioPicks) ? rec.scenarioPicks : [];
+  const itemById = new Map(items.map((it) => [it.id, it]));
+  const scenarioPicks: PAppScenarioPick[] = [];
+  for (const sp of rawScenarioPicks) {
+    if (!sp || typeof sp !== "object") continue;
+    const spr = sp as Record<string, unknown>;
+    const scenarioLabel = cleanSafeStr(stripPAppSpamNoise(String(spr.scenarioLabel ?? "")), 40);
+    const rawEntityId = typeof spr.entityId === "string" ? spr.entityId.trim() : "";
+    const matchedItem =
+      itemById.get(rawEntityId) ??
+      items.find(
+        (it) =>
+          it.id === rawEntityId ||
+          (typeof spr.entityName === "string" &&
+            (it.title || it.name).toLowerCase() === spr.entityName.trim().toLowerCase()),
+      );
+    const entityId = matchedItem?.id ?? rawEntityId;
+    const entityName =
+      cleanSafeStr(
+        stripPAppSpamNoise(String(spr.entityName ?? matchedItem?.title ?? matchedItem?.name ?? "")),
+        60,
+      );
+    const winningMetric = cleanSafeStr(stripPAppSpamNoise(String(spr.winningMetric ?? "")), 48);
+    const verdict = cleanSafeStr(stripPAppSpamNoise(String(spr.verdict ?? "")), 120);
+    if (scenarioLabel && entityId && entityName && winningMetric && verdict) {
+      scenarioPicks.push({
+        scenarioLabel,
+        entityId,
+        entityName,
+        winningMetric,
+        verdict,
+      });
+    }
+    if (scenarioPicks.length >= 4) break;
+  }
+
+  return {
+    moodPalette,
+    layoutTopology,
+    blocks,
+    ...(scenarioPicks.length > 0 ? { scenarioPicks } : {}),
+  };
 }
 
 /**
@@ -748,81 +1242,18 @@ export function parseLlmCurationOutput(
 } | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const rawRec = raw as Record<string, unknown>;
-
-  // Backward-compatible hydration when older mocks/providers omit new R62/R63 fields
-  const rawItems = Array.isArray(rawRec.items)
-    ? rawRec.items.map((it) => {
-        if (!it || typeof it !== "object" || Array.isArray(it)) return it;
-        const ir = it as Record<string, unknown>;
-        return {
-          ...ir,
-          visualMotif:
-            "visualMotif" in ir
-              ? ir.visualMotif
-              : inferVisualMotif(`${ir.title ?? ""} ${ir.category ?? ""}`),
-          scoreMetrics: "scoreMetrics" in ir ? ir.scoreMetrics : [],
-        };
-      })
-    : rawRec.items;
-
-  const fallbackComposition = {
-    moodPalette: "ocean-indigo" as const,
-    layoutTopology: "bento-mosaic" as const,
-    blocks: [
-      {
-        type: "hero-spotlight" as const,
-        id: "hero-1",
-        title: null,
-        insight:
-          typeof rawRec.takeaway === "string" && rawRec.takeaway.trim()
-            ? rawRec.takeaway.trim().slice(0, 120)
-            : typeof rawRec.headline === "string" && rawRec.headline.trim()
-              ? rawRec.headline.trim().slice(0, 120)
-              : "Overview",
-        chips: [],
-        visualMotif: null,
-      },
-      {
-        type: "visual-card-catalog" as const,
-        id: "catalog-1",
-        title: null,
-        variant: "grid" as const,
-        itemIds: [],
-      },
-    ],
-  };
-
-  const rawComp =
-    "composition" in rawRec &&
-    rawRec.composition &&
-    typeof rawRec.composition === "object" &&
-    !Array.isArray(rawRec.composition)
-      ? (() => {
-          const c = rawRec.composition as Record<string, unknown>;
-          return Array.isArray(c.blocks)
-            ? { ...c, blocks: c.blocks.slice(0, 3) }
-            : c;
-        })()
-      : fallbackComposition;
-
-  const normalizedRaw = {
-    ...rawRec,
-    items: rawItems,
-    paQuestions: "paQuestions" in rawRec ? rawRec.paQuestions : [],
-    paNote: "paNote" in rawRec ? rawRec.paNote : null,
-    composition: rawComp,
-  };
+  const normalizedRaw = normalizeRawCuratedPayload(rawRec);
 
   const parsed = curatedPAppPayloadSchema.safeParse(normalizedRaw);
   if (!parsed.success) return null;
   const data = parsed.data;
 
-  const headline = cleanSafeStr(stripPAppSpamNoise(data.headline), 36);
+  const headline = cleanSafeStr(stripPAppSpamNoise(data.headline), 48);
   const takeaway = sanitizeCardMicroCopy(
     data.takeaway,
     headline,
     MAX_TAKEAWAY_ZH_CHARS,
-    MAX_TAKEAWAY_EN_CHARS,
+    160,
   );
 
   const seenIds = new Set<string>();
@@ -853,12 +1284,32 @@ export function parseLlmCurationOutput(
         (candidateImageCounts.get(matchedImageUrl) ?? 0) + 1,
       );
     }
-    const scoreMetrics: PAppScoreMetric[] = it.scoreMetrics.map((m) => ({
-      label: cleanSafeStr(m.label, 20),
-      score: Number(m.score.toFixed(1)),
-      maxScore: m.maxScore,
-      ...(m.valueLabel ? { valueLabel: cleanSafeStr(m.valueLabel, 24) } : {}),
+    const specs: PAppEntitySpec[] = it.specs.map((s) => ({
+      label: cleanSafeStr(s.label, 24),
+      value: cleanSafeStr(s.value, 36),
     }));
+    const ratings: PAppEntityRating[] = it.ratings
+      .filter((r) => r.score > 0)
+      .map((r) => ({
+        dimension: cleanSafeStr(r.dimension, 28),
+        score: Number(r.score.toFixed(1)),
+        maxScore: r.maxScore,
+        ...(r.note ? { note: cleanSafeStr(r.note, 64) } : {}),
+      }));
+    const scoreMetrics: PAppScoreMetric[] =
+      it.scoreMetrics.length > 0
+        ? it.scoreMetrics.map((m) => ({
+            label: cleanSafeStr(m.label, 24),
+            score: Number(m.score.toFixed(1)),
+            maxScore: m.maxScore,
+            ...(m.valueLabel ? { valueLabel: cleanSafeStr(m.valueLabel, 24) } : {}),
+          }))
+        : ratings.slice(0, 3).map((r) => ({
+            label: r.dimension,
+            score: r.score,
+            maxScore: r.maxScore ?? 10,
+            valueLabel: `${r.score}/${r.maxScore ?? 10}`,
+          }));
     const sanitized = sanitizeCuratedPAppItem(
       {
         id: it.id,
@@ -872,6 +1323,11 @@ export function parseLlmCurationOutput(
         highlights: it.summary,
         tags: it.tags,
         contextFit: it.contextFit || undefined,
+        bestFor: it.bestFor || undefined,
+        specs,
+        ratings,
+        pros: it.pros,
+        tradeoffs: it.tradeoffs,
         detailHighlights: it.highlights,
         bestTime: it.bestTime || undefined,
         tips: it.tips || undefined,

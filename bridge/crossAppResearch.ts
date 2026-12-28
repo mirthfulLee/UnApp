@@ -39,6 +39,7 @@ import {
   sanitizeCuratedPAppItem,
   type PAppAction,
 } from "../src/pappContract.ts";
+import { smartTruncate } from "../src/smartTruncate.ts";
 import {
   llmPAppActuationSchema,
   normalizePaNote,
@@ -129,7 +130,41 @@ const SHORT_REFERENTIAL_FOLLOWUP_RE =
   /^(?:具体|那|请问|还有|再问一下)?(?:哪些|哪位|哪家|哪个|怎么|如何|多少|什么|推荐|介绍|说说|讲讲|列举|who|which|what|how|where|any)/i;
 
 const RECOMMENDATION_OR_SYNTHESIS_RE =
-  /推荐|如何|怎么样|攻略|指南|对比|比较|规划|方案|汇总|总结|整理|安排|有哪些|有什么|适合|支持|在什么位置|recommend|suggest|compare|plan|itinerary|how is|what to do|things to do|which\b/i;
+  /推荐|如何选择|怎么选|怎么样|攻略|指南|对比|比较|评测|测评|选型|规划|方案|汇总|总结|整理|安排|行程|清单|有哪些|有什么|适合|支持|在什么位置|recommend|suggest|compare|comparison|\bvs\.?\b|\bversus\b|plan\s+a|itinerary|checklist|ranking|top\s+\d+|best\s+|how is|what to do|things to do|which\b/i;
+
+const PURE_CONCEPTUAL_QA_RE =
+  /^(?:why\s+(?:is|are|do|does|did|was|were)|what\s+is\s+(?:a|an|the)\s+|what\s+does\s+.+\s+mean|explain\s+(?:how|why|what)|define\s+|how\s+does\s+.+\s+work|为什么|什么是|解释一下|科普一下)/i;
+
+const EXPLICIT_BLANK_TRACKER_RE =
+  /(?:空白|空的|空表|自己(?:录入|填|记)|手动(?:录入|填|记)|create\s+(?:a\s+|an\s+)?(?:blank|empty)\s+|blank\s+(?:tracker|logbook|table|board|sheet|list|template))/i;
+
+/**
+ * Domain-agnostic classifier returning true for substantive app-worthy intents
+ * (comparisons, selections, recommendations, local exploration, itineraries,
+ * checklists, structured guides/plans) that MUST synthesize a structured
+ * interactive PApp rather than a plain Markdown essay wall.
+ */
+export function isSubstantiveAppWorthyIntent(text: string): boolean {
+  const clean = text.trim();
+  if (clean.length < 6) return false;
+  if (LOCAL_ONLY_COMMAND_RE.test(clean)) return false;
+  if (EXPLICIT_BLANK_TRACKER_RE.test(clean)) return false;
+  // Exclude pure conceptual/definition questions unless they explicitly ask for comparison/options/steps
+  if (
+    PURE_CONCEPTUAL_QA_RE.test(clean) &&
+    !/\b(?:compare|vs\.?|versus|best|top\s+\d+|recommend|pros|cons|trade-?offs?|itinerary|checklist|options?)\b|对比|比较|推荐|选型|优缺点|行程|清单/i.test(
+      clean,
+    )
+  ) {
+    return false;
+  }
+  return (
+    RECOMMENDATION_OR_SYNTHESIS_RE.test(clean) ||
+    DISCOVERY_OR_COMPARISON_CUE_RE.test(clean) ||
+    SHOPPING_CUE_RE.test(clean) ||
+    isCompoundOrRecommendationIntent(clean)
+  );
+}
 
 export type FollowUpSearchContext = {
   isFollowUp: boolean;
@@ -304,6 +339,9 @@ export function isCompoundOrRecommendationIntent(text: string): boolean {
 const NON_PLACE_SUBJECT_RE =
   /^(?:帮我|请问|推荐|介绍|对比|比较|整理|这里|那里|现在|目前|今天|明天|周末|如何|怎么|为什么|什么|哪些|我们|大家|朋友|同事|自己|电脑|手机|软件|工具|框架|模型|数据库|语言)$/;
 
+const NON_PLACE_EN_RE =
+  /^(?:macOS|iOS|iPadOS|Windows|Linux|Ubuntu|Android|Office|Open Office|Home|Work|Coding|Programming|Gaming|Music|Calls|Meetings|Commuting|Travel|Workouts|Python|TypeScript|JavaScript|Rust|Go|React|Node|Docker|Kubernetes|GitHub|GitLab|Postgres|PostgreSQL|SQLite|DuckDB|Redis|Kafka|GraphQL|REST|AI|LLM|RAG|ML|CLI|API|UI|UX|SaaS|Budget|Price|Comfort|Battery|Sound|Audio|Noise|Mic|Microphone|Bluetooth|Multipoint|Wireless|Headphones|Earbuds|Keyboard|Laptop|Monitor|Phone|Camera|Sony|Bose|Apple|Sennheiser|Soundcore|Anker|JBL|Beats|Audio-Technica|Shure|Samsung|Google|Microsoft|Amazon|OpenAI|Anthropic|Claude|Codex|Gemini)$/i;
+
 /**
  * Extracts a spatial anchor location (landmark / district / complex / city) and
  * broader parent city from natural Chinese or English prompts using purely generic
@@ -365,14 +403,15 @@ export function extractAnchorLocation(text: string): {
     }
   }
 
-  // 5. English "in/near/around/at <Place>" patterns
+  // 5. English spatial "in/near/around/at <Proper Place>" patterns (NEVER "for <Product/Use-case>")
   const enMatch = clean.match(
-    /\b(?:in|near|around|at|for)\s+([A-Z][a-zA-Z0-9'-]+(?:\s+[A-Z][a-zA-Z0-9'-]+){0,4})/,
+    /\b(?:in|near|around|at)\s+([A-Z][a-zA-Z0-9'-]+(?:\s+[A-Z][a-zA-Z0-9'-]+){0,3})/,
   );
   if (enMatch) {
     const place = cleanPlaceQuery(enMatch[1]);
-    if (place.length >= 2) {
-      const words = place.split(/\s+/);
+    const words = place.split(/\s+/).filter(Boolean);
+    const hasNonPlaceToken = words.every((w) => NON_PLACE_EN_RE.test(w)) || NON_PLACE_EN_RE.test(place);
+    if (place.length >= 2 && !hasNonPlaceToken) {
       return {
         anchorQuery: place,
         broadCity: words[0],
@@ -505,16 +544,26 @@ export function planCrossAppResearch(
     Boolean(anchorQuery) &&
     LOCAL_SPATIAL_CUE_RE.test(text) &&
     DISCOVERY_OR_COMPARISON_CUE_RE.test(text);
+  const isSpatialIntent =
+    !isEntityQaFollowUp &&
+    Boolean(anchorQuery) &&
+    (LOCAL_SPATIAL_CUE_RE.test(text) ||
+      WEATHER_CUE_RE.test(text) ||
+      OUTDOOR_OUTING_ACTIVITY_CUE_RE.test(text) ||
+      SOCIAL_GUIDE_CUE_RE.test(text));
   const isRec = isEntityQaFollowUp
     ? false
-    : isSpatialDiscovery || isCompoundOrRecommendationIntent(text);
+    : isSpatialDiscovery ||
+      isCompoundOrRecommendationIntent(text) ||
+      isSubstantiveAppWorthyIntent(text);
 
   // Weather is strictly ON-DEMAND: only when weather is explicitly asked, or when a
-  // dated outdoor outing is planned.
+  // genuinely spatial dated outdoor outing is planned.
   const wantsWeather =
     WEATHER_CUE_RE.test(text) ||
     Boolean(
-      anchorQuery &&
+      isSpatialIntent &&
+        anchorQuery &&
         OUTDOOR_TEMPORAL_WEATHER_CUE_RE.test(text) &&
         OUTDOOR_OUTING_ACTIVITY_CUE_RE.test(text),
     );
@@ -525,9 +574,9 @@ export function planCrossAppResearch(
     WEB_INFO_CUE_RE.test(text) ||
     isEntityQaFollowUp ||
     isSpatialDiscovery ||
-    (isRec && !SHOPPING_CUE_RE.test(text) && !RESEARCH_KNOWLEDGE_CUE_RE.test(text));
+    (isRec && !RESEARCH_KNOWLEDGE_CUE_RE.test(text));
   const wantsMaps =
-    !isEntityQaFollowUp &&
+    isSpatialIntent &&
     Boolean(anchorQuery) &&
     (LOCAL_SPATIAL_CUE_RE.test(text) || wantsSocial || isSpatialDiscovery);
   const wantsShopping = SHOPPING_CUE_RE.test(text);
@@ -935,13 +984,9 @@ function classifyVenueIndoorOutdoor(
 function weatherFitForVenue(
   kind: "indoor" | "outdoor" | "mixed",
   targetDay?: WeatherDaySummary,
-): { zh: string; en: string } {
+): { zh: string; en: string } | null {
   if (!targetDay) {
-    return kind === "indoor"
-      ? { zh: "室内舒适", en: "Indoor comfort" }
-      : kind === "outdoor"
-        ? { zh: "户外漫步", en: "Outdoor spot" }
-        : { zh: "室内外皆宜", en: "Indoor & outdoor" };
+    return null;
   }
   const rainy = (targetDay.precipitationProb ?? 0) >= 45 || /雨|雪|雷/.test(targetDay.conditionZh ?? targetDay.condition);
   const chilly = targetDay.tempMax <= 12;
@@ -1006,21 +1051,36 @@ function buildSynthesizedTakeaways(
   }
 
   if (prefetched.recommendations.length > 0) {
-    const topNames = prefetched.recommendations.slice(0, 3).map((r) => r.name);
-    partsZh.push(
-      `结合社区攻略与地图位置，为你筛选出 ${prefetched.recommendations.length} 个高人气去处（如${topNames.join("、")}），已关联距出发地距离与天气适配建议。`,
+    const topNames = prefetched.recommendations.slice(0, 3).map((r) => r.title || r.name);
+    const hasSpatial = Boolean(
+      prefetched.anchor ||
+        prefetched.recommendations.some(
+          (r) => typeof r.lat === "number" && typeof r.lng === "number",
+        ),
     );
-    partsEn.push(
-      `Cross-referenced community guides and map distances to curate ${prefetched.recommendations.length} top spots (including ${topNames.join(", ")}) with distance and weather-fit hints.`,
-    );
+    if (hasSpatial) {
+      partsZh.push(
+        `结合参考资料与地理位置，为你整理了 ${prefetched.recommendations.length} 个精选地点（含${topNames.join("、")}）。`,
+      );
+      partsEn.push(
+        `Curated ${prefetched.recommendations.length} nearby picks (including ${topNames.join(", ")}) with location details.`,
+      );
+    } else {
+      partsZh.push(
+        `已为你整理 ${prefetched.recommendations.length} 个精选方案（含${topNames.join("、")}），支持参数对比与详情查看。`,
+      );
+      partsEn.push(
+        `Curated ${prefetched.recommendations.length} structured options (including ${topNames.join(", ")}) with key specs and trade-offs.`,
+      );
+    }
   } else if (prefetched.guides.length > 0) {
-    partsZh.push(`已检索并整理 ${prefetched.guides.length} 篇高相关社区攻略与资讯，点击任一条目可阅读详情或查看原文。`);
-    partsEn.push(`Gathered ${prefetched.guides.length} relevant guides and articles ready for in-app reading.`);
+    partsZh.push(`已收集 ${prefetched.guides.length} 条参考来源，供生成结构化方案使用。`);
+    partsEn.push(`Gathered ${prefetched.guides.length} reference sources for synthesis.`);
   }
 
   return {
-    zh: partsZh.join(" "),
-    en: partsEn.join(" "),
+    zh: smartTruncate(partsZh.join(" "), 160),
+    en: smartTruncate(partsEn.join(" "), 160),
   };
 }
 
@@ -1147,13 +1207,18 @@ export async function executeCrossAppResearch(
       plugins: ["weather"],
     });
   }
-  if (plan.calls.some((c) => c.role === "guides" || c.role === "web")) {
+  if (plan.calls.some((c) => c.role === "guides" || c.role === "web" || c.role === "shopping")) {
+    const hasSocial = plan.calls.some((c) => c.role === "guides");
     opts.onProgress?.({
       stage: "guides",
-      label: "Searching Xiaohongshu & local activity guides…",
-      labelZh: "正在检索小红书与周边活动攻略…",
+      label: hasSocial
+        ? "Searching community reviews & guides…"
+        : "Gathering live specs & reference sources…",
+      labelZh: hasSocial
+        ? "正在检索社区评价与实用攻略…"
+        : "正在检索实时参数与参考资料…",
       plugins: plan.calls
-        .filter((c) => c.role === "guides" || c.role === "web")
+        .filter((c) => c.role === "guides" || c.role === "web" || c.role === "shopping")
         .map((c) => c.pluginId),
     });
   }
@@ -1523,39 +1588,9 @@ export async function executeCrossAppResearch(
     }
   }
 
-  // Fallback: if no concrete venue entities were extracted, surface top guides as strictly sanitized micro-copy cards
-  if (recommendations.length === 0 && rawGuides.length > 0) {
-    for (let i = 0; i < Math.min(5, rawGuides.length); i += 1) {
-      const g = rawGuides[i];
-      const io = classifyVenueIndoorOutdoor(g.title, g.snippet);
-      const fit = weatherFitForVenue(io.kind, targetDay);
-      const cleanSummary = sanitizeCardMicroCopy(g.snippet, g.title);
-      recommendations.push(
-        sanitizeCuratedPAppItem(
-          {
-            id: `rec-guide-${i + 1}`,
-            title: g.title.slice(0, 44),
-            name: g.title.slice(0, 44),
-            category: cmd.lang === "zh" ? "社区精选攻略" : "Curated Guide",
-            summary: cleanSummary,
-            highlights: cleanSummary,
-            detailHighlights: g.contentExcerpt
-              ? [cleanLeadGenText(g.contentExcerpt).slice(0, 120)]
-              : [],
-            contextFit: cmd.lang === "zh" ? fit.zh : fit.en,
-            weatherFitZh: fit.zh,
-            weatherFitEn: fit.en,
-            environment: io.kind,
-            indoorOutdoor: io.kind,
-            sourceTitle: g.title,
-            sourceUrl: g.url,
-          },
-          i,
-          cmd.lang,
-        ),
-      );
-    }
-  }
+  // R73: Never surface raw SERP article titles ("The Best ... of 2026") as fake
+  // candidate cards! Raw web articles remain strictly in `prefetched.guides` as
+  // source evidence for the Agent's structured PApp synthesis and Sources footer.
 
   // If ZERO useful facts were retrieved across all plugins (and no spatial anchor was found), skip attaching empty dossier
   if (
@@ -1593,15 +1628,17 @@ export async function executeCrossAppResearch(
   const takeaways = buildSynthesizedTakeaways(prefetched, plan);
   prefetched.takeawayZh = takeaways.zh;
   prefetched.takeawayEn = takeaways.en;
-  prefetched.composition = synthesizeDefaultComposition({
-    headline: prefetched.headline || anchor?.displayName || cmd.text.slice(0, 24),
-    takeaway: cmd.lang === "zh" ? takeaways.zh : takeaways.en,
-    items: prefetched.recommendations,
-    hasSpatialCoords: prefetched.recommendations.some(
-      (r) => typeof r.lat === "number" && typeof r.lng === "number",
-    ),
-    lang: cmd.lang,
-  });
+  if (prefetched.recommendations.length > 0) {
+    prefetched.composition = synthesizeDefaultComposition({
+      headline: prefetched.headline || anchor?.displayName || smartTruncate(cmd.text, 32),
+      takeaway: cmd.lang === "zh" ? takeaways.zh : takeaways.en,
+      items: prefetched.recommendations,
+      hasSpatialCoords: prefetched.recommendations.some(
+        (r) => typeof r.lat === "number" && typeof r.lng === "number",
+      ),
+      lang: cmd.lang,
+    });
+  }
   const polishedPrefetched = signResearchMediaUrls(
     dedupePAppCopy(prefetched, { userPrompt: cmd.text, lang: cmd.lang }),
     env,
@@ -1633,26 +1670,39 @@ export function buildCrossAppRecommendationSpec(
   prefetched: CrossAppPrefetchedData,
   lang: "en" | "zh",
 ): Spec {
-  const shortAnchor = (
-    prefetched.anchor?.city ||
-    prefetched.anchor?.label ||
-    ""
-  )
-    .replace(/[\p{Cc}\p{Cf}<>]/gu, "")
-    .trim()
-    .slice(0, 12);
+  const isSpatial = Boolean(
+    prefetched.anchor ||
+      prefetched.recommendations.some(
+        (r) =>
+          typeof r.lat === "number" ||
+          Boolean(r.proximityLabelEn) ||
+          Boolean(r.proximityLabelZh),
+      ),
+  );
+  const shortAnchor = isSpatial
+    ? smartTruncate(
+        (prefetched.anchor?.city || prefetched.anchor?.label || "")
+          .replace(/[\p{Cc}\p{Cf}<>]/gu, "")
+          .trim(),
+        12,
+      )
+    : "";
   const rawHeadline = (prefetched.headline || "")
     .replace(/[\p{Cc}\p{Cf}<>]/gu, "")
     .trim();
   const title =
-    (rawHeadline && rawHeadline.length >= 2 && rawHeadline.slice(0, 24)) ||
+    (rawHeadline && rawHeadline.length >= 2 && smartTruncate(rawHeadline, 24)) ||
     (prefetched.weather
       ? lang === "zh"
-        ? `${shortAnchor ? `${shortAnchor}` : ""}周边活动与出行推荐`.slice(0, 24)
-        : `${shortAnchor ? `${shortAnchor} ` : ""}Activity & Weather Picks`.slice(0, 24)
-      : lang === "zh"
-        ? `${shortAnchor ? `${shortAnchor}` : ""}精选导览推荐`.slice(0, 24)
-        : `${shortAnchor ? `${shortAnchor} ` : ""}Curated Local Guide`.slice(0, 24));
+        ? smartTruncate(`${shortAnchor ? `${shortAnchor}` : ""}周边活动与出行推荐`, 24)
+        : smartTruncate(`${shortAnchor ? `${shortAnchor} ` : ""}Activity & Weather Picks`, 24)
+      : isSpatial
+        ? lang === "zh"
+          ? smartTruncate(`${shortAnchor ? `${shortAnchor}` : ""}精选导览推荐`, 24)
+          : smartTruncate(`${shortAnchor ? `${shortAnchor} ` : ""}Curated Local Guide`, 24)
+        : lang === "zh"
+          ? "精选对比方案"
+          : "Curated Comparison");
 
   const categoryOpts = Array.from(
     new Set(prefetched.recommendations.map((r) => r.category).filter(Boolean)),
@@ -1670,7 +1720,7 @@ export function buildCrossAppRecommendationSpec(
         .map((r) =>
           prefetched.weather
             ? (lang === "zh" ? r.weatherFitZh : r.weatherFitEn) || r.contextFit
-            : r.contextFit,
+            : r.bestFor || r.contextFit,
         )
         .filter((v): v is string => Boolean(v && v.trim())),
     ),
@@ -1679,7 +1729,13 @@ export function buildCrossAppRecommendationSpec(
   const fields: Spec["fields"] = [
     {
       id: "name",
-      label: lang === "zh" ? "推荐地点" : "Recommended Spot",
+      label: isSpatial
+        ? lang === "zh"
+          ? "推荐地点"
+          : "Recommended Spot"
+        : lang === "zh"
+          ? "候选方案"
+          : "Option",
       type: "text",
       required: true,
       options: [],
@@ -1689,16 +1745,26 @@ export function buildCrossAppRecommendationSpec(
       label: lang === "zh" ? "类型" : "Category",
       type: "choice",
       required: true,
-      options: safeCategories.map((o) => o.slice(0, 24)),
+      options: safeCategories.map((o) => smartTruncate(o, 24)),
     },
-    {
+  ];
+  if (isSpatial) {
+    fields.push({
       id: "distance",
       label: lang === "zh" ? "位置与方位" : "Location",
       type: "text",
       required: false,
       options: [],
-    },
-  ];
+    });
+  } else if (prefetched.recommendations.some((r) => (r.specs?.length ?? 0) > 0)) {
+    fields.push({
+      id: "specs",
+      label: lang === "zh" ? "核心参数" : "Key Specs",
+      type: "text",
+      required: false,
+      options: [],
+    });
+  }
   if (prefetched.weather) {
     const safeWeatherOpts =
       fitOpts.length >= 2
@@ -1711,20 +1777,20 @@ export function buildCrossAppRecommendationSpec(
       label: lang === "zh" ? "天气适配" : "Weather Fit",
       type: "choice",
       required: false,
-      options: safeWeatherOpts.map((o) => o.slice(0, 24)),
+      options: safeWeatherOpts.map((o) => smartTruncate(o, 24)),
     });
   } else if (fitOpts.length >= 2) {
     fields.push({
-      id: "context_fit",
-      label: lang === "zh" ? "适配特色" : "Fit",
+      id: "best_for",
+      label: lang === "zh" ? "适用场景" : "Best For",
       type: "choice",
       required: false,
-      options: fitOpts.map((o) => o.slice(0, 24)),
+      options: fitOpts.map((o) => smartTruncate(o, 24)),
     });
   }
   fields.push({
     id: "highlights",
-    label: lang === "zh" ? "推荐理由" : "Highlights",
+    label: lang === "zh" ? "核心亮点" : "Highlights",
     type: "text",
     required: false,
     options: [],
@@ -2099,9 +2165,41 @@ export function buildPAppCurationRequest(
 }
 
 /**
- * Runs LLM-driven semantic curation on clean multi-source evidence via the active Agent
- * (`Codex`, `Claude`, `Antigravity`, `OpenAI-compatible`, etc.), then binds accurate
- * post-curation POI coordinates & Haversine distances relative to the anchor.
+ * Creates a clean, evidence-free CrossAppResearchResult shell for substantive
+ * app-worthy intents when web research plugins are offline or returned no results,
+ * allowing LLM structured PApp curation to synthesize rich interactive entities directly.
+ */
+export function createEmptyCurationContext(
+  cmd: Pick<Command, "text" | "today" | "lang">,
+): CrossAppResearchResult {
+  const prefetched: CrossAppPrefetchedData = {
+    version: 1,
+    query: cmd.text,
+    queriedAt: new Date().toISOString(),
+    recommendations: [],
+    guides: [],
+    sources: [],
+  };
+  return {
+    plan: {
+      shouldRun: false,
+      isMultiApp: false,
+      isRecommendationOrSynthesis: true,
+      temporalTarget: detectTemporalTarget(cmd.text).temporalTarget,
+      calls: [],
+    },
+    prefetched,
+    dossierText: "",
+    executedQueries: [],
+  };
+}
+
+/**
+ * Runs LLM-driven semantic curation on clean multi-source evidence (or direct model
+ * knowledge when `allowEvidenceFree` / `draftToStructure` is enabled) via the active
+ * Agent (`Codex`, `Claude`, `Antigravity`, `OpenAI-compatible`, etc.), then binds
+ * accurate post-curation POI coordinates & Haversine distances ONLY when a spatial
+ * anchor is present.
  */
 export async function curatePAppWithProvider(
   provider: Pick<ModelProvider, "id" | "infer">,
@@ -2112,26 +2210,35 @@ export async function curatePAppWithProvider(
     env?: NodeJS.ProcessEnv;
     reportUsage?: (header: string) => void;
     onProgress?: (update: ResearchProgressUpdate) => void;
+    allowEvidenceFree?: boolean;
+    draftToStructure?: string;
   },
 ): Promise<CrossAppPrefetchedData | null> {
   if (provider.id === "demo-stream") return null;
-  if (
-    research.prefetched.guides.length === 0 &&
-    !research.prefetched.weather &&
-    !research.prefetched.anchor &&
-    !(research.prefetched.extraNotes?.length)
-  ) {
+  const hasEvidence =
+    research.prefetched.guides.length > 0 ||
+    Boolean(research.prefetched.weather) ||
+    Boolean(research.prefetched.anchor) ||
+    Boolean(research.prefetched.extraNotes?.length);
+  if (!hasEvidence && !opts.allowEvidenceFree && !opts.draftToStructure?.trim()) {
     return null;
   }
 
   opts.onProgress?.({
     stage: "synthesize",
-    label: "Curating interactive PApp recommendations…",
-    labelZh: "正在语义筛选攻略并生成轻应用卡片…",
+    label: "Synthesizing interactive PApp…",
+    labelZh: "正在生成结构化互动轻应用…",
     plugins: [provider.id],
   });
 
-  const req = buildPAppCurationRequest(cmd, research.prefetched, research.plan);
+  const baseReq = buildPAppCurationRequest(cmd, research.prefetched, research.plan);
+  const req: PAppCurationRequest = opts.draftToStructure?.trim()
+    ? {
+        ...baseReq,
+        draftToStructure: smartTruncate(opts.draftToStructure.trim(), 3600),
+      }
+    : baseReq;
+
   let rawOutput: unknown;
   try {
     rawOutput = await provider.infer(req, opts.signal, opts.reportUsage);
@@ -2147,7 +2254,7 @@ export async function curatePAppWithProvider(
   );
   if (!curated) return null;
 
-  // Post-Curation Accurate Geolocation & Distance Binding
+  // Post-Curation Accurate Geolocation & Distance Binding (STRICTLY spatial intents only!)
   let enrichedRecs = curated.recommendations;
   if (research.prefetched.anchor) {
     opts.onProgress?.({
@@ -2165,15 +2272,39 @@ export async function curatePAppWithProvider(
         env: opts.env,
       },
     );
+  } else {
+    // Strip any accidental spatial fields on non-spatial tasks
+    enrichedRecs = curated.recommendations.map((item) => {
+      const cleaned = { ...item };
+      delete cleaned.lat;
+      delete cleaned.lng;
+      delete cleaned.distanceKm;
+      delete cleaned.proximityLabelZh;
+      delete cleaned.proximityLabelEn;
+      delete cleaned.directionZh;
+      delete cleaned.directionEn;
+      delete cleaned.weatherFitZh;
+      delete cleaned.weatherFitEn;
+      if (cleaned.environment !== "general") {
+        cleaned.environment = "general";
+        delete cleaned.indoorOutdoor;
+      }
+      return cleaned;
+    });
   }
 
-  // Ensure every item carries a concise weather-fit badge when weather is present
-  const targetDay = pickTargetWeatherDay(
-    research.prefetched.weather,
-    research.plan.temporalTarget,
-  );
+  // Ensure spatial items carry a concise weather-fit badge ONLY when live weather is present
+  const targetDay = research.prefetched.weather
+    ? pickTargetWeatherDay(research.prefetched.weather, research.plan.temporalTarget)
+    : undefined;
   const withWeatherFit = enrichedRecs.map((item) => {
-    if (item.contextFit || item.weatherFitZh || item.weatherFitEn || !targetDay) {
+    if (
+      !targetDay ||
+      item.environment === "general" ||
+      item.contextFit ||
+      item.weatherFitZh ||
+      item.weatherFitEn
+    ) {
       return item;
     }
     const envKind =
@@ -2183,6 +2314,7 @@ export async function curatePAppWithProvider(
         ? item.environment
         : "mixed";
     const fit = weatherFitForVenue(envKind, targetDay);
+    if (!fit) return item;
     return {
       ...item,
       contextFit: cmd.lang === "zh" ? fit.zh : fit.en,
@@ -2199,14 +2331,40 @@ export async function curatePAppWithProvider(
     timeoutMs: 2_200,
   }).catch(() => withWeatherFit);
 
+  // Drop accidental spatial-map blocks on non-spatial tasks
+  const hasSpatialAnchor = Boolean(research.prefetched.anchor);
+  const filteredBlocks = hasSpatialAnchor
+    ? curated.composition.blocks
+    : curated.composition.blocks.filter((b) => b.type !== "spatial-map");
+  const finalComposition = {
+    ...curated.composition,
+    layoutTopology:
+      !hasSpatialAnchor && curated.composition.layoutTopology === "split-explorer"
+        ? ("comparison-arena" as const)
+        : curated.composition.layoutTopology,
+    blocks:
+      filteredBlocks.length > 0
+        ? filteredBlocks
+        : synthesizeDefaultComposition({
+            headline: curated.headline,
+            takeaway: curated.takeaway,
+            items: finalRecs,
+            hasSpatialCoords: false,
+            lang: cmd.lang,
+          }).blocks,
+  };
+
   const assembled: CrossAppPrefetchedData = {
     ...research.prefetched,
     headline: curated.headline,
     curatedByLlm: true,
-    suggestedViewMode: curated.suggestedViewMode,
-    suggestedSortBy: curated.suggestedSortBy,
+    suggestedViewMode: hasSpatialAnchor ? curated.suggestedViewMode : "cards",
+    suggestedSortBy: hasSpatialAnchor ? curated.suggestedSortBy : "recommended",
     recommendations: finalRecs,
-    composition: curated.composition,
+    composition: finalComposition,
+    ...(finalComposition.scenarioPicks?.length
+      ? { scenarioPicks: finalComposition.scenarioPicks }
+      : {}),
     ...(curated.paQuestions.length > 0 ? { paQuestions: curated.paQuestions } : {}),
     ...(curated.paNote ? { paNote: curated.paNote } : {}),
     ...(cmd.lang === "zh"

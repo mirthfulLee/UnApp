@@ -1,3 +1,4 @@
+import { smartTruncate } from "../../src/smartTruncate.ts";
 import { checkClaudeCliVersion } from "../acp.ts";
 import {
   probeAcpRegistry,
@@ -360,7 +361,7 @@ export function getAgentCatalogEntry(id: UnifiedAgentId): AgentCatalogEntry {
 }
 
 function truncateDetail(text: string): string {
-  return text.length <= 150 ? text : text.slice(0, 147) + "...";
+  return smartTruncate(text, 150);
 }
 
 export async function probeUnifiedAgentCatalog(

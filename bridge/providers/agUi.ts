@@ -27,6 +27,7 @@ import {
   StreamOpCollector,
   buildOptimizedStreamPrompt,
   coerceModelTextToIntent,
+  extractJsonObjectFromModelText,
   stripCodeFences,
 } from "./streamOps.ts";
 import {
@@ -574,7 +575,9 @@ export async function runAgUiInfer(
   const cleaned = stripCodeFences(fullText);
   if (!cleaned) throw new BridgeError("invalid");
   try {
-    return attachSession(validateStructured(JSON.parse(cleaned)));
+    const parsedJson = extractJsonObjectFromModelText(fullText);
+    if (parsedJson === undefined) throw new SyntaxError("no_json_object");
+    return attachSession(validateStructured(parsedJson));
   } catch {
     if (!pappReq && !collaboration && !delegating && !batch) {
       return attachSession(

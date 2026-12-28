@@ -7,6 +7,7 @@ import {
   type Workspace,
 } from "./model.ts";
 import type { ReasoningEffort } from "./protocol.ts";
+import { smartTruncate } from "./smartTruncate.ts";
 import { compile, type Mini, type Spec } from "./studio.ts";
 
 const CONTROL_CHARS_RE = /[\p{Cc}\p{Cf}<>]/gu;
@@ -42,20 +43,11 @@ export function deriveProvisionalPAppTitle(prompt: string): string {
 
   const isCjk = /[\u4e00-\u9fff]/.test(clean);
   const maxLen = isCjk ? 18 : 28;
-  if (clean.length <= maxLen) return clean;
-
-  const sliced = clean.slice(0, maxLen - 1);
-  if (!isCjk) {
-    const lastSpace = sliced.lastIndexOf(" ");
-    if (lastSpace >= Math.floor(maxLen * 0.55)) {
-      return sliced.slice(0, lastSpace).trim() + "…";
-    }
-  }
-  return sliced.trim() + "…";
+  return smartTruncate(clean, maxLen);
 }
 
 function buildPlaceholderSpec(title: string): Spec {
-  const safeTitle = title.trim().slice(0, 24) || local("PApp", "轻应用");
+  const safeTitle = smartTruncate(title.trim(), 24) || local("PApp", "轻应用");
   return {
     title: safeTitle,
     layout: "cards",

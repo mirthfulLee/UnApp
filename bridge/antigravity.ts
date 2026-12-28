@@ -37,6 +37,7 @@ import { getAcpDialect, parseSemverVersion } from "./acpDialect.ts";
 import {
   StreamOpCollector,
   buildOptimizedStreamPrompt,
+  extractJsonObjectFromModelText,
   normalizeUsage,
   parseIntentOrOpsText,
   stripCodeFences,
@@ -529,7 +530,9 @@ export async function executeAgy(
     if (!candidateText.trim()) throw new BridgeError("invalid");
     const cleaned = stripCodeFences(candidateText);
     try {
-      return validateStructured(JSON.parse(cleaned));
+      const parsedJson = extractJsonObjectFromModelText(candidateText);
+      if (parsedJson === undefined) throw new SyntaxError("no_json_object");
+      return validateStructured(parsedJson);
     } catch {
       if (!pappReq && !collaboration && !delegating && !batch) {
         return parseIntentOrOpsText(

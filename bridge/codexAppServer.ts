@@ -36,9 +36,11 @@ import {
   StreamOpCollector,
   buildOptimizedStreamPrompt,
   coerceModelTextToIntent,
+  extractJsonObjectFromModelText,
   normalizeUsage,
   stripCodeFences,
 } from "./providers/streamOps.ts";
+import { runWithSessionMutex } from "./concurrencyScheduler.ts";
 import {
   attachResultBackendSession,
   buildContinuationPrompt,
@@ -50,8 +52,24 @@ import type { StreamContext, StreamEmit } from "./providers/types.ts";
 
 const MAX_OUTPUT_BYTES = 512 * 1024;
 const MAX_LINE_BYTES = 512 * 1024;
-const MAX_POOLED_CODEX_SESSIONS = 6;
+const MAX_POOLED_CODEX_SESSIONS = 8;
 const CODEX_SESSION_IDLE_TTL_MS = 20 * 60 * 1000;
+const CODEX_EXTRA_WORKER_IDLE_TTL_MS = 2 * 60 * 1000;
+
+function resolveExtraWorkerIdleTtlMs(): number {
+  const raw = process.env.UNAPP_EXTRA_WORKER_IDLE_TTL_MS?.trim();
+  if (raw && /^\d+$/.test(raw)) {
+    const n = Number.parseInt(raw, 10);
+    if (n >= 50 && n <= CODEX_SESSION_IDLE_TTL_MS) return n;
+  }
+  return CODEX_EXTRA_WORKER_IDLE_TTL_MS;
+}
+
+function effectiveCodexIdleTtlMs(): number {
+  return codexSessionPool.size > 1
+    ? resolveExtraWorkerIdleTtlMs()
+    : CODEX_SESSION_IDLE_TTL_MS;
+}
 
 const ALLOWED_ITEM_TYPES = new Set([
   "userMessage",
@@ -880,9 +898,13 @@ class CodexAppServerClient {
     }
   }
 
-  armIdleTimer(ttlMs = CODEX_SESSION_IDLE_TTL_MS): void {
+  armIdleTimer(ttlMs = effectiveCodexIdleTtlMs()): void {
     this.clearIdleTimer();
     this.idleTimer = setTimeout(() => {
+      if (this.busy) {
+        this.armIdleTimer();
+        return;
+      }
       if (this.threadId) {
         codexSessionPool.delete(this.threadId);
       }
@@ -956,6 +978,43 @@ export async function disposeAllCodexSessions(): Promise<void> {
 }
 
 export async function runCodexAppServerTurn(params: {
+  cwd?: string;
+  authorizedDir?: string;
+  cwdPrefix?: string;
+  promptText: string;
+  continuationPromptText?: string;
+  outputSchema?: unknown;
+  disabledMcpServers: readonly string[];
+  executable?: string;
+  environment?: SandboxedEnvironment;
+  model?: string;
+  effort?: ReasoningEffort;
+  reuseSession?: boolean;
+  pappId?: string;
+  resumeSessionId?: string;
+  prevTurnCount?: number;
+  prevUsedTokens?: number;
+  signal: AbortSignal;
+  onTextDelta: (delta: string) => void;
+  onUsage?: (rawUsage: unknown) => void;
+  onApprovalDenied?: (ev: CodexAppServerApprovalEvent) => void;
+}): Promise<{
+  finalText: string;
+  deniedRequests: string[];
+  threadId: string;
+  reusedSession: boolean;
+  backendSession?: BackendSessionRef;
+}> {
+  const mutexKey =
+    params.reuseSession && params.resumeSessionId
+      ? `codex-thread:${params.resumeSessionId}`
+      : undefined;
+  return runWithSessionMutex(mutexKey, params.signal, () =>
+    runCodexAppServerTurnInner(params),
+  );
+}
+
+async function runCodexAppServerTurnInner(params: {
   cwd?: string;
   authorizedDir?: string;
   cwdPrefix?: string;
@@ -1323,7 +1382,9 @@ export async function executeCodexAppServer(
 
   let out: unknown;
   try {
-    out = validateStructuredOutput(data, JSON.parse(cleaned));
+    const parsedJson = extractJsonObjectFromModelText(res.finalText);
+    if (parsedJson === undefined) throw new SyntaxError("no_json_object");
+    out = validateStructuredOutput(data, parsedJson);
   } catch {
     if (!pappReq && !collaboration && !delegating && !batch) {
       out = coerceModelTextToIntent(res.finalText, {
