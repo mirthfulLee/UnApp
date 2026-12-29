@@ -35,10 +35,13 @@ import {
 import { tree, type Mini } from "./studio";
 import { DirtyStateTracker } from "./ui/stream";
 import {
-  upsertActivityStep,
   type ActivityStep,
   type ComputerUseLiveSnapshot,
 } from "./liveActivity";
+import {
+  isSafeFollowupProsePreview,
+  reduceSequentialActivityStep,
+} from "./liveExecutionHelpers";
 import type { PendingApprovalProposalDto } from "./taskRunnerClient";
 import {
   commitRun,
@@ -1070,9 +1073,64 @@ export function useRequests(
           : undefined;
       client.onStreamPreview = (preview) => {
         if (activeRunnersRef.current.get(job.id) !== client) return;
+        let safePreview = preview;
+        if (safePreview && safePreview.task.kind === "canvas") {
+          const liveTask = liveWorkspaceRef.current.tasks.find(
+            (t) => t.id === targetId,
+          );
+          if (liveTask?.kind === "canvas") {
+            if (liveTask.mode === "openui" && liveTask.openuiProgram?.trim()) {
+              if (safePreview.task.mode === "markdown") {
+                const rawMd = safePreview.task.markdown ?? "";
+                const safeProse = isSafeFollowupProsePreview(rawMd)
+                  ? rawMd
+                  : undefined;
+                safePreview = {
+                  ...safePreview,
+                  task: {
+                    ...safePreview.task,
+                    mode: "openui",
+                    openuiProgram: liveTask.openuiProgram,
+                    title: liveTask.title,
+                    ...(liveTask.openuiState
+                      ? { openuiState: liveTask.openuiState }
+                      : {}),
+                    ...(safeProse
+                      ? { markdown: safeProse }
+                      : { markdown: undefined }),
+                  },
+                };
+              } else if (!safePreview.task.openuiProgram?.trim()) {
+                safePreview = {
+                  ...safePreview,
+                  task: {
+                    ...safePreview.task,
+                    openuiProgram: liveTask.openuiProgram,
+                    ...(liveTask.openuiState
+                      ? { openuiState: liveTask.openuiState }
+                      : {}),
+                  },
+                };
+              }
+            } else if (
+              liveTask.mode === "markdown" &&
+              liveTask.markdown?.trim() &&
+              safePreview.task.mode === "markdown" &&
+              !safePreview.task.markdown?.trim()
+            ) {
+              safePreview = {
+                ...safePreview,
+                task: {
+                  ...safePreview.task,
+                  markdown: liveTask.markdown,
+                },
+              };
+            }
+          }
+        }
         setStreamingByTarget((prev) =>
-          preview
-            ? { ...prev, [targetId]: { jobId: job.id, ...preview } }
+          safePreview
+            ? { ...prev, [targetId]: { jobId: job.id, ...safePreview } }
             : omitRecordKey(prev, targetId),
         );
       };
@@ -1095,7 +1153,7 @@ export function useRequests(
         if (activeRunnersRef.current.get(job.id) !== client) return;
         setActivityStepsByTarget((prev) => ({
           ...prev,
-          [targetId]: upsertActivityStep(prev[targetId] ?? [], step),
+          [targetId]: reduceSequentialActivityStep(prev[targetId] ?? [], step),
         }));
       };
       client.onComputerUseLive = (snapshot) => {

@@ -257,6 +257,11 @@ const ExecutionTraceBar = lazy(() =>
     default: m.ExecutionTraceBar,
   })),
 );
+const SentRequestDisclosure = lazy(() =>
+  import("./LiveExecutionStage").then((m) => ({
+    default: m.SentRequestDisclosure,
+  })),
+);
 const PAppTimelineRail = lazy(() =>
   import("./PAppTimelineRail").then((m) => ({
     default: m.PAppTimelineRail,
@@ -2711,55 +2716,102 @@ export function App() {
         ? Date.parse(surfaceServerRun.createdAt)
         : undefined);
 
-    if (isPaneStreaming && surfaceStreaming?.task.kind === "canvas") {
-      const liveCanvas = surfaceStreaming.task;
-      const showStreamingHeader =
-        effectiveActivitySteps.length > 0 || Boolean(effectiveCuSnapshot);
+    const activeRunPrompt =
+      surfaceRunningJob?.text ?? surfaceTask.building?.prompt;
+    const latestTurnPrompt =
+      surfaceTask.turns?.at(-1)?.user ?? surfaceTask.building?.prompt;
+    const hasCommittedCanvas =
+      surfaceTask.kind === "canvas" &&
+      Boolean(surfaceTask.openuiProgram?.trim() || surfaceTask.markdown?.trim());
+    const liveStreamingCanvas =
+      isPaneStreaming && surfaceStreaming?.task.kind === "canvas"
+        ? surfaceStreaming.task
+        : null;
+    const isInitialBuildingStage =
+      Boolean(surfaceTask.building) &&
+      !hasCommittedCanvas &&
+      !liveStreamingCanvas;
+
+    if (isInitialBuildingStage) {
       return (
         <Lazy>
-          <>
-            {showStreamingHeader && (
-              <LiveExecutionStage
-                task={surfaceTask}
-                building={surfaceTask.building}
-                liveStages={queue.buildingStages[surfaceTask.id]}
-                activitySteps={effectiveActivitySteps}
-                computerUseSnapshot={effectiveCuSnapshot}
-                pendingProposal={effectivePendingProposal}
-                startedAt={effectiveStartedAt}
-                isActivelyRunning={true}
-                isQueued={false}
-                compact={true}
-                onStop={
-                  surfaceRunningJob
-                    ? () => queue.stop(surfaceTask.id)
-                    : undefined
-                }
-                onTaskRunsUpdated={refreshTaskRunBadges}
-              />
-            )}
-            <OpenUICanvas
-              key={panePrefix + surfaceTask.id}
-              taskId={surfaceTask.id}
-              mode={liveCanvas.mode}
-              program={liveCanvas.openuiProgram}
-              markdown={liveCanvas.markdown}
-              title={liveCanvas.title}
-              initialState={liveCanvas.openuiState}
-              isStreaming={true}
-              onRegisterRouteController={registerPaneRoute}
-              onTaskRunsUpdated={refreshTaskRunBadges}
-              getScrollTop={() => paneScrollerRef.current?.scrollTop ?? 0}
-              setScrollTop={(top) => {
-                if (paneScrollerRef.current) paneScrollerRef.current.scrollTop = top;
-              }}
-            />
-          </>
+          <LiveExecutionStage
+            task={surfaceTask}
+            building={surfaceTask.building}
+            liveStages={queue.buildingStages[surfaceTask.id]}
+            activitySteps={effectiveActivitySteps}
+            computerUseSnapshot={effectiveCuSnapshot}
+            pendingProposal={effectivePendingProposal}
+            startedAt={effectiveStartedAt}
+            activePrompt={activeRunPrompt}
+            isFollowUp={false}
+            isActivelyRunning={Boolean(surfaceRunningJob)}
+            isQueued={queue.isTaskRunning(surfaceTask.id)}
+            onStop={
+              surfaceRunningJob ? () => queue.stop(surfaceTask.id) : undefined
+            }
+            onRetry={() => queue.retryBuildingTask(surfaceTask.id)}
+            onDelete={() => requestDeletePApp(surfaceTask)}
+            onTaskRunsUpdated={refreshTaskRunBadges}
+          />
         </Lazy>
       );
     }
-    return surfaceTask.building && !isPaneStreaming ? (
-      <Lazy>
+
+    if (surfaceTask.kind === "canvas" || liveStreamingCanvas) {
+      const committedCanvas =
+        surfaceTask.kind === "canvas" ? surfaceTask : undefined;
+      const effectiveMode = liveStreamingCanvas
+        ? liveStreamingCanvas.mode
+        : committedCanvas!.mode;
+      const effectiveProgram = liveStreamingCanvas
+        ? liveStreamingCanvas.openuiProgram || committedCanvas?.openuiProgram
+        : committedCanvas?.openuiProgram;
+      const effectiveMarkdown = liveStreamingCanvas
+        ? liveStreamingCanvas.mode === "openui"
+          ? liveStreamingCanvas.markdown
+          : liveStreamingCanvas.markdown || committedCanvas?.markdown
+        : committedCanvas?.markdown;
+      const effectiveTitle = liveStreamingCanvas
+        ? liveStreamingCanvas.title || committedCanvas?.title
+        : committedCanvas?.title;
+      const effectiveState = liveStreamingCanvas
+        ? (liveStreamingCanvas.openuiState ?? committedCanvas?.openuiState)
+        : committedCanvas?.openuiState;
+      const isFollowUpRunning = Boolean(
+        hasCommittedCanvas && (surfaceRunningJob || liveStreamingCanvas),
+      );
+      const showCompactLiveStage =
+        Boolean(surfaceRunningJob) ||
+        Boolean(
+          liveStreamingCanvas &&
+            (effectiveActivitySteps.length > 0 ||
+              Boolean(effectiveCuSnapshot) ||
+              Boolean(effectivePendingProposal)),
+        );
+
+      const canvasHasOwnCuUi =
+        effectiveMode === "openui" &&
+        Boolean(
+          effectiveProgram?.includes("ComputerUseViewport") ||
+            effectiveProgram?.includes("ActionConfirmCard"),
+        );
+      const barLiveCu =
+        !canvasHasOwnCuUi &&
+        effectiveCuSnapshot &&
+        effectiveCuSnapshot.status !== "completed" &&
+        effectiveCuSnapshot.status !== "stopped"
+          ? effectiveCuSnapshot
+          : null;
+      const barProposal = !canvasHasOwnCuUi
+        ? effectivePendingProposal
+        : undefined;
+      const showTraceBar =
+        !showCompactLiveStage &&
+        Boolean(committedCanvas?.executionTrace || barLiveCu || barProposal);
+      const isFollowUpTurn = (surfaceTask.turns?.length ?? 0) > 1;
+
+      const topStageBanner = showCompactLiveStage ? (
         <LiveExecutionStage
           task={surfaceTask}
           building={surfaceTask.building}
@@ -2768,98 +2820,82 @@ export function App() {
           computerUseSnapshot={effectiveCuSnapshot}
           pendingProposal={effectivePendingProposal}
           startedAt={effectiveStartedAt}
-          isActivelyRunning={Boolean(surfaceRunningJob)}
-          isQueued={queue.isTaskRunning(surfaceTask.id)}
+          activePrompt={activeRunPrompt}
+          isFollowUp={hasCommittedCanvas}
+          isActivelyRunning={true}
+          isQueued={false}
+          compact={true}
           onStop={
             surfaceRunningJob ? () => queue.stop(surfaceTask.id) : undefined
           }
-          onRetry={() => queue.retryBuildingTask(surfaceTask.id)}
-          onDelete={() => requestDeletePApp(surfaceTask)}
           onTaskRunsUpdated={refreshTaskRunBadges}
         />
-      </Lazy>
-    ) : surfaceTask.kind === "canvas" ? (
-      <Lazy>
-        <>
-          {surfaceRunningJob && !isPaneStreaming ? (
-            <LiveExecutionStage
-              task={surfaceTask}
-              liveStages={queue.buildingStages[surfaceTask.id]}
-              activitySteps={effectiveActivitySteps}
-              computerUseSnapshot={effectiveCuSnapshot}
-              pendingProposal={effectivePendingProposal}
-              startedAt={effectiveStartedAt}
-              isActivelyRunning={true}
-              isQueued={false}
-              compact={true}
-              onStop={() => queue.stop(surfaceTask.id)}
-              onTaskRunsUpdated={refreshTaskRunBadges}
-            />
-          ) : (
-            (() => {
-              const canvasHasOwnCuUi =
-                surfaceTask.mode === "openui" &&
-                Boolean(
-                  surfaceTask.openuiProgram?.includes("ComputerUseViewport") ||
-                    surfaceTask.openuiProgram?.includes("ActionConfirmCard"),
-                );
-              const barLiveCu =
-                !canvasHasOwnCuUi &&
-                effectiveCuSnapshot &&
-                effectiveCuSnapshot.status !== "completed" &&
-                effectiveCuSnapshot.status !== "stopped"
-                  ? effectiveCuSnapshot
-                  : null;
-              const barProposal = !canvasHasOwnCuUi
-                ? effectivePendingProposal
-                : undefined;
-              if (!surfaceTask.executionTrace && !barLiveCu && !barProposal) {
-                return null;
-              }
-              return (
-                <ExecutionTraceBar
-                  trace={surfaceTask.executionTrace}
-                  liveComputerUseSnapshot={barLiveCu}
-                  pendingProposal={barProposal}
-                  onTaskRunsUpdated={refreshTaskRunBadges}
-                />
-              );
-            })()
-          )}
-          <OpenUICanvas
-            key={panePrefix + surfaceTask.id}
-            taskId={surfaceTask.id}
-            mode={surfaceTask.mode}
-            program={surfaceTask.openuiProgram}
-            markdown={surfaceTask.markdown}
-            title={surfaceTask.title}
-            paNote={surfaceTask.paNote}
-            localDir={surfaceTask.localDir || effectiveLocalDir}
-            initialState={surfaceTask.openuiState}
-            isStreaming={false}
-            onStateChange={(nextState) => {
-              surfaceUpdate((draft) => {
-                const target = draft.tasks.find((x) => x.id === surfaceTask.id);
-                if (target?.kind === "canvas") {
-                  target.openuiState = nextState;
-                }
-              });
-            }}
-            onAskPa={
-              panePrefix === "left:"
-                ? (prompt) => queue.submit(prompt, surfaceTask.id)
-                : undefined
+      ) : showTraceBar ? (
+        <ExecutionTraceBar
+          trace={committedCanvas?.executionTrace}
+          liveComputerUseSnapshot={barLiveCu}
+          pendingProposal={barProposal}
+          latestPrompt={latestTurnPrompt}
+          displayedTitle={effectiveTitle}
+          isFollowUp={isFollowUpTurn}
+          onTaskRunsUpdated={refreshTaskRunBadges}
+        />
+      ) : latestTurnPrompt ? (
+        <SentRequestDisclosure
+          prompt={latestTurnPrompt}
+          displayedTitle={effectiveTitle}
+          isFollowUp={isFollowUpTurn}
+          standalone={true}
+          requireExpandable={true}
+        />
+      ) : null;
+
+      return (
+        <Lazy>
+          <div
+            className={
+              "canvasSurfaceHost" + (isFollowUpRunning ? " is-updating" : "")
             }
-            onRegisterRouteController={registerPaneRoute}
-            onTaskRunsUpdated={refreshTaskRunBadges}
-            getScrollTop={() => paneScrollerRef.current?.scrollTop ?? 0}
-            setScrollTop={(top) => {
-              if (paneScrollerRef.current) paneScrollerRef.current.scrollTop = top;
-            }}
-          />
-        </>
-      </Lazy>
-    ) : surfaceTask.kind === "decision" ? (
+            data-canvas-updating={isFollowUpRunning ? "true" : "false"}
+          >
+            {topStageBanner}
+            <OpenUICanvas
+              key={panePrefix + surfaceTask.id}
+              taskId={surfaceTask.id}
+              mode={effectiveMode}
+              program={effectiveProgram}
+              markdown={effectiveMarkdown}
+              title={effectiveTitle}
+              paNote={committedCanvas?.paNote}
+              localDir={surfaceTask.localDir || effectiveLocalDir}
+              initialState={effectiveState}
+              isStreaming={Boolean(liveStreamingCanvas)}
+              onStateChange={(nextState) => {
+                surfaceUpdate((draft) => {
+                  const target = draft.tasks.find((x) => x.id === surfaceTask.id);
+                  if (target?.kind === "canvas") {
+                    target.openuiState = nextState;
+                  }
+                });
+              }}
+              onAskPa={
+                panePrefix === "left:"
+                  ? (prompt) => queue.submit(prompt, surfaceTask.id)
+                  : undefined
+              }
+              onRegisterRouteController={registerPaneRoute}
+              onTaskRunsUpdated={refreshTaskRunBadges}
+              getScrollTop={() => paneScrollerRef.current?.scrollTop ?? 0}
+              setScrollTop={(top) => {
+                if (paneScrollerRef.current) paneScrollerRef.current.scrollTop = top;
+              }}
+            />
+          </div>
+        </Lazy>
+      );
+    }
+
+    return surfaceTask.kind === "decision" ? (
       hasMultiPa ? (
         <Lazy>
           <DecisionBoard

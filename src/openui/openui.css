@@ -169,6 +169,24 @@
 
 .ouiCanvasSlot {
   min-width: 0;
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+
+.ouiFollowupReply {
+  padding: 12px 15px;
+  border-radius: 12px;
+  background: var(--oui-accent-soft);
+  border: 1px solid var(--oui-accent-border);
+  color: var(--oui-ink);
+  font-size: 14px;
+  line-height: 1.6;
+  min-width: 0;
+}
+
+.ouiFollowupReplyBody {
+  background: transparent;
+  border: none;
+  padding: 0;
 }
 
 /* Route Bar (only shown on secondary screens or when back/forward history exists) */
