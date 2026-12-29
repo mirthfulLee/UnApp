@@ -844,6 +844,13 @@ export function useRequests(
           target.backendSession = resTask.backendSession;
         }
         if (
+          resTask.contextUsage &&
+          JSON.stringify(baseTask?.contextUsage) !==
+            JSON.stringify(resTask.contextUsage)
+        ) {
+          target.contextUsage = resTask.contextUsage;
+        }
+        if (
           resTask.paQuestions &&
           JSON.stringify(baseTask?.paQuestions) !==
             JSON.stringify(resTask.paQuestions)
@@ -854,6 +861,15 @@ export function useRequests(
           if (resTask.paNote) target.paNote = resTask.paNote;
           else delete target.paNote;
         }
+      }
+    }
+    if (target && runner?.committedContextUsage) {
+      target.contextUsage = runner.committedContextUsage;
+      if (target.backendSession && !target.backendSession.contextUsage) {
+        target.backendSession = {
+          ...target.backendSession,
+          contextUsage: runner.committedContextUsage,
+        };
       }
     }
     const jobDirty = dirtyTrackersRef.current.get(id);

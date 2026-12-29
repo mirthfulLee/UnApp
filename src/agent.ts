@@ -18,6 +18,7 @@ import {
 import { localPatch } from "./studioPatch.ts";
 const loadIntents = () => import("./intents.ts");
 import {
+  backendContextUsageSchema,
   backendSessionSchema,
   messages,
   normalizeEffortOverride,
@@ -28,6 +29,7 @@ import {
   result,
   savedStreamMode,
   savedStreamParams,
+  type BackendContextUsage,
   type BackendSessionRef,
   type Failure,
   type InitialDatasetRow,
@@ -168,6 +170,7 @@ async function parseResponseMeta(value: unknown): Promise<{
   paNote?: string;
   evolutionMeta?: EvolutionMeta;
   backendSession?: BackendSessionRef;
+  contextUsage?: BackendContextUsage;
 }> {
   let research: CrossAppPrefetchedData | undefined;
   let pappActions: PAppAction[] = [];
@@ -176,6 +179,7 @@ async function parseResponseMeta(value: unknown): Promise<{
   let paNote: string | undefined;
   let evolutionMeta: EvolutionMeta | undefined;
   let backendSession: BackendSessionRef | undefined;
+  let contextUsage: BackendContextUsage | undefined;
   if (value && typeof value === "object") {
     const r = value as Record<string, unknown>;
     if (r.research !== undefined) {
@@ -210,8 +214,24 @@ async function parseResponseMeta(value: unknown): Promise<{
       const s = backendSessionSchema.safeParse(r.backendSession);
       if (s.success) backendSession = s.data;
     }
+    if (r.contextUsage !== undefined) {
+      const c = backendContextUsageSchema.safeParse(r.contextUsage);
+      if (c.success) contextUsage = c.data;
+    }
+    if (!contextUsage && backendSession?.contextUsage) {
+      contextUsage = backendSession.contextUsage;
+    }
   }
-  return { research, pappActions, initialRows, paQuestions, paNote, evolutionMeta, backendSession };
+  return {
+    research,
+    pappActions,
+    initialRows,
+    paQuestions,
+    paNote,
+    evolutionMeta,
+    backendSession,
+    contextUsage,
+  };
 }
 
 function applyStreamFinalization(
@@ -244,6 +264,7 @@ export class LocalAgent extends AbstractAgent {
   modelPatch?: import("./studioPatch.ts").PatchIntent;
   evolutionMeta?: EvolutionMeta;
   detectedRoutine?: ExtractedRoutineIntent;
+  committedContextUsage?: BackendContextUsage;
   onWaiting?: () => void;
   onStreamPreview?: (preview: StreamPreviewState | null) => void;
   onStreamProgress?: (label: string | null, stage?: string) => void;
@@ -343,6 +364,7 @@ export class LocalAgent extends AbstractAgent {
         }
         this.modelPatch = undefined;
         this.evolutionMeta = undefined;
+        this.committedContextUsage = undefined;
         const state: Workspace = input.state;
         const currentTask = active(state);
         const runAttachments = this.attachments;
@@ -574,6 +596,7 @@ export class LocalAgent extends AbstractAgent {
               ...(meta.paNote ? { paNote: meta.paNote } : {}),
               evolutionMeta: meta.evolutionMeta,
               ...(meta.backendSession ? { backendSession: meta.backendSession } : {}),
+              ...(meta.contextUsage ? { contextUsage: meta.contextUsage } : {}),
             };
           }
           const intentPayload =
@@ -593,6 +616,7 @@ export class LocalAgent extends AbstractAgent {
             ...(meta.pappActions.length ? { pappActions: meta.pappActions } : {}),
             ...(meta.evolutionMeta ? { evolutionMeta: meta.evolutionMeta } : {}),
             ...(meta.backendSession ? { backendSession: meta.backendSession } : {}),
+            ...(meta.contextUsage ? { contextUsage: meta.contextUsage } : {}),
           };
         };
 
@@ -613,6 +637,7 @@ export class LocalAgent extends AbstractAgent {
               paNote?: string;
               evolutionMeta?: EvolutionMeta;
               backendSession?: BackendSessionRef;
+              contextUsage?: BackendContextUsage;
               detectedRoutine?: ExtractedRoutineIntent;
               surfaceId?: string;
               finalized?: StreamFinalized;
@@ -834,6 +859,7 @@ export class LocalAgent extends AbstractAgent {
                 ...(meta.paNote ? { paNote: meta.paNote } : {}),
                 ...(meta.evolutionMeta ? { evolutionMeta: meta.evolutionMeta } : {}),
                 ...(meta.backendSession ? { backendSession: meta.backendSession } : {}),
+                ...(meta.contextUsage ? { contextUsage: meta.contextUsage } : {}),
                 surfaceId,
               };
             }
@@ -853,6 +879,7 @@ export class LocalAgent extends AbstractAgent {
                   ...(meta.pappActions.length ? { pappActions: meta.pappActions } : {}),
                   ...(meta.evolutionMeta ? { evolutionMeta: meta.evolutionMeta } : {}),
                   ...(meta.backendSession ? { backendSession: meta.backendSession } : {}),
+                  ...(meta.contextUsage ? { contextUsage: meta.contextUsage } : {}),
                   surfaceId,
                 }
               : failStream({ error: messages.invalid });
@@ -893,6 +920,18 @@ export class LocalAgent extends AbstractAgent {
               session.committedBackendSession,
             );
             if (parsedSess.success) committedBackendSession = parsedSess.data;
+          }
+          const committedContextUsage: BackendContextUsage | undefined =
+            session.committedContextUsage ?? committedBackendSession?.contextUsage;
+          if (
+            committedBackendSession &&
+            committedContextUsage &&
+            !committedBackendSession.contextUsage
+          ) {
+            committedBackendSession = {
+              ...committedBackendSession,
+              contextUsage: committedContextUsage,
+            };
           }
           let committedDetectedRoutine: ExtractedRoutineIntent | undefined;
           if (
@@ -978,6 +1017,9 @@ export class LocalAgent extends AbstractAgent {
               ...(committedBackendSession
                 ? { backendSession: committedBackendSession }
                 : {}),
+              ...(committedContextUsage
+                ? { contextUsage: committedContextUsage }
+                : {}),
               ...(committedDetectedRoutine
                 ? { detectedRoutine: committedDetectedRoutine }
                 : {}),
@@ -996,6 +1038,9 @@ export class LocalAgent extends AbstractAgent {
               ...(committedEvolution ? { evolutionMeta: committedEvolution } : {}),
               ...(committedBackendSession
                 ? { backendSession: committedBackendSession }
+                : {}),
+              ...(committedContextUsage
+                ? { contextUsage: committedContextUsage }
                 : {}),
               surfaceId,
               lastProvisional,
@@ -1017,6 +1062,9 @@ export class LocalAgent extends AbstractAgent {
               ...(committedEvolution ? { evolutionMeta: committedEvolution } : {}),
               ...(committedBackendSession
                 ? { backendSession: committedBackendSession }
+                : {}),
+              ...(committedContextUsage
+                ? { contextUsage: committedContextUsage }
                 : {}),
               surfaceId,
               lastProvisional,
@@ -1044,6 +1092,9 @@ export class LocalAgent extends AbstractAgent {
             ...(committedEvolution ? { evolutionMeta: committedEvolution } : {}),
             ...(committedBackendSession
               ? { backendSession: committedBackendSession }
+              : {}),
+            ...(committedContextUsage
+              ? { contextUsage: committedContextUsage }
               : {}),
             surfaceId,
             finalized,
@@ -1192,6 +1243,7 @@ export class LocalAgent extends AbstractAgent {
         let paQuestionsData: PAQuestion[] | undefined;
         let paNoteData: string | undefined;
         let returnedBackendSession: BackendSessionRef | undefined;
+        let returnedContextUsage: BackendContextUsage | undefined;
         let streamedSurfaceId: string | undefined;
         let streamedFinalized: StreamFinalized | undefined;
         let streamedProvisional: Mini | undefined;
@@ -1214,6 +1266,8 @@ export class LocalAgent extends AbstractAgent {
             paQuestionsData = fetched.paQuestions;
             paNoteData = fetched.paNote;
             returnedBackendSession = fetched.backendSession;
+            returnedContextUsage =
+              fetched.contextUsage ?? fetched.backendSession?.contextUsage;
             this.evolutionMeta = fetched.evolutionMeta;
           } else {
             if (res.outcome) return finish(res.outcome);
@@ -1228,6 +1282,8 @@ export class LocalAgent extends AbstractAgent {
             paQuestionsData = res.paQuestions;
             paNoteData = res.paNote;
             returnedBackendSession = res.backendSession;
+            returnedContextUsage =
+              res.contextUsage ?? res.backendSession?.contextUsage;
             this.evolutionMeta = res.evolutionMeta;
             this.detectedRoutine = res.detectedRoutine;
             streamedSurfaceId = res.surfaceId;
@@ -1246,8 +1302,11 @@ export class LocalAgent extends AbstractAgent {
           initialRowsData = fetched.initialRows;
           paQuestionsData = fetched.paQuestions;
           returnedBackendSession = fetched.backendSession;
+          returnedContextUsage =
+            fetched.contextUsage ?? fetched.backendSession?.contextUsage;
           this.evolutionMeta = fetched.evolutionMeta;
         }
+        this.committedContextUsage = returnedContextUsage;
 
         // Phase 22A: Unified OpenUI Lang 1.0 & Direct Narrative Markdown Canvas commit
         if (canvasCommitData) {
@@ -1266,6 +1325,7 @@ export class LocalAgent extends AbstractAgent {
             paQuestions: paQuestionsData,
             paNote: paNoteData,
             backendSession: returnedBackendSession,
+            contextUsage: returnedContextUsage,
           });
           return finish({}, next);
         }
@@ -1293,6 +1353,7 @@ export class LocalAgent extends AbstractAgent {
               target.paNote = paNoteData;
             }
             if (returnedBackendSession) target.backendSession = returnedBackendSession;
+            if (returnedContextUsage) target.contextUsage = returnedContextUsage;
             if (target.kind === "mini") target.input = "";
             next.question = "";
             return finish({}, next);
@@ -1353,6 +1414,7 @@ export class LocalAgent extends AbstractAgent {
                 target.paNote = paNoteData;
               }
               if (returnedBackendSession) target.backendSession = returnedBackendSession;
+              if (returnedContextUsage) target.contextUsage = returnedContextUsage;
               if (researchData) {
                 const { hydrateDecisionWithResearch } = await import("./crossAppHydrate.ts");
                 hydrateDecisionWithResearch(target, researchData);
@@ -1375,6 +1437,7 @@ export class LocalAgent extends AbstractAgent {
                 target.paNote = paNoteData;
               }
               if (returnedBackendSession) target.backendSession = returnedBackendSession;
+              if (returnedContextUsage) target.contextUsage = returnedContextUsage;
               next.question = "";
               return finish({}, next);
             }
@@ -1397,6 +1460,9 @@ export class LocalAgent extends AbstractAgent {
             ...(!paQuestionsData?.length && paNoteData ? { paNote: paNoteData } : {}),
             ...(returnedBackendSession
               ? { backendSession: returnedBackendSession }
+              : {}),
+            ...(returnedContextUsage
+              ? { contextUsage: returnedContextUsage }
               : {}),
           };
           if (researchData) {
@@ -1433,6 +1499,10 @@ export class LocalAgent extends AbstractAgent {
         if (returnedBackendSession) {
           const target = active(draft.next);
           if (target) target.backendSession = returnedBackendSession;
+        }
+        if (returnedContextUsage) {
+          const target = active(draft.next);
+          if (target) target.contextUsage = returnedContextUsage;
         }
         if (initialRowsData?.length) {
           const target = active(draft.next);

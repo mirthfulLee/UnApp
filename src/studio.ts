@@ -218,6 +218,7 @@ export function rollback(t: Mini) {
   });
   delete t.previous;
   delete (t as { backendSession?: unknown }).backendSession;
+  delete (t as { contextUsage?: unknown }).contextUsage;
   ensureMiniDatasets(t, old.spec);
 }
 function validProgress(s: Spec, v: Values) {

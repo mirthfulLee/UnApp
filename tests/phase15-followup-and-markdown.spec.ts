@@ -216,24 +216,30 @@ test.describe("Phase 15 (R53+R54+R55+R56): Answer Markdown rendering, internal t
     await page.goto(`${ORIGIN}/?scope=phase15-${Date.now()}&stream=off`);
     await expect(page.locator("[data-pa]")).toBeVisible();
 
-    // Switch to Simplified Chinese via Settings -> General, and verify Context Usage Ring is OFF by default
-    await expect(page.locator("[data-context-usage-ring]")).toHaveCount(0);
+    // R83: Context Usage Ring is visible ON by default at 0% on a blank surface
+    const ring = page.locator("[data-context-usage-ring]");
+    await expect(ring).toBeVisible();
+    await expect(ring).toHaveAttribute("data-context-ratio", "0");
+
+    // Switch to Simplified Chinese via Settings -> General, and verify the toggle can hide & re-show the ring
     await page.locator("[data-pa-rail] [data-settings-trigger]").click();
     const settingsPanel = page.locator("[data-settings-panel]");
     await expect(settingsPanel).toBeVisible();
     await settingsPanel.locator('[data-runtime-lang="zh"]').click();
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
 
-    // R56: Enable "在输入栏显示上下文占用比例" toggle in Settings -> General
+    // R56+R83: Verify "在输入栏显示上下文占用比例" is checked by default, toggle OFF to hide, then back ON
     const ctxToggle = settingsPanel.locator("[data-settings-show-context-usage]");
     await expect(ctxToggle).toBeVisible();
+    await expect(ctxToggle).toBeChecked();
+    await ctxToggle.click();
     await expect(ctxToggle).not.toBeChecked();
+    await expect(page.locator("[data-context-usage-ring]")).toHaveCount(0);
     await ctxToggle.click();
     await expect(ctxToggle).toBeChecked();
     await page.keyboard.press("Escape");
 
-    // Ring now appears at 0% on blank PApp
-    const ring = page.locator("[data-context-usage-ring]");
+    // Ring is visible again at 0% on blank surface
     await expect(ring).toBeVisible();
     await expect(ring).toHaveAttribute("data-context-ratio", "0");
 

@@ -186,6 +186,7 @@ function content({
   effort,
   localDir,
   backendSession,
+  contextUsage,
   checkpoints,
   forkedFrom,
   lastPaAutoSnapshot,
@@ -293,6 +294,11 @@ export function commitRun(
           : now.backendSession
             ? { backendSession: now.backendSession }
             : {}),
+        ...(changed.contextUsage
+          ? { contextUsage: changed.contextUsage }
+          : now.contextUsage
+            ? { contextUsage: now.contextUsage }
+            : {}),
         ...(now.checkpoints ? { checkpoints: now.checkpoints } : {}),
         ...(now.forkedFrom ? { forkedFrom: now.forkedFrom } : {}),
         ...(now.lastPaAutoSnapshot && !morphCheck.isMorph
@@ -342,6 +348,12 @@ export function commitRun(
       !same(before.backendSession, changed.backendSession)
     ) {
       next.tasks[index].backendSession = changed.backendSession;
+    }
+    if (
+      changed.contextUsage &&
+      !same(before.contextUsage, changed.contextUsage)
+    ) {
+      next.tasks[index].contextUsage = changed.contextUsage;
     }
     if (
       changed.paQuestions &&

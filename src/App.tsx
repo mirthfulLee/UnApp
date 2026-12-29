@@ -54,12 +54,8 @@ import {
   deriveSidebarTaskMicroStatus,
   type ComputerUseLiveSnapshot,
 } from "./liveActivity";
-import {
-  controlComputerUseSession,
-  fetchComputerUseSessions,
-  triggerGlobalComputerUseEmergencyStop,
-  type ComputerUseSessionDto,
-} from "./computerUseClient";
+import type { ComputerUseSessionDto } from "./computerUseClient";
+const loadComputerUseClient = () => import("./computerUseClient");
 import type { TaskRoutine } from "./routines";
 
 const ROUTINE_DOW_EN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
@@ -120,8 +116,10 @@ import {
   getHistoryEntryLabel,
   readEnableFork,
   readEnableSnapshots,
+  readShowContextUsage,
   writeEnableFork,
   writeEnableSnapshots,
+  writeShowContextUsage,
 } from "./powerPrefs";
 import { clearEphemeralMiniRows } from "./attachments";
 import {
@@ -294,20 +292,12 @@ type SplitPaneTarget =
 type Overlay = AppOverlayId;
 
 const defaultPinRefreshKey = "personal-agent.pin-refresh-default.1";
-const showContextUsageKey = "personal-agent.show-context-usage.1";
 function readDefaultPinRefresh(): PinRefreshInterval {
   try {
     const v = localStorage.getItem(defaultPinRefreshKey);
     return v === "1m" || v === "5m" || v === "15m" ? v : "off";
   } catch {
     return "off";
-  }
-}
-function readShowContextUsage(): boolean {
-  try {
-    return localStorage.getItem(showContextUsageKey) === "1";
-  } catch {
-    return false;
   }
 }
 
@@ -606,7 +596,8 @@ export function App() {
   const [sidebarNow, setSidebarNow] = useState(() => Date.now());
 
   const refreshActiveCuSessions = useCallback(() => {
-    void fetchComputerUseSessions({ activeOnly: true })
+    void loadComputerUseClient()
+      .then((m) => m.fetchComputerUseSessions({ activeOnly: true }))
       .then((sessions) => {
         setActiveCuSessions(sessions);
       })
@@ -652,7 +643,8 @@ export function App() {
   const handleGlobalEmergencyStop = useCallback(async () => {
     setCuBannerBusy(true);
     try {
-      await triggerGlobalComputerUseEmergencyStop();
+      const m = await loadComputerUseClient();
+      await m.triggerGlobalComputerUseEmergencyStop();
       refreshTaskRunBadges();
       window.dispatchEvent(new CustomEvent("unapp:computer-use-updated"));
     } catch {
@@ -669,7 +661,8 @@ export function App() {
     ) => {
       setCuBannerBusy(true);
       try {
-        await controlComputerUseSession(sessionId, action);
+        const m = await loadComputerUseClient();
+        await m.controlComputerUseSession(sessionId, action);
         refreshTaskRunBadges();
         window.dispatchEvent(new CustomEvent("unapp:computer-use-updated"));
       } catch {
@@ -1796,17 +1789,22 @@ export function App() {
   };
   const resetFocusedTaskContext = () => {
     const target = focusedLiveTask;
-    if (!target?.backendSession) return;
+    if (!target?.backendSession && !target?.contextUsage) return;
     const prev = target.backendSession;
     update((n) => {
       const cur = n.tasks.find((t) => t.id === target.id);
-      if (cur) delete cur.backendSession;
+      if (cur) {
+        delete cur.backendSession;
+        delete cur.contextUsage;
+      }
     });
-    void evictBackendSessions({
-      pappId: target.id,
-      sessionId: prev.sessionId,
-      agentId: prev.agentId,
-    });
+    if (prev) {
+      void evictBackendSessions({
+        pappId: target.id,
+        sessionId: prev.sessionId,
+        agentId: prev.agentId,
+      });
+    }
   };
   const composer = () => (
     <Composer
@@ -4014,12 +4012,7 @@ export function App() {
             showContextUsage={showContextUsage}
             onToggleShowContextUsage={(nextVal) => {
               setShowContextUsage(nextVal);
-              try {
-                if (nextVal) localStorage.setItem(showContextUsageKey, "1");
-                else localStorage.removeItem(showContextUsageKey);
-              } catch {
-                /* ignore */
-              }
+              writeShowContextUsage(nextVal);
             }}
             enableSnapshots={enableSnapshots}
             onToggleEnableSnapshots={(nextVal) => {

@@ -135,8 +135,13 @@ export function context(
           ...(task.backendSession.turnCount !== undefined
             ? { turnCount: task.backendSession.turnCount }
             : {}),
-          ...(task.backendSession.contextUsage?.usedTokens !== undefined
-            ? { usedTokens: task.backendSession.contextUsage.usedTokens }
+          ...((task.contextUsage?.usedTokens ??
+            task.backendSession.contextUsage?.usedTokens) !== undefined
+            ? {
+                usedTokens:
+                  task.contextUsage?.usedTokens ??
+                  task.backendSession.contextUsage?.usedTokens,
+              }
             : {}),
         }
       : undefined;

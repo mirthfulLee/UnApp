@@ -23,15 +23,16 @@ UnApp 实现了统一的 **OpenUI Lang 1.0 + 流式 UI Op Patch 协议**、实�
 ### 实时执行进度、电脑操控遥测与持久化执行过程轨迹
 
 在最终 Markdown / OpenUI Lang 令牌开始输出之前及流式生成期间，`/api/intent/stream` 会实时推送经过脱敏的结构化执行遥测（同时镜像至 `GET /api/tasks/runs` 与 `GET /api/computer-use/sessions`，支持页面刷新与移动端同步）：
-- **`activity_step`**：结构化步骤事件（`plan`、`research`、`file`、`tool`、`reasoning`、`action`、`computer_use`、`synthesis`），包含实时耗时、阶段性具体发现（`detail`）与 1–4 个事实标签（`chips`），统一翻译多源检索、`codex app-server` 事件、ACP `session/update` 及宿主动作执行，杜绝原始 JSON 与内部提示标记泄漏（`bridge/activityTranslator.ts`、`src/liveActivity.ts`）。
+- **`activity_step`**：结构化步骤事件（`plan`、`research`、`file`、`tool`、`reasoning`、`action`、`computer_use`、`synthesis`），包含实时耗时、下一阶段启动时自动将前置运行步骤转为已完成、阶段性具体发现（`detail`）与 1–4 个事实标签（`chips`），统一翻译多源检索、`codex app-server` 事件、ACP `session/update` 及宿主动作执行，杜绝原始 JSON 与内部提示标记泄漏（`bridge/activityTranslator.ts`、`src/liveActivity.ts`、`src/liveExecutionHelpers.ts`）。
 - **`computer_use_live`**：实时电脑操控快照，携带目标窗口标题与坐标、最新内存截图地址、用于视觉高亮框叠加的目标控件边界与动作标签、带读回校验状态的操作记录及待确认提案 ID。
-- **最小充分收纳与左侧栏微进度**：单步纯问答完成后自动收起，保持界面纯净；多步骤任务（`>= 2` 个有效步骤）或包含电脑操控/人工确认的任务会在 SQLite 中持久化精简且脱敏的 `executionTrace`（完成后默认折叠停靠为顶部的 **执行过程** 摘要栏，遇到待确认或人工接管时自动展开）。左侧栏对后台运行中、待确认、暂停与人工接管中的任务在标题下方展示单行实时微进度副标题。
+- **`commit` 事件实时 `contextUsage` 计量**：各后端驱动统一通过 `bridge/contextMeter.ts` 计算实测或估算的 `{ usedTokens, maxTokens, ratio, estimated? }` 并随 `commit`（及 `backendSession`）下发，实时驱动输入栏右侧默认开启的**会话上下文占用圆环**并持久化至 Schema v3 SQLite。
+- **最小充分收纳、按需展开完整请求与左侧栏微进度**：活跃执行阶段将任务标题置于统一 `LiveExecutionStage` 卡片顶部，并在长文本或多行提示下提供按需展开/收起的完整请求区；单步纯问答完成后自动收起，保持界面纯净；多步骤任务（`>= 2` 个有效步骤）或包含电脑操控/人工确认的任务会在 SQLite 中持久化精简且脱敏的 `executionTrace`（完成后默认折叠停靠为顶部的 **执行过程** 摘要栏，遇到待确认或人工接管时自动展开）。左侧栏对后台运行中、待确认、暂停与人工接管中的任务在标题下方展示单行实时微进度副标题。
 
 ### 实时 `text_delta` OpenUI Lang 与 Markdown 流式渲染
 
 全部流式后端（`codex`、`acp`、`antigravity`、`openai-compatible`、`ag-ui`）均直接输出实时 `text_delta` 片段并由前端 OpenUI 分类器（`src/openui/runtime.ts`）渐进渲染：
 - **第一层（直出 Markdown）**：概念问答与代码解析通过 `SafeMarkdown` 逐字流式呈现，无多余仪表盘外壳。
-- **第二 / 三层（OpenUI Lang 1.0）**：`root = ...` / `$var = ...` 或 `openui-lang` 语句直接流式送入 `@openuidev/react-lang` 的 `<Renderer publishObservability={false} />`，在 `commit` 时原子落盘并在后续追问中通过 `mergeStatements` 增量更新。
+- **第二 / 三层（OpenUI Lang 1.0）**：`root = ...` / `$var = ...` 或 `openui-lang` 语句直接流式送入 `@openuidev/react-lang` 的 `<Renderer publishObservability={false} />`。多轮局部编辑期间，既有 `<OpenUICanvas>` 在顶部轻量执行横幅下保持持续挂载不闪烁不白屏，`mergeLiveOpenUIStream` 自动守卫未闭合尾行并按语句级就地合并更新，最终在 `commit` 时原子落盘 `{ openuiProgram, title, contextUsage }` 并平滑应用 `mergeStatements` 增量补丁。
 
 ### 支持的纯 UI `op` 帧
 

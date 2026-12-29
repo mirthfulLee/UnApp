@@ -810,10 +810,13 @@ export function commitCanvasToWorkspace(opts: {
   paQuestions?: PAQuestion[];
   paNote?: string;
   backendSession?: import("../protocol.ts").BackendSessionRef;
+  contextUsage?: import("../protocol.ts").BackendContextUsage;
 }): import("../model.ts").Workspace {
   const next = structuredClone(opts.state);
   const current = next.tasks.find((t) => t.id === next.active);
   const resolvedTitle = opts.canvasCommit.title?.trim() || opts.fallbackTitle;
+  const effectiveContextUsage =
+    opts.contextUsage ?? opts.backendSession?.contextUsage;
 
   if (!opts.fresh && current?.kind === "canvas") {
     if (opts.canvasCommit.mode === "openui") {
@@ -851,6 +854,7 @@ export function commitCanvasToWorkspace(opts: {
       delete current.paQuestions;
     }
     if (opts.backendSession) current.backendSession = opts.backendSession;
+    if (effectiveContextUsage) current.contextUsage = effectiveContextUsage;
     next.question = "";
     return next;
   }
@@ -876,6 +880,7 @@ export function commitCanvasToWorkspace(opts: {
     ...(opts.paQuestions?.length ? { paQuestions: opts.paQuestions } : {}),
     ...(!opts.paQuestions?.length && opts.paNote ? { paNote: opts.paNote } : {}),
     ...(opts.backendSession ? { backendSession: opts.backendSession } : {}),
+    ...(effectiveContextUsage ? { contextUsage: effectiveContextUsage } : {}),
   };
 
   const existingIdx = next.tasks.findIndex((t) => t.id === opts.createdId);

@@ -68,6 +68,7 @@ export function forkTaskFromWorkspace(
   cloned.id = newId;
   delete cloned.checkpoints;
   delete cloned.backendSession;
+  delete cloned.contextUsage;
   delete cloned.pin;
   delete cloned.archived;
   delete cloned.position;

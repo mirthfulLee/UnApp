@@ -190,6 +190,7 @@ export function setWindowAgent(
     delete task.modelId;
     delete task.effort;
     delete task.backendSession;
+    delete task.contextUsage;
     return;
   }
   if (s.draftAgentId === normalized) return;
@@ -260,6 +261,7 @@ export function setWindowLocalDir(
     if (normalized) task.localDir = normalized;
     else delete task.localDir;
     delete task.backendSession;
+    delete task.contextUsage;
     return;
   }
   if (normalized) s.draftLocalDir = normalized;
