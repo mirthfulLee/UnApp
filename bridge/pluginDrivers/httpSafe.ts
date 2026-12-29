@@ -12,6 +12,7 @@ export type PluginErrorCode =
   | "platform_unsupported"
   | "not_configured"
   | "ssrf_blocked"
+  | "payment_blocked"
   | "confirmation_required"
   | "confirmation_expired"
   | "upstream_failed"

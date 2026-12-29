@@ -1,15 +1,22 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod/v4";
 import { readComputerUseConfig } from "../runtimeConfig.ts";
+import { buildAppSkillMatchSummary, type AppSkillRegistry } from "./appSkills.ts";
 import {
   classifyComputerUseAction,
   ComputerUseController,
 } from "./sessionManager.ts";
-import type { ComputerUseConfig, ComputerUseDriver } from "./types.ts";
+import type {
+  ComputerUseConfig,
+  ComputerUseDriver,
+  WindowOcrEngine,
+} from "./types.ts";
 
 export type ComputerUseMcpOptions = {
   env?: NodeJS.ProcessEnv;
   driver?: ComputerUseDriver;
+  ocrEngine?: WindowOcrEngine;
+  skillRegistry?: AppSkillRegistry;
   getConfig?: () => ComputerUseConfig;
   fetchImpl?: typeof fetch;
 };
@@ -65,6 +72,8 @@ export function registerComputerUseMcpTools(
   const fetchFn = opts.fetchImpl ?? fetch;
   const controller = new ComputerUseController({
     driver: opts.driver,
+    ocrEngine: opts.ocrEngine,
+    skillRegistry: opts.skillRegistry,
     getConfig,
   });
 
@@ -156,12 +165,13 @@ export function registerComputerUseMcpTools(
     "computer_inspect_window",
     {
       description:
-        "Inspect a target desktop window's OS Accessibility Tree (structured element refs, zero mouse stealing). Automatically pauses into human takeover if CAPTCHA or password prompt is detected.",
+        "Inspect a target desktop window's OS Accessibility Tree fused with optional local offline OCR (auto-enabled for self-drawn apps when AX nodes are sparse) and matched declarative App Skill invariants. Automatically pauses into human takeover if CAPTCHA or password prompt is detected.",
       inputSchema: {
         app: z.string().trim().max(120).optional(),
         windowId: z.string().trim().max(80).optional(),
         windowIndex: z.number().int().min(0).max(20).optional(),
-        maxElements: z.number().int().min(1).max(80).optional(),
+        maxElements: z.number().int().min(1).max(160).optional(),
+        ocrMode: z.enum(["auto", "always", "never"]).optional(),
         sessionId: z.string().trim().max(80).optional(),
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
@@ -182,6 +192,10 @@ export function registerComputerUseMcpTools(
             elements: inspection.elements,
             treeText: inspection.treeText,
             gateDetected: inspection.gateDetected ?? null,
+            ...(inspection.ocr ? { ocr: inspection.ocr } : {}),
+            ...(inspection.matchedSkill
+              ? { matchedSkill: inspection.matchedSkill }
+              : {}),
             session: forwarded.session,
             ...(forwarded.frame ? { frame: forwarded.frame } : {}),
           });
@@ -196,12 +210,78 @@ export function registerComputerUseMcpTools(
           elements: res.inspection.elements,
           treeText: res.inspection.treeText,
           gateDetected: res.inspection.gateDetected,
+          ...(res.inspection.ocr ? { ocr: res.inspection.ocr } : {}),
+          ...(res.inspection.matchedSkill
+            ? { matchedSkill: res.inspection.matchedSkill }
+            : {}),
           session: res.session,
           ...(res.frame ? { frame: res.frame } : {}),
         });
       } catch (err) {
         return fail(
           err instanceof Error ? err.message : "Failed to inspect window.",
+        );
+      }
+    },
+  );
+
+  server.registerTool(
+    "computer_use_match_skill",
+    {
+      description:
+        "Match declarative App Skills (skills/apps/*/SKILL.md + user custom skills) by app name, bundleId, processName, windowTitle, URL, domain, or free-text query to retrieve preferred strategy, shortcuts, verification invariants, confirm-required actions, and blocked actions.",
+      inputSchema: {
+        appName: z.string().trim().max(120).optional(),
+        bundleId: z.string().trim().max(160).optional(),
+        processName: z.string().trim().max(120).optional(),
+        windowTitle: z.string().trim().max(200).optional(),
+        url: z.string().trim().max(512).optional(),
+        domain: z.string().trim().max(200).optional(),
+        query: z.string().trim().max(200).optional(),
+        includeBody: z.boolean().optional(),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async (args) => {
+      try {
+        const registry = controller.getSkillRegistry();
+        const match = registry.match({
+          appName: args.appName,
+          bundleId: args.bundleId,
+          processName: args.processName,
+          windowTitle: args.windowTitle,
+          url: args.url,
+          domain: args.domain,
+          query: args.query,
+        });
+        const availableSkills = registry.list().map((s) => ({
+          id: s.id,
+          title: s.title,
+          preferredStrategy: s.preferredStrategy,
+          origin: s.origin,
+        }));
+        if (!match) {
+          return ok({
+            ok: true,
+            matched: false,
+            availableSkills,
+          });
+        }
+        const summary = buildAppSkillMatchSummary(match);
+        return ok({
+          ok: true,
+          matched: true,
+          skill: {
+            ...summary,
+            origin: match.skill.origin,
+            match: match.skill.match,
+            ...(args.includeBody !== false ? { body: match.skill.body } : {}),
+          },
+          availableSkills,
+        });
+      } catch (err) {
+        return fail(
+          err instanceof Error ? err.message : "Failed to match App Skill.",
         );
       }
     },

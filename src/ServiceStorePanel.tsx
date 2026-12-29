@@ -50,6 +50,101 @@ type GoogleServiceStatus = {
   authorized: boolean;
 };
 
+type AppAccessStatusSnapshot = {
+  ok?: boolean;
+  browserBridge?: {
+    mode: string;
+    profileDir?: string;
+    detectedBrowsers: Array<{ browser: string; path: string }>;
+    companionExtensionPath: string;
+    companionExtensionReady: boolean;
+    extensionRelay: {
+      running: boolean;
+      url: string | null;
+      connectedSessions: Array<{ sessionId: string; browser?: string }>;
+    };
+  };
+  agentReach?: {
+    installed: boolean;
+    version?: string;
+    installHint?: string;
+    platforms?: Array<{
+      platform: string;
+      status: string;
+      detail?: string;
+    }>;
+  } | null;
+  nativeApps?: {
+    platform: string;
+    supported: boolean;
+    status: string;
+    apps: Record<string, boolean>;
+    imessageDatabaseProbe?: {
+      readable: boolean;
+      reason?: string;
+      guidanceZh?: string;
+      guidance?: string;
+    };
+  };
+};
+
+async function apiGetAppAccessStatus(opts?: {
+  doctor?: boolean;
+  refresh?: boolean;
+}): Promise<AppAccessStatusSnapshot> {
+  const params = new URLSearchParams();
+  if (opts?.doctor) params.set("doctor", "1");
+  if (opts?.refresh) params.set("refresh", "1");
+  const qs = params.toString() ? `?${params.toString()}` : "";
+  const res = await apiFetch(`/api/app-access/status${qs}`, {
+    method: "GET",
+    credentials: "same-origin",
+    redirect: "error",
+    headers: {
+      "X-Personal-Agent": "1",
+      "X-UnApp-Language": lang,
+    },
+    signal: AbortSignal.timeout(15000),
+  });
+  if (res.status === 401) {
+    notifyAuthRequired();
+    throw new Error(local("Authentication required.", "需要口令鉴权。"));
+  }
+  const data = (await res.json().catch(() => ({}))) as AppAccessStatusSnapshot;
+  if (!res.ok) {
+    throw new Error(local("Failed to check local connector status.", "无法检测本机连接状态。"));
+  }
+  return data;
+}
+
+async function apiOpenBrowserLogin(
+  platform: "xiaohongshu" | "taobao" | "jd" | "bilibili" | "x",
+): Promise<{ ok: boolean; instructions?: string; instructionsZh?: string; detail?: string }> {
+  const res = await apiFetch("/api/app-access/browser/open-login", {
+    method: "POST",
+    credentials: "same-origin",
+    redirect: "error",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Personal-Agent": "1",
+      "X-UnApp-Language": lang,
+    },
+    body: JSON.stringify({ platform }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (res.status === 401) {
+    notifyAuthRequired();
+    throw new Error(local("Authentication required.", "需要口令鉴权。"));
+  }
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    instructions?: string;
+    instructionsZh?: string;
+    detail?: string;
+  };
+  return { ok: Boolean(res.ok && data.ok !== false), ...data };
+}
+
 async function apiGetPlugins(): Promise<PluginsListResponse> {
   const res = await apiFetch("/api/plugins", {
     method: "GET",
@@ -331,6 +426,304 @@ function GoogleAccountInline({ onStatusChange }: { onStatusChange?: () => void }
   );
 }
 
+function BrowserBridgeInlineStatus({ pluginId }: { pluginId: string }) {
+  const [status, setStatus] = useState<AppAccessStatusSnapshot["browserBridge"] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [opening, setOpening] = useState("");
+  const [msg, setMsg] = useState("");
+
+  const loadStatus = useCallback(async () => {
+    setLoading(true);
+    try {
+      const snap = await apiGetAppAccessStatus();
+      setStatus(snap.browserBridge ?? null);
+    } catch {
+      setMsg(local("Could not read local browser bridge status.", "暂时无法读取浏览器连接状态。"));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadStatus();
+  }, [loadStatus]);
+
+  const handleOpenLogin = async (platform: "xiaohongshu" | "taobao" | "jd") => {
+    setOpening(platform);
+    setMsg("");
+    try {
+      const res = await apiOpenBrowserLogin(platform);
+      const text =
+        lang === "zh"
+          ? res.instructionsZh || res.detail || "已打开登录窗口，请在浏览器中完成扫码登录。"
+          : res.instructions || res.detail || "Opened login window. Please sign in inside your browser.";
+      setMsg(sanitizeUserCopy(text));
+    } catch (err) {
+      setMsg(
+        sanitizeUserCopy(
+          err instanceof Error
+            ? err.message
+            : local("Failed to open login window.", "未能打开登录窗口。"),
+        ),
+      );
+    } finally {
+      setOpening("");
+    }
+  };
+
+  if (loading) {
+    return (
+      <p className="ssConfigHint">
+        {local("Checking local browser and companion extension status…", "正在检查本机浏览器与伴侣扩展状态…")}
+      </p>
+    );
+  }
+
+  const pairedCount = status?.extensionRelay?.connectedSessions?.length ?? 0;
+
+  return (
+    <div className="ssGoogleBox" data-browser-bridge-status={pluginId}>
+      <div className="ssGoogleList">
+        <div className="ssGoogleRow">
+          <div className="ssGoogleMeta">
+            <strong>{local("Companion Extension Folder", "浏览器伴侣扩展目录")}</strong>
+            <span className={"ssTag" + (status?.companionExtensionReady ? " ready" : "")}>
+              {pairedCount > 0
+                ? local(`Paired (${pairedCount})`, `已配对 (${pairedCount})`)
+                : status?.companionExtensionReady
+                  ? local("Ready to load in Chrome/Edge", "可在 Chrome/Edge 加载")
+                  : local("Not found", "未找到")}
+            </span>
+          </div>
+          {status?.companionExtensionPath && (
+            <code className="ssConfigHint" style={{ wordBreak: "break-all" }}>
+              {status.companionExtensionPath}
+            </code>
+          )}
+        </div>
+        <div className="ssGoogleRow">
+          <div className="ssGoogleMeta">
+            <strong>{local("Detected Local Browsers", "已检测到的本机浏览器")}</strong>
+            <span className="ssTag ready">
+              {status?.detectedBrowsers?.length
+                ? status.detectedBrowsers.map((b) => b.browser).join(" / ")
+                : local("None detected", "未检测到")}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <p className="ssConfigHint">
+        {pluginId === "ecommerce-authenticated-bridge"
+          ? local(
+              "Sign in once with a dedicated login profile to compare real post-coupon prices or add to cart. Automated payment is permanently blocked.",
+              "在独立持久登录窗口完成一次扫码登录即可提取真实券后价与加购；代码层永久禁止自动支付或输入支付密码。",
+            )
+          : pluginId === "xiaohongshu-creator-bridge"
+            ? local(
+                "Sign in once to search notes and pre-fill drafts. Publishing always opens a confirmation card for you to review first.",
+                "完成一次扫码登录即可检索笔记并预填创作者草稿；正式发布前始终弹出确认卡片由你核对。",
+              )
+            : local(
+                "Launch a visible dedicated login window once to keep your session signed in across tasks without repeated QR scans.",
+                "一键打开可见的独立登录窗口，首次扫码登录后可跨任务长期复用登录态，无需反复扫码。",
+              )}
+      </p>
+
+      <div className="ssConfigActions">
+        <button
+          type="button"
+          className="secondary ssMiniBtn"
+          disabled={Boolean(opening)}
+          data-open-login-platform="xiaohongshu"
+          onClick={() => void handleOpenLogin("xiaohongshu")}
+        >
+          <ExternalLink size={13} />
+          {opening === "xiaohongshu"
+            ? local("Opening…", "正在打开…")
+            : local("Sign in to Xiaohongshu", "打开小红书登录窗口")}
+        </button>
+        <button
+          type="button"
+          className="secondary ssMiniBtn"
+          disabled={Boolean(opening)}
+          data-open-login-platform="taobao"
+          onClick={() => void handleOpenLogin("taobao")}
+        >
+          <ExternalLink size={13} />
+          {opening === "taobao"
+            ? local("Opening…", "正在打开…")
+            : local("Sign in to Taobao", "打开淘宝登录窗口")}
+        </button>
+        <button
+          type="button"
+          className="secondary ssMiniBtn"
+          disabled={Boolean(opening)}
+          data-open-login-platform="jd"
+          onClick={() => void handleOpenLogin("jd")}
+        >
+          <ExternalLink size={13} />
+          {opening === "jd"
+            ? local("Opening…", "正在打开…")
+            : local("Sign in to JD", "打开京东登录窗口")}
+        </button>
+      </div>
+      {msg && <p className="ssConfigHint" data-browser-login-feedback="">{msg}</p>}
+    </div>
+  );
+}
+
+function AgentReachInlineStatus() {
+  const [doctor, setDoctor] = useState<AppAccessStatusSnapshot["agentReach"] | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const loadDoctor = useCallback(async (refresh = false) => {
+    setLoading(true);
+    try {
+      const snap = await apiGetAppAccessStatus({ doctor: true, refresh });
+      setDoctor(snap.agentReach ?? null);
+    } catch {
+      setDoctor({ installed: false, platforms: [] });
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadDoctor(false);
+  }, [loadDoctor]);
+
+  return (
+    <div className="ssGoogleBox" data-agent-reach-doctor="">
+      <div className="ssGoogleRow">
+        <div className="ssGoogleMeta">
+          <strong>{local("Fast Reader Engine Status", "快检通道就绪状态")}</strong>
+          <span className={"ssTag" + (doctor?.installed ? " ready" : "")}>
+            {loading
+              ? local("Checking…", "检测中…")
+              : doctor?.installed
+                ? local(`Ready ${doctor.version ?? ""}`.trim(), `已就绪 ${doctor.version ?? ""}`.trim())
+                : local("Not installed (browser fallback active)", "未安装（自动走浏览器读取）")}
+          </span>
+        </div>
+        <button
+          type="button"
+          className="secondary ssMiniBtn"
+          disabled={loading}
+          data-agent-reach-refresh=""
+          onClick={() => void loadDoctor(true)}
+        >
+          <RefreshCw size={13} />
+          {local("Re-check", "重新体检")}
+        </button>
+      </div>
+      {doctor?.platforms && doctor.platforms.length > 0 && (
+        <div className="ssGoogleList" style={{ marginTop: 8 }}>
+          {doctor.platforms.slice(0, 10).map((ch) => (
+            <div key={ch.platform} className="ssGoogleRow">
+              <span>{ch.platform}</span>
+              <span className={"ssTag" + (ch.status === "ready" ? " ready" : "")}>
+                {ch.status === "ready"
+                  ? local("Ready", "就绪")
+                  : local("Browser fallback", "走浏览器回退")}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {!loading && !doctor?.installed && (
+        <p className="ssConfigHint">
+          {local(
+            "Optional speed-up: install the open-source agent-reach tool locally for faster reads, or keep using the Logged-In Browser Bridge automatically.",
+            "可选加速：在终端安装开源 agent-reach 工具可加快多平台只读检索；未安装时会自动降级到已登录浏览器读取。",
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function NativeAppsInlineStatus({ pluginId }: { pluginId: string }) {
+  const [nativeInfo, setNativeInfo] = useState<AppAccessStatusSnapshot["nativeApps"] | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    void apiGetAppAccessStatus()
+      .then((snap) => {
+        if (!cancelled) setNativeInfo(snap.nativeApps ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setNativeInfo(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (loading) {
+    return (
+      <p className="ssConfigHint">
+        {local("Checking Mac system app permissions…", "正在检查 Mac 原生应用权限状态…")}
+      </p>
+    );
+  }
+
+  const supported = Boolean(nativeInfo?.supported);
+  const imsgProbe = nativeInfo?.imessageDatabaseProbe;
+
+  return (
+    <div className="ssGoogleBox" data-native-apps-status={pluginId}>
+      <div className="ssGoogleRow">
+        <div className="ssGoogleMeta">
+          <strong>{local("Mac Native Support", "Mac 原生连接状态")}</strong>
+          <span className={"ssTag" + (supported ? " ready" : "")}>
+            {supported
+              ? local("Supported on this Mac", "当前 Mac 已支持")
+              : local("Mac only", "仅支持 macOS")}
+          </span>
+        </div>
+      </div>
+      {supported && pluginId === "apple-imessage" && imsgProbe && (
+        <p className="ssConfigHint">
+          {imsgProbe.readable
+            ? local(
+                "Messages history is readable in read-only mode. Sending any message still requires your confirmation card.",
+                "已具备只读查看信息历史权限；外发任何信息前仍会弹出确认卡片由你核对收件人。",
+              )
+            : sanitizeUserCopy(
+                lang === "zh"
+                  ? imsgProbe.guidanceZh ||
+                      "请在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」中允许 UnApp 或终端以只读查看信息历史。"
+                  : imsgProbe.guidance ||
+                      "Grant Full Disk Access in System Settings -> Privacy & Security to enable read-only Messages search.",
+              )}
+        </p>
+      )}
+      {supported && pluginId === "apple-productivity" && (
+        <p className="ssConfigHint">
+          {local(
+            "Supports Notes, Reminders, Calendar, and Mail drafts directly on Mac. On first run, macOS will ask you to allow Automation access.",
+            "支持直接检索与新建备忘录、提醒事项、日历和邮件草稿；首次调用时 macOS 会弹出「自动化」权限授权提示。",
+          )}
+        </p>
+      )}
+      {supported && pluginId === "apple-shortcuts" && (
+        <p className="ssConfigHint">
+          {local(
+            "Lists your installed Mac Shortcuts. Sensitive or outbound shortcuts always ask for your confirmation before running.",
+            "可发现并运行本机已安装的快捷指令；涉及外发或敏感流程前强制由你确认。",
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function getTestInvocation(
   plugin: PublicServicePlugin,
   prefsDraft: Record<string, PluginPrefValue>,
@@ -389,6 +782,22 @@ function getTestInvocation(
       return { method: "search", args: { limit: 1 } };
     case "slack-telegram":
       return { method: "list_messages", args: {} };
+    case "agent-reach-cli":
+      return { method: "doctor", args: {} };
+    case "authenticated-browser-bridge":
+      return { method: "status", args: {} };
+    case "feishu-lark-connector":
+      return { method: "list_conversations", args: { pageSize: 5 } };
+    case "slack-connector":
+      return { method: "list_channels", args: { limit: 5 } };
+    case "telegram-connector":
+      return { method: "list_conversations", args: {} };
+    case "apple-imessage":
+      return { method: "probe_access", args: {} };
+    case "apple-productivity":
+      return { method: "list_calendar_events", args: { days: 1 } };
+    case "apple-shortcuts":
+      return { method: "list_shortcuts", args: {} };
     default:
       if (plugin.isCustom) {
         return { method: "search", args: { query: "ping" } };
@@ -402,7 +811,19 @@ function getTestInvocation(
 
 function hasConfigurableOptions(plugin: PublicServicePlugin): boolean {
   if (plugin.isCustom) return true;
-  if (plugin.id === "google-workspace" || plugin.id === "shopping-compare") return true;
+  if (
+    plugin.id === "google-workspace" ||
+    plugin.id === "shopping-compare" ||
+    plugin.id === "agent-reach-cli" ||
+    plugin.id === "authenticated-browser-bridge" ||
+    plugin.id === "xiaohongshu-creator-bridge" ||
+    plugin.id === "ecommerce-authenticated-bridge" ||
+    plugin.id === "apple-imessage" ||
+    plugin.id === "apple-productivity" ||
+    plugin.id === "apple-shortcuts"
+  ) {
+    return true;
+  }
   return plugin.configFields.length > 0;
 }
 
@@ -725,6 +1146,38 @@ function PluginConfigCard({
     );
   }
 
+  // Special tailored views: Cross-App Access Stage 2A connectors
+  if (plugin.id === "agent-reach-cli") {
+    return (
+      <div className="ssConfigBody" data-plugin-config="agent-reach-cli">
+        <AgentReachInlineStatus />
+      </div>
+    );
+  }
+
+  if (
+    plugin.id === "xiaohongshu-creator-bridge" ||
+    plugin.id === "ecommerce-authenticated-bridge"
+  ) {
+    return (
+      <div className="ssConfigBody" data-plugin-config={plugin.id}>
+        <BrowserBridgeInlineStatus pluginId={plugin.id} />
+      </div>
+    );
+  }
+
+  if (
+    plugin.id === "apple-imessage" ||
+    plugin.id === "apple-productivity" ||
+    plugin.id === "apple-shortcuts"
+  ) {
+    return (
+      <div className="ssConfigBody" data-plugin-config={plugin.id}>
+        <NativeAppsInlineStatus pluginId={plugin.id} />
+      </div>
+    );
+  }
+
   // Standard & tailored fields for remaining plugins (including GitHub, Weather, AMap, Shopping, Feishu, Notion, Custom)
   const extraPrefFields: Array<{
     key: string;
@@ -750,6 +1203,19 @@ function PluginConfigCard({
 
   return (
     <div className="ssConfigBody" data-plugin-config={plugin.id}>
+      {plugin.id === "authenticated-browser-bridge" && (
+        <BrowserBridgeInlineStatus pluginId={plugin.id} />
+      )}
+      {(plugin.id === "feishu-lark-connector" ||
+        plugin.id === "slack-connector" ||
+        plugin.id === "telegram-connector") && (
+        <p className="ssConfigHint">
+          {local(
+            "Safety guard active: reading and drafting run smoothly, while sending any outbound message always opens a confirmation card showing the verified recipient.",
+            "安全门禁已启用：查消息与拟定草稿自动运行，任何外发消息前均会弹出确认卡片展示核验后的收件人与群聊名称。",
+          )}
+        </p>
+      )}
       {plugin.isCustom && plugin.endpointUrl && (
         <div className="ssCustomUrlRow">
           <ExternalLink size={13} />

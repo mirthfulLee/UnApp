@@ -32,7 +32,8 @@
 
 | 文档 | 内容概览 | English |
 | --- | --- | --- |
-| [受控 MCP 连接器](MCP_CONNECTORS.zh-CN.md) | 7 大类 26+ 服务市场、本机授权只读目录、`local-files` 与 `github` 连接器、两阶段写确认与撤销即清。 | [Managed MCP Connectors](MCP_CONNECTORS.md) |
+| [跨 App 操控架构与安全指南](APP_ACCESS.zh-CN.md) | 四层跨 App 路由、MV3 伴侣扩展与独立持久登录 Profile、`Agent-Reach` 与 `@playwright/mcp` 复用、飞书/Slack/Telegram 与 macOS 原生应用/快捷指令、混合离线 OCR、声明式 `skills/apps/*/SKILL.md` 及三级安全边界。 | [Cross-App Access Guide](APP_ACCESS.md) |
+| [受控 MCP 连接器](MCP_CONNECTORS.zh-CN.md) | 7 大类 36 款服务市场、本机授权只读目录、`local-files` 与 `github` 连接器、两阶段写确认与撤销即清。 | [Managed MCP Connectors](MCP_CONNECTORS.md) |
 | [跨平台电脑操控](COMPUTER_USE.zh-CN.md) | macOS 与 Windows 辅助功能优先后台桌面操控、三层安全策略与不可变凭据黑名单、人机验证自动人工接管、`Cmd/Ctrl+Shift+.` 全局急停、内置 MCP 工具与 OpenUI `ComputerUseViewport`。 | [Cross-Platform Computer Use](COMPUTER_USE.md) |
 | [跨服务工作流与外部 MCP](MCP.zh-CN.md) | 多服务工作流编排、内置 stdio 示例服务、OSRM 实测驾车路线与 `~/.config/unapp/services.json` 外部只读 HTTPS 覆盖。 | [Service Workflows](MCP.md) |
 | [Google Workspace 只读连接器](GOOGLE.zh-CN.md) | Google Workspace 官方只读 MCP 端点、Web OAuth + PKCE 配置、最小权限范围与会话令牌边界。 | [Google Connector](GOOGLE.md) |

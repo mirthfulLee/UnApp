@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type { ChildProcessByStdio } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
 import { translateAcpUpdateToActivityStep } from "./activityTranslator.ts";
@@ -111,10 +113,51 @@ export type AcpRunOptions = {
   onPermissionDenied?: (req: RequestPermissionRequest) => void;
 };
 
-export function buildAcpSessionNewParams(cwd: string): NewSessionRequest {
+export function buildBuiltinAppAccessMcpServerConfig(internalBridge?: {
+  url: string;
+  token: string;
+  taskId?: string;
+  runId?: string;
+}): {
+  name: string;
+  command: string;
+  args: string[];
+  env: Array<{ name: string; value: string }>;
+} {
+  const bundleDir = process.env.UNAPP_BUNDLE_DIR?.trim();
+  const entry =
+    process.env.UNAPP_MCP_SERVER_ENTRY?.trim() ||
+    (bundleDir && existsSync(join(bundleDir, "mcp-server.mjs"))
+      ? join(bundleDir, "mcp-server.mjs")
+      : join(process.cwd(), "bridge", "server.ts"));
+  const envEntries: Array<{ name: string; value: string }> = [];
+  if (internalBridge?.url && internalBridge?.token) {
+    envEntries.push(
+      { name: "UNAPP_INTERNAL_BRIDGE_URL", value: internalBridge.url },
+      { name: "UNAPP_INTERNAL_BRIDGE_TOKEN", value: internalBridge.token },
+    );
+    if (internalBridge.taskId) {
+      envEntries.push({ name: "UNAPP_ACTIVE_TASK_ID", value: internalBridge.taskId });
+    }
+    if (internalBridge.runId) {
+      envEntries.push({ name: "UNAPP_ACTIVE_RUN_ID", value: internalBridge.runId });
+    }
+  }
+  return {
+    name: "unapp-app-access",
+    command: process.execPath,
+    args: [entry, "app-access"],
+    env: envEntries,
+  };
+}
+
+export function buildAcpSessionNewParams(
+  cwd: string,
+  opts?: { mcpServers?: NewSessionRequest["mcpServers"] },
+): NewSessionRequest {
   return {
     cwd,
-    mcpServers: [],
+    mcpServers: opts?.mcpServers ?? [],
   };
 }
 

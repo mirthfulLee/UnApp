@@ -332,6 +332,106 @@ export const PLUGIN_DISPLAY_COPY: Record<string, PluginDisplayCopy> = {
     brandAccent: "#E5E7EB",
     monogram: "GH",
   },
+  "agent-reach-cli": {
+    name: { en: "Multi-Site Fast Reader", zh: "多平台内容快检" },
+    description: {
+      en: "Fast read-only search across Xiaohongshu, Bilibili, YouTube, Reddit, X, Weibo, GitHub & RSS with automatic browser fallback.",
+      zh: "高速只读检索小红书、B站、YouTube、Reddit、X、微博、GitHub 与 RSS，未安装时自动切换浏览器读取",
+    },
+    brandBg: "#0EA5E9",
+    brandAccent: "#E0F2FE",
+    monogram: "快",
+  },
+  "authenticated-browser-bridge": {
+    name: { en: "Logged-In Browser Bridge", zh: "已登录浏览器连接" },
+    description: {
+      en: "Reuse your signed-in Chrome/Edge tabs via companion extension or a dedicated login profile—no repeated QR scans.",
+      zh: "通过浏览器伴侣扩展或独立持久登录窗口复用已登录会话，减少重复扫码",
+    },
+    brandBg: "#2563EB",
+    brandAccent: "#DBEAFE",
+    monogram: "浏",
+  },
+  "xiaohongshu-creator-bridge": {
+    name: { en: "Xiaohongshu Notes & Drafts", zh: "小红书笔记检索与草稿" },
+    description: {
+      en: "Search notes with real comments and pre-fill Creator drafts. Publishing always waits for your explicit confirmation.",
+      zh: "带登录态查笔记与排雷评论，并预填创作者草稿；正式发布前强制由你核对确认",
+    },
+    brandBg: "#FF2442",
+    brandAccent: "#FFE4E6",
+    monogram: "书",
+  },
+  "ecommerce-authenticated-bridge": {
+    name: { en: "Taobao & JD Compare & Cart", zh: "淘宝 / 京东比价与加购" },
+    description: {
+      en: "Compare real post-coupon prices, specs & reviews, and add to cart or preview orders. Payments are strictly blocked.",
+      zh: "提取淘宝/天猫/京东真实券后价、规格与评论，支持加购或核对订单，代码级严禁自动付款",
+    },
+    brandBg: "#F97316",
+    brandAccent: "#FFEDD5",
+    monogram: "购",
+  },
+  "feishu-lark-connector": {
+    name: { en: "Feishu / Lark Messaging", zh: "飞书 / Lark 办公消息" },
+    description: {
+      en: "Read chats, search message history, draft replies, and send messages only after recipient verification.",
+      zh: "查看飞书群聊与历史消息、关键词检索、拟定草稿，并在核验收件人并确认后发送",
+    },
+    brandBg: "#3370FF",
+    brandAccent: "#DBEAFE",
+    monogram: "飞",
+  },
+  "slack-connector": {
+    name: { en: "Slack Channels & Threads", zh: "Slack 团队消息" },
+    description: {
+      en: "Browse channels, search history, read thread context, and send replies only after your explicit confirmation.",
+      zh: "列出频道与私信、检索历史消息、读取讨论串上下文，经你确认收件频道后才发送",
+    },
+    brandBg: "#4A154B",
+    brandAccent: "#F3E8FF",
+    monogram: "SL",
+  },
+  "telegram-connector": {
+    name: { en: "Telegram Bot Chat", zh: "Telegram 机器人消息" },
+    description: {
+      en: "Sync recent updates into a local authorized index, search messages, and send only to verified chats after confirmation.",
+      zh: "同步近期消息到本地授权索引、检索历史内容，并仅向已验证会话经确认后发送",
+    },
+    brandBg: "#229ED9",
+    brandAccent: "#E0F2FE",
+    monogram: "TG",
+  },
+  "apple-imessage": {
+    name: { en: "Apple Messages (iMessage)", zh: "Apple 信息 (iMessage)" },
+    description: {
+      en: "Search recent Mac Messages in read-only mode, draft replies, and send only after recipient confirmation.",
+      zh: "在 Mac 上只读检索近期信息、拟定回复草稿，并经你核对收件人确认后发送",
+    },
+    brandBg: "#22C55E",
+    brandAccent: "#DCFCE7",
+    monogram: "信",
+  },
+  "apple-productivity": {
+    name: { en: "Apple Notes, Reminders, Calendar & Mail", zh: "Apple 备忘录 / 提醒 / 日历 / 邮件" },
+    description: {
+      en: "Search and create Mac Notes & Reminders, check Calendar events, draft Apple Mail, and send only after confirmation.",
+      zh: "直连 Mac 备忘录、提醒事项、日历与邮件：检索、新建、起草邮件，外发邮件强制确认",
+    },
+    brandBg: "#F59E0B",
+    brandAccent: "#FEF3C7",
+    monogram: "备",
+  },
+  "apple-shortcuts": {
+    name: { en: "Apple Shortcuts", zh: "Apple 快捷指令" },
+    description: {
+      en: "Discover and trigger your installed Mac Shortcuts with confirmation before running sensitive automations.",
+      zh: "发现并调用你 Mac 上已安装的快捷指令，涉及外发或敏感流程前强制确认",
+    },
+    brandBg: "#6366F1",
+    brandAccent: "#E0E7FF",
+    monogram: "捷",
+  },
 };
 
 export const PLUGIN_FIELD_LABELS: Record<
@@ -483,6 +583,56 @@ export const PLUGIN_FIELD_LABELS: Record<
     token: {
       label: { en: "Personal access token (optional)", zh: "个人访问令牌（可选）" },
       placeholder: { en: "ghp_... / github_pat_...", zh: "ghp_... / github_pat_..." },
+    },
+  },
+  "authenticated-browser-bridge": {
+    mode: {
+      label: { en: "Browser connection mode", zh: "浏览器连接方式" },
+    },
+    cdpEndpoint: {
+      label: { en: "Local debug port address (optional)", zh: "本地调试端口地址（可选）" },
+      placeholder: { en: "http://127.0.0.1:9222", zh: "http://127.0.0.1:9222" },
+    },
+  },
+  "feishu-lark-connector": {
+    domain: {
+      label: { en: "Service region", zh: "服务区域" },
+    },
+    appId: {
+      label: { en: "App ID", zh: "应用 App ID" },
+      placeholder: { en: "cli_a1b2c3d4e5...", zh: "cli_a1b2c3d4e5..." },
+    },
+    appSecret: {
+      label: { en: "App Secret", zh: "应用 App Secret" },
+      placeholder: { en: "Enter Feishu App Secret", zh: "输入飞书应用密钥" },
+    },
+    userAccessToken: {
+      label: { en: "User token (optional, for native search)", zh: "用户访问令牌（可选，用于原生搜索）" },
+      placeholder: { en: "Optional user token", zh: "可选用户访问令牌" },
+    },
+  },
+  "slack-connector": {
+    botToken: {
+      label: { en: "Slack Bot Token", zh: "Slack 机器人令牌" },
+      placeholder: { en: "xoxb-...", zh: "xoxb-..." },
+    },
+    userToken: {
+      label: { en: "Slack User Token (optional, for full search)", zh: "Slack 用户令牌（可选，用于全局消息检索）" },
+      placeholder: { en: "xoxp-...", zh: "xoxp-..." },
+    },
+    teamId: {
+      label: { en: "Team ID (optional)", zh: "团队 ID（可选）" },
+      placeholder: { en: "T01234567", zh: "T01234567" },
+    },
+  },
+  "telegram-connector": {
+    botToken: {
+      label: { en: "Telegram Bot Token", zh: "Telegram 机器人令牌" },
+      placeholder: { en: "123456:ABC-DEF...", zh: "123456:ABC-DEF..." },
+    },
+    authorizedChatIds: {
+      label: { en: "Authorized chat IDs (comma separated)", zh: "已授权会话 ID（逗号分隔）" },
+      placeholder: { en: "100123456, -100987654321", zh: "100123456, -100987654321" },
     },
   },
 };
@@ -674,6 +824,16 @@ export const BUILTIN_PLUGIN_ICON_FILES: Readonly<Record<string, string>> = {
   youtube: "youtube.png",
   douban: "douban.png",
   github: "github.png",
+  "agent-reach-cli": "agent-reach-cli.svg",
+  "authenticated-browser-bridge": "browser-bridge.svg",
+  "xiaohongshu-creator-bridge": "social-guides.png",
+  "ecommerce-authenticated-bridge": "cn-shopping.png",
+  "feishu-lark-connector": "feishu.png",
+  "slack-connector": "slack-connector.svg",
+  "telegram-connector": "telegram-connector.svg",
+  "apple-imessage": "apple-imessage.svg",
+  "apple-productivity": "apple-mail-calendar.png",
+  "apple-shortcuts": "apple-shortcuts.svg",
 };
 
 export const IMAP_PRESET_ICON_FILES: Readonly<Record<string, string>> = {

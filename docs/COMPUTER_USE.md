@@ -50,5 +50,32 @@ Configure Computer Use anytime in **Settings → Computer Use** (**default OFF**
 - **OpenUI Layer 4 `ComputerUseViewport`**: Renders the target app header, live status pill (`Active`, `Taken over`, `Needs confirmation`, `Human step needed`, `Completed`, `Stopped`), window preview thumbnail, last verified action badge (`Verified ✓`), and inline **Take over**, **Resume**, and **Stop** buttons.
 - **1-Click Human Takeover & Smart Resume**: Clicking **Take over** pauses PA's session (immediately freeing the backend concurrency slot so other tasks never stall) and focuses the target window for you. Clicking **Resume** automatically re-inspects the window's fresh Accessibility tree and captures an updated frame so PA sees your edits immediately.
 - **Live Banner & Global Emergency Stop (`Cmd+Shift+.` / `Ctrl+Shift+.`)**: While any Computer Use session is active, a compact banner appears above the composer with 1-click **Take over / Resume** and **Stop**. Pressing `Cmd+Shift+.` (macOS) or `Ctrl+Shift+.` (Windows/Linux) immediately aborts all active Computer Use operations across every task.
-- **All-Backend Live MCP Bridge**: Built into UnApp's stdio MCP server (`node bridge/server.ts computer-use` / `mcp-server.mjs computer-use`) exposing `computer_list_windows`, `computer_inspect_window`, `computer_capture_window`, and policy-gated `computer_act`. When launched under an active UnApp bridge (`UNAPP_INTERNAL_BRIDGE_URL` + per-process loopback `UNAPP_INTERNAL_BRIDGE_TOKEN` + `UNAPP_ACTIVE_TASK_ID`), MCP calls forward live into the in-process `ComputerUseController` & `TaskExecutionRegistry` so screenshots, target bounding boxes, and Tier 2 proposals stream in real time onto the browser canvas (falling back to a local driver when invoked standalone).
+- **All-Backend Live MCP Bridge**: Built into UnApp's stdio MCP server (`node bridge/server.ts computer-use` / `mcp-server.mjs computer-use`) exposing `computer_list_windows`, `computer_inspect_window` (with `ocrMode: "auto" | "always" | "never"`), `computer_capture_window`, `computer_use_match_skill`, and policy-gated `computer_act`. When launched under an active UnApp bridge (`UNAPP_INTERNAL_BRIDGE_URL` + per-process loopback `UNAPP_INTERNAL_BRIDGE_TOKEN` + `UNAPP_ACTIVE_TASK_ID`), MCP calls forward live into the in-process `ComputerUseController` & `TaskExecutionRegistry` so screenshots, target bounding boxes, and Tier 2 proposals stream in real time onto the browser canvas (falling back to a local driver when invoked standalone).
 - **Share Snapshot Privacy**: Exporting a standalone `.html` snapshot strips every `/api/computer-use/screenshots/*` URL and `cu_sess_*` / `cu_frame_*` identifier across both `ComputerUseViewport` and persisted `executionTrace` summaries, replacing captures with a clean text receipt (`Completed via Computer Use · Window capture omitted for privacy`).
+
+---
+
+## 5. Hybrid AX + Offline Local Window OCR (`ocrEngine.ts` & `hybridFusion.ts`)
+
+Many modern Qt, Electron, or custom-rendered desktop apps (such as WeChat Desktop 4.x) expose sparse native Accessibility trees. UnApp upgrades window inspection with a **zero-external-dependency offline OCR engine** fused directly into the Accessibility snapshot:
+
+- **macOS Native `Vision.framework` OCR**: On-demand compiled and cached Swift helper (stored strictly in the user's temporary cache directory, never committed into git) invoking `VNRecognizeTextRequest` (`.accurate`, `usesLanguageCorrection = true`, `recognitionLanguages = ["zh-Hans", "en-US"]`). Converts Vision's bottom-left normalized `boundingBox` rects into exact top-left origin pixel coordinates matching PNG dimensions and Retina scaling.
+- **Windows Native `Windows.Media.Ocr` OCR**: Embedded PowerShell WinRT helper (`Windows.Media.Ocr.OcrEngine`, `BitmapDecoder`) reading JSON via UTF-8 stdin and returning the exact same `{ text, confidence, bounds }[]` JSON schema.
+- **Hybrid Fusion (`ocrMode: "auto" | "always" | "never"`, default `"auto"`)**:
+  - Automatically triggers local OCR on background window captures when meaningful content AX elements are sparse (filtering out generic OS window chrome) or when `ocrMode: "always"` is requested.
+  - Deduplicates OCR blocks that heavily overlap already-labeled AX controls while preserving text inside large custom-drawn containers.
+  - Exposes surviving OCR blocks as addressable virtual controls (`source: "ocr"`, `role: "ocr_text"`, `text`, `confidence`, screen-absolute `bounds`, and window-local `relativeBounds`), enabling semantic clicks and exact bounding-box highlights inside `ComputerUseViewport`.
+- **Inherited Security Guardrails**: OCR strictly enforces the immutable credential & security blacklist (Keychain Access, 1Password, Bitwarden, System Settings > Passwords, `sudo` prompts) before capture or recognition, skips OCR on detected password gates, and automatically triggers human `takeover` if OCR discovers a CAPTCHA or login gate inside a self-drawn window.
+
+---
+
+## 6. Declarative App Skills (`skills/apps/*/SKILL.md` & `appSkills.ts`)
+
+UnApp avoids hardcoded per-app `if/else` logic in the Computer Use engine by loading generic declarative Markdown skill manuals from `skills/apps/<skill-id>/SKILL.md` (and optional user custom directories via `UNAPP_USER_SKILLS_DIR` or `~/.unapp/skills/apps`):
+
+- **YAML Frontmatter Contract**: `id`, `title`, `match` (`appNames`, `bundleIds`, `processNames`, `domains`), `preferredStrategy` (`hybrid-ax-ocr` | `browser-bridge` | `native-api`), `shortcuts`, `verificationInvariants`, `confirmRequiredActions`, and `blockedActions`.
+- **Built-in Skills**:
+  - `skills/apps/wechat-desktop/SKILL.md`: Hybrid AX + OCR chat/unread reading and safe outbound messaging flow (`Cmd/Ctrl+F` search -> mandatory top-right chat header OCR recipient verification -> draft read-back -> `ActionConfirmCard` with preview screenshot before sending).
+  - `skills/apps/xiaohongshu-creator/SKILL.md`: Stateful browser-bridge preference, draft-first prefill (`存草稿`), and mandatory confirmation before publishing.
+  - `skills/apps/shopping-checkout-guard/SKILL.md`: SKU & price verification, strict stop at cart / order confirmation preview, and hard ban on payment submission controls.
+- **Automatic Agent Context**: `computer_inspect_window` automatically attaches the matched skill summary (`matchedSkill`) when a window matches a skill, and `computer_use_match_skill` lets any backend query full navigation guides, shortcuts, and safety invariants on demand.

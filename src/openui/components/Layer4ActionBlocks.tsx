@@ -22,6 +22,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { local } from "../../i18n.ts";
+import { apiFetch } from "../../desktopLinkClient.ts";
 import {
   controlComputerUseSession,
   type ActionVerificationDto,
@@ -347,6 +348,30 @@ function actionKindBadge(actionKind?: string): {
       icon: "web",
     };
   }
+  if (k.includes("xiaohongshu") || k.includes("xhs")) {
+    return {
+      label: local("Publish Xiaohongshu note", "发布小红书笔记"),
+      icon: "web",
+    };
+  }
+  if (k.includes("feishu") || k.includes("slack") || k.includes("telegram")) {
+    return {
+      label: local("Send outbound message", "外发办公消息"),
+      icon: "web",
+    };
+  }
+  if (k.includes("apple_imessage") || k.includes("apple_mail")) {
+    return {
+      label: local("Send via Mac app", "通过 Mac 原生应用发送"),
+      icon: "shield",
+    };
+  }
+  if (k.includes("apple_shortcuts")) {
+    return {
+      label: local("Run Mac Shortcut", "运行快捷指令"),
+      icon: "shield",
+    };
+  }
   if (k.includes("computer_use")) {
     return {
       label: local("Desktop action", "桌面交互操作"),
@@ -421,6 +446,8 @@ export function ActionConfirmCardView({
   });
   const [submitting, setSubmitting] = useState<"approve" | "reject" | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
+  const [handoffBusy, setHandoffBusy] = useState(false);
+  const [handoffMsg, setHandoffMsg] = useState("");
 
   useEffect(() => {
     setDraftValues((prev) => {
@@ -469,6 +496,69 @@ export function ActionConfirmCardView({
       typeof settledResult?.url === "string" ? settledResult.url : undefined;
     const savedBytes =
       typeof settledResult?.bytes === "number" ? settledResult.bytes : undefined;
+    const handoffObj =
+      settledResult &&
+      typeof settledResult.handoff === "object" &&
+      settledResult.handoff !== null
+        ? (settledResult.handoff as {
+            platform?: string;
+            reason?: string;
+            url?: string;
+            message?: string;
+            messageZh?: string;
+          })
+        : settledResult?.status === "human_handoff_required"
+          ? (settledResult as {
+              platform?: string;
+              reason?: string;
+              url?: string;
+              message?: string;
+              messageZh?: string;
+            })
+          : null;
+
+    const handleOpenHandoffWindow = async () => {
+      if (!handoffObj || handoffBusy) return;
+      setHandoffBusy(true);
+      setHandoffMsg("");
+      try {
+        const res = await apiFetch("/api/app-access/browser/open-login", {
+          method: "POST",
+          credentials: "same-origin",
+          redirect: "error",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Personal-Agent": "1",
+          },
+          body: JSON.stringify({
+            platform: handoffObj.platform || "xiaohongshu",
+            ...(handoffObj.url ? { url: handoffObj.url } : {}),
+          }),
+          signal: AbortSignal.timeout(15000),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          instructions?: string;
+          instructionsZh?: string;
+          detail?: string;
+        };
+        setHandoffMsg(
+          local(
+            data.instructions || data.detail || "Opened login/verification window.",
+            data.instructionsZh || data.detail || "已为你打开登录/验证窗口，请完成后重试。",
+          ),
+        );
+      } catch {
+        setHandoffMsg(
+          local(
+            "Could not open browser window automatically. Please complete verification in your browser.",
+            "未能自动打开浏览器窗口，请在浏览器中完成登录或验证后重试。",
+          ),
+        );
+      } finally {
+        setHandoffBusy(false);
+      }
+    };
+
     return (
       <section
         className="ouiActionCard settled approved"
@@ -479,7 +569,9 @@ export function ActionConfirmCardView({
           <div className="ouiActionReceiptMain">
             <span className="ouiActionReceiptBadge approved">
               <Check size={13} />
-              {local("Executed ✓", "已确认并执行 ✓")}
+              {handoffObj
+                ? local("Human Login / Verification Needed", "需要你登录或完成验证")
+                : local("Executed ✓", "已确认并执行 ✓")}
             </span>
             <strong className="ouiActionReceiptTitle">{title}</strong>
           </div>
@@ -488,7 +580,32 @@ export function ActionConfirmCardView({
             {badge.label}
           </span>
         </div>
-        {(settledSummary || savedPath || savedUrl) && (
+        {handoffObj && (
+          <div className="ouiActionReceiptDetail" data-human-handoff-banner="">
+            <span>
+              {local(
+                handoffObj.message ||
+                  "The target site requested sign-in or verification. Complete it directly in your browser.",
+                handoffObj.messageZh ||
+                  "目标网站需要登录或人机验证，请点击下方按钮在浏览器中亲自完成。",
+              )}
+            </span>
+            <button
+              type="button"
+              className="ouiBtn secondary"
+              disabled={handoffBusy}
+              data-open-handoff-login=""
+              onClick={() => void handleOpenHandoffWindow()}
+            >
+              <Globe size={13} />
+              {handoffBusy
+                ? local("Opening…", "正在打开…")
+                : local("Open Login / Verification Window", "一键打开登录 / 验证窗口")}
+            </button>
+            {handoffMsg && <span>{handoffMsg}</span>}
+          </div>
+        )}
+        {!handoffObj && (settledSummary || savedPath || savedUrl) && (
           <div className="ouiActionReceiptDetail">
             {savedPath && (
               <code className="ouiActionReceiptCode">
