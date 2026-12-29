@@ -1088,6 +1088,38 @@ function buildCanvasPayload(
             summary: privacyReceipt,
             fields: cleanFields,
           });
+        } else if (el.typeName === "DeliverableCard") {
+          // Strip local download URLs, artifact IDs & host paths for portable offline snapshot privacy!
+          const fmt =
+            typeof p.format === "string" ? p.format.trim().toUpperCase() : "FILE";
+          const cleanFields: ShareFieldEntry[] = [
+            {
+              label: lang === "zh" ? "格式" : "Format",
+              value: fmt,
+            },
+            ...(typeof p.metaLabel === "string" && p.metaLabel.trim()
+              ? [
+                  {
+                    label: lang === "zh" ? "结构" : "Contents",
+                    value: scrubSensitiveText(p.metaLabel),
+                  },
+                ]
+              : []),
+          ];
+          items.push({
+            id: `deliverable-${items.length + 1}`,
+            title:
+              scrubSensitiveText(p.title) ||
+              (lang === "zh" ? "导出成果" : "Deliverable"),
+            badge: fmt,
+            category: lang === "zh" ? "导出成果" : "Deliverable",
+            summary:
+              scrubSensitiveText(p.summary) ||
+              (lang === "zh"
+                ? "此交互快照已省略本机下载链接，可在原工作区导出文件。"
+                : "Local download link omitted in offline snapshot."),
+            fields: cleanFields,
+          });
         } else if (el.typeName === "Markdown" || el.typeName === "Callout") {
           const txt = scrubSensitiveText(p.text);
           if (txt && items.length === 0) {

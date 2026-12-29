@@ -28,6 +28,7 @@ import {
 import {
   fetchTaskRuns,
   type ApprovalReceipt,
+  type PendingApprovalProposalDto,
   type TaskRunSnapshotDto,
 } from "../taskRunnerClient.ts";
 import {
@@ -106,8 +107,13 @@ export interface OpenUICanvasContextValue {
   toggleChecklistItem: (checklistId: string, itemId: string, nextChecked: boolean) => void;
   getDraftText: (draftId: string) => string | undefined;
   setDraftText: (draftId: string, text: string) => void;
-  // Layer 4 · Action receipts & live task runs
+  // Layer 4 · Action receipts, deliverables & live task runs
   taskId?: string;
+  rootTitle: string;
+  openuiProgram?: string;
+  markdown?: string;
+  localDir?: string;
+  onMutationProposal?: (proposal: PendingApprovalProposalDto) => void;
   getApprovalReceipt: (proposalId: string) => ApprovalReceipt | undefined;
   recordApprovalReceipt: (proposalId: string, receipt: ApprovalReceipt) => void;
   liveRuns: TaskRunSnapshotDto[];
@@ -132,6 +138,10 @@ export function useOpenUICanvas(): OpenUICanvasContextValue {
 export function OpenUICanvasProvider({
   taskId,
   rootTitle,
+  openuiProgram,
+  markdown,
+  localDir,
+  onMutationProposal,
   initialMood = "neutral",
   persistedState,
   onPersistPatch,
@@ -144,6 +154,10 @@ export function OpenUICanvasProvider({
 }: {
   taskId?: string;
   rootTitle: string;
+  openuiProgram?: string;
+  markdown?: string;
+  localDir?: string;
+  onMutationProposal?: (proposal: PendingApprovalProposalDto) => void;
   initialMood?: UnAppCanvasMood;
   persistedState?: OpenUICanvasPersistedState;
   onPersistPatch?: (patch: Partial<OpenUICanvasPersistedState>) => void;
@@ -495,6 +509,11 @@ export function OpenUICanvasProvider({
       getDraftText,
       setDraftText,
       taskId,
+      rootTitle,
+      openuiProgram,
+      markdown,
+      localDir,
+      onMutationProposal,
       getApprovalReceipt,
       recordApprovalReceipt,
       liveRuns,
@@ -530,6 +549,11 @@ export function OpenUICanvasProvider({
       getDraftText,
       setDraftText,
       taskId,
+      rootTitle,
+      openuiProgram,
+      markdown,
+      localDir,
+      onMutationProposal,
       getApprovalReceipt,
       recordApprovalReceipt,
       liveRuns,

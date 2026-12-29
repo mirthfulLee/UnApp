@@ -10,6 +10,7 @@ import {
   Pin,
   PinOff,
   Play,
+  RefreshCw,
   Share2,
   SquarePen,
   Trash2,
@@ -136,12 +137,14 @@ export type PAppContextMenuProps = {
   taskId: string;
   taskTitle: string;
   isPinned: boolean;
+  hasRoutine?: boolean;
   snapshotCount: number;
   canOpenInSplit: boolean;
   enableSnapshots?: boolean;
   enableFork?: boolean;
   anchor: ContextMenuAnchor;
   onPin: () => void;
+  onRoutine?: () => void;
   onRename: () => void;
   onSnapshots: () => void;
   onTranscript: () => void;
@@ -156,12 +159,14 @@ export function PAppContextMenu({
   taskId,
   taskTitle,
   isPinned,
+  hasRoutine = false,
   snapshotCount,
   canOpenInSplit,
   enableSnapshots = false,
   enableFork = false,
   anchor,
   onPin,
+  onRoutine,
   onRename,
   onSnapshots,
   onTranscript,
@@ -201,6 +206,19 @@ export function PAppContextMenu({
             : local("Pin", "置顶")}
         </span>
       </button>
+      {onRoutine && (
+        <button
+          type="button"
+          role="menuitem"
+          className="ctxMenuItem"
+          data-papp-menu-routine={taskId}
+          onClick={() => run(onRoutine)}
+        >
+          <RefreshCw size={15} />
+          <span>{local("Auto-update…", "自动更新…")}</span>
+          {hasRoutine && <b className="surfaceMenuDot" aria-hidden="true" />}
+        </button>
+      )}
       <button
         type="button"
         role="menuitem"

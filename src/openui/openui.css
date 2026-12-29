@@ -2070,6 +2070,165 @@
   line-height: 1.5;
 }
 
+/* Layer 4 · DeliverableCard & DeliverableGroup */
+.ouiDeliverableGroup {
+  display: grid;
+  gap: 10px;
+}
+
+.ouiDeliverableGroupTitle {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--oui-ink);
+}
+
+.ouiDeliverableGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr));
+  gap: 10px;
+}
+
+.ouiDeliverableGridCell {
+  min-width: 0;
+}
+
+.ouiDeliverableCard {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 13px;
+  border: 1px solid var(--oui-line);
+  background: var(--oui-surface);
+  box-sizing: border-box;
+  max-width: 100%;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.ouiDeliverableCard:hover {
+  border-color: color-mix(in srgb, var(--oui-accent) 34%, var(--oui-line));
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+}
+
+.ouiDeliverableIcon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  background: var(--oui-accent-soft);
+  color: var(--oui-accent);
+}
+
+.ouiDeliverableIcon.fmt-xlsx,
+.ouiDeliverableBadge.fmt-xlsx {
+  background: rgba(22, 163, 74, 0.13);
+  color: #15803d;
+}
+
+.ouiDeliverableIcon.fmt-pptx,
+.ouiDeliverableBadge.fmt-pptx {
+  background: rgba(234, 88, 12, 0.13);
+  color: #c2410c;
+}
+
+.ouiDeliverableIcon.fmt-pdf,
+.ouiDeliverableBadge.fmt-pdf {
+  background: rgba(220, 38, 38, 0.12);
+  color: #b91c1c;
+}
+
+.ouiDeliverableIcon.fmt-csv,
+.ouiDeliverableBadge.fmt-csv {
+  background: rgba(13, 148, 136, 0.13);
+  color: #0f766e;
+}
+
+.ouiDeliverableIcon.fmt-md,
+.ouiDeliverableBadge.fmt-md {
+  background: rgba(71, 85, 105, 0.12);
+  color: #334155;
+}
+
+.ouiDeliverableMain {
+  flex: 1 1 180px;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.ouiDeliverableTitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.ouiDeliverableTitle {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--oui-ink);
+  overflow-wrap: anywhere;
+}
+
+.ouiDeliverableBadge {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.ouiDeliverableMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--oui-sub);
+}
+
+.ouiDeliverableMeta > span + span::before {
+  content: "· ";
+}
+
+.ouiDeliverableSummary {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--oui-sub);
+}
+
+.ouiDeliverableNotice {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #15803d;
+  margin-top: 2px;
+}
+
+.ouiDeliverableError {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: #b91c1c;
+  margin-top: 2px;
+}
+
+.ouiDeliverableActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
 /* Mobile Responsive (390x844 — zero horizontal overflow) */
 @media (max-width: 640px) {
   .ouiActionButtons {

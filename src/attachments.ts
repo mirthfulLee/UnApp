@@ -4,6 +4,7 @@ import type { Row } from "./studio.ts";
 
 export const MAX_ATTACHMENTS = 4;
 export const MAX_IMAGE_BYTES = 2 * 1024 * 1024; // 2 MB
+export const MAX_DOCUMENT_BYTES = 15 * 1024 * 1024; // 15 MiB Office/PDF ingestion cap
 export const MAX_TEXT_READ_BYTES = 64 * 1024; // 64 KB local read cap
 export const MAX_WIRE_EXCERPT_CHARS = 1200; // safe per-attachment wire excerpt cap
 export const MAX_DOCUMENT_DIGEST_WIRE_CHARS = 8000; // bounded server-ingested document digest
@@ -85,6 +86,10 @@ export type DraftAttachment = {
   summaryLabel?: string;
   promptDigest?: string;
   tablesSummary?: WireDocumentTableSummary[];
+  /** Strictly UI-only ephemeral parsing/warning state. Never sent on wire. */
+  parsing?: boolean;
+  isLikelyScanned?: boolean;
+  warnings?: string[];
 };
 
 export type EphemeralAttachmentMeta = {

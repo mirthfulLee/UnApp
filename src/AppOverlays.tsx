@@ -29,6 +29,7 @@ import type {
   TaskCheckpoint,
   Workspace,
 } from "./model";
+import type { TaskRoutine } from "./routines";
 import type { Proposal } from "./team";
 import type { useTeam } from "./useTeam";
 import type { Requests } from "./useRequests";
@@ -128,6 +129,16 @@ const DeleteConfirmModal = lazy(() =>
     default: m.DeleteConfirmModal,
   })),
 );
+const RoutinePopover = lazy(() =>
+  import("./RoutinePopover").then((m) => ({
+    default: m.RoutinePopover,
+  })),
+);
+const ShareExportModal = lazy(() =>
+  import("./ShareExportModal").then((m) => ({
+    default: m.ShareExportModal,
+  })),
+);
 
 const Lazy = ({ children }: { children: ReactNode }) => (
   <Suspense fallback={null}>{children}</Suspense>
@@ -156,6 +167,8 @@ export type AppOverlayId =
   | "personal"
   | "showcase"
   | "harness"
+  | "routine"
+  | "shareExport"
   | null;
 
 export type AppOverlaysProps = {
@@ -244,6 +257,11 @@ export type AppOverlaysProps = {
     opts?: { checkpointId?: string; openInSplit?: boolean },
   ) => void;
   handleShareTask: (targetTask: Task, snapshotName?: string) => Promise<void>;
+  shareExportTarget: { task: Task; snapshotName?: string } | null;
+  openShareExport: (targetTask: Task, snapshotName?: string) => void;
+  onExportNotice: (msg: string) => void;
+  onRoutineSaved: (taskId: string, routine: TaskRoutine | null) => void;
+  onRoutineTaskUpdated: (updatedTask: Task, routine: TaskRoutine) => void;
   handleOpenInSplit: (
     target:
       | { kind: "task"; taskId: string }
@@ -344,6 +362,11 @@ export function AppOverlays({
   handleOpenBookmark,
   handleForkTask,
   handleShareTask,
+  shareExportTarget,
+  openShareExport,
+  onExportNotice,
+  onRoutineSaved,
+  onRoutineTaskUpdated,
   handleOpenInSplit,
   onRuntimeUpdated,
   readConversation,
@@ -774,6 +797,41 @@ export function AppOverlays({
           />
         </Lazy>
       )}
+      {overlay === "routine" &&
+        (() => {
+          const routineTask =
+            (modalTaskId
+              ? s.tasks.find((x) => x.id === modalTaskId)
+              : undefined) ?? task;
+          if (!routineTask) return null;
+          return (
+            <Lazy>
+              <RoutinePopover
+                task={routineTask}
+                workspace={s}
+                onRoutineSaved={onRoutineSaved}
+                onRoutineTaskUpdated={onRoutineTaskUpdated}
+                close={close}
+              />
+            </Lazy>
+          );
+        })()}
+      {overlay === "shareExport" &&
+        (() => {
+          const target = shareExportTarget ?? (task ? { task } : null);
+          if (!target) return null;
+          return (
+            <Lazy>
+              <ShareExportModal
+                task={target.task}
+                snapshotName={target.snapshotName}
+                onExportHtml={handleShareTask}
+                onExportNotice={onExportNotice}
+                close={close}
+              />
+            </Lazy>
+          );
+        })()}
       {pappMenu &&
         (() => {
           const menuTask = s.tasks.find((x) => x.id === pappMenu.taskId);
@@ -788,6 +846,7 @@ export function AppOverlays({
                 taskId={menuTask.id}
                 taskTitle={displayName(menuTask)}
                 isPinned={isMenuPinned}
+                hasRoutine={Boolean(menuTask.routine?.enabled)}
                 snapshotCount={getTaskSnapshots(menuTask).length}
                 canOpenInSplit={Boolean(
                   !menuTask.archived && task && menuTask.id !== task.id,
@@ -818,6 +877,10 @@ export function AppOverlays({
                     });
                   }
                 }}
+                onRoutine={() => {
+                  setModalTaskId(menuTask.id);
+                  show("routine");
+                }}
                 onRename={() => {
                   setModalTaskId(menuTask.id);
                   setRenameInitial(displayName(menuTask));
@@ -829,7 +892,7 @@ export function AppOverlays({
                 }}
                 onTranscript={() => readConversation(menuTask)}
                 onFork={() => handleForkTask(menuTask.id)}
-                onShare={() => void handleShareTask(menuTask)}
+                onShare={() => openShareExport(menuTask)}
                 onOpenInSplit={() =>
                   handleOpenInSplit({ kind: "task", taskId: menuTask.id })
                 }

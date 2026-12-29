@@ -323,11 +323,13 @@ test.describe("Phase 4D: Named Bookmarks, Fork, Split View & Standalone Interact
     await page.locator("[data-split-close]").click();
     await expect(page.locator('[data-split-view="false"]')).toBeVisible();
 
-    // 8. R21: Share standalone interactive .html snapshot & verify real offline interactivity!
+    // 8. R21 + R81: Share standalone interactive .html snapshot via smart Share & Export modal!
     await page.locator("[data-surface-menu-trigger]").click();
+    await page.locator("[data-surface-share]").click();
+    await expect(page.locator("[data-share-export-modal]")).toBeVisible();
     const [download] = await Promise.all([
       page.waitForEvent("download"),
-      page.locator("[data-surface-share]").click(),
+      page.locator('[data-export-format="html"]').click(),
     ]);
     expect(download.suggestedFilename()).toMatch(/\.html$/);
     const downloadPath = await download.path();

@@ -1,9 +1,11 @@
 import { local } from "./i18n.ts";
 import { stripControlMarkup } from "./ui/guards.ts";
 import {
+  ALLOWED_DOCUMENT_EXTENSIONS,
   ALLOWED_IMAGE_MIMES,
   ALLOWED_TEXT_EXTENSIONS,
   MAX_ATTACHMENTS,
+  MAX_DOCUMENT_BYTES,
   MAX_IMAGE_BYTES,
   MAX_TEXT_READ_BYTES,
   MAX_WIRE_EXCERPT_CHARS,
@@ -105,6 +107,35 @@ export function classifyAttachmentFile(file: {
     return { ok: true, kind: "image", mime: imageExtMap[ext], ext };
   }
 
+  const docExtMimeMap: Record<string, string> = {
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  };
+  const docMimeToExt: Record<string, string> = {
+    "application/pdf": ".pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation": ".pptx",
+  };
+  if (ALLOWED_DOCUMENT_EXTENSIONS.has(ext) || Object.hasOwn(docMimeToExt, rawMime)) {
+    const resolvedExt = ALLOWED_DOCUMENT_EXTENSIONS.has(ext)
+      ? ext
+      : docMimeToExt[rawMime];
+    if (file.size > MAX_DOCUMENT_BYTES) {
+      return {
+        ok: false,
+        error: local(
+          `Document "${safeName}" exceeds the 15 MB limit (${formatAttachmentBytes(file.size)}).`,
+          `文档「${safeName}」超过 15 MB 上限（当前 ${formatAttachmentBytes(file.size)}）。`,
+        ),
+      };
+    }
+    const mime = docExtMimeMap[resolvedExt] || rawMime || "application/octet-stream";
+    return { ok: true, kind: "document", mime, ext: resolvedExt };
+  }
+
   if (ALLOWED_TEXT_EXTENSIONS.has(ext)) {
     const mime =
       rawMime && /^[a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*$/i.test(rawMime)
@@ -124,8 +155,8 @@ export function classifyAttachmentFile(file: {
   return {
     ok: false,
     error: local(
-      `Unsupported file "${safeName}". Supported: PNG/JPEG/WebP/GIF images (≤2 MB) and plain text/data files (.md, .txt, .csv, .tsv, .json, .ts, .py, .rs, etc.).`,
-      `不支持的文件「${safeName}」。仅支持 PNG/JPEG/WebP/GIF 图片（≤2 MB）以及纯文本/数据文件（.md、.txt、.csv、.tsv、.json、.ts、.py、.rs 等）。`,
+      `Unsupported file "${safeName}". Supported: PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), CSV/TSV, Markdown/text/code, and PNG/JPEG/WebP/GIF images.`,
+      `不支持的文件「${safeName}」。支持 PDF、Word（.docx）、Excel（.xlsx）、PowerPoint（.pptx）、CSV/TSV、纯文本/代码以及 PNG/JPEG/WebP/GIF 图片。`,
     ),
   };
 }
@@ -193,6 +224,24 @@ export async function readDraftAttachment(
         truncated: false,
         objectUrl,
         ...dims,
+      },
+    };
+  }
+
+  if (check.kind === "document") {
+    const docKind = check.ext.replace(/^\./, "") as "pdf" | "docx" | "xlsx" | "pptx";
+    return {
+      ok: true,
+      attachment: {
+        id,
+        name,
+        ext: check.ext,
+        kind: "document",
+        mime: check.mime,
+        size: file.size,
+        truncated: false,
+        docKind,
+        parsing: true,
       },
     };
   }

@@ -56,6 +56,7 @@ import {
   type Policy,
 } from "./queue";
 import type { Mode, StreamMode } from "./protocol";
+import { storageController } from "./storage/index";
 import type { Update } from "./ui";
 
 type Pending = { base: Workspace; result: Workspace; review: string; job: Job };
@@ -868,6 +869,71 @@ export function useRequests(
       if (!memory.paused && !memory.evolution.paused)
         observeChoice(target, "layout", draft.layout);
     }
+    const detectedRoutine = runner?.detectedRoutine;
+    let routineSyncPayload:
+      | { taskId: string; input: import("./routines").RoutineConfigInput | null }
+      | undefined;
+    if (detectedRoutine && target) {
+      const { computeNextRoutineRunAt } = await import("./routines");
+      const tz = (() => {
+        try {
+          return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+        } catch {
+          return "UTC";
+        }
+      })();
+      if (detectedRoutine.action === "cancel") {
+        delete target.routine;
+        routineSyncPayload = { taskId: target.id, input: null };
+      } else if (detectedRoutine.action === "pause" && target.routine) {
+        target.routine = { ...target.routine, enabled: false };
+        routineSyncPayload = { taskId: target.id, input: { enabled: false } };
+      } else if (detectedRoutine.action === "resume" && target.routine) {
+        target.routine = {
+          ...target.routine,
+          enabled: true,
+          nextRunAt: computeNextRoutineRunAt(
+            target.routine.cadence,
+            new Date(),
+            target.routine.timezone || tz,
+          ),
+        };
+        routineSyncPayload = { taskId: target.id, input: { enabled: true } };
+      } else if (detectedRoutine.action === "configure") {
+        const effTz = detectedRoutine.timezone || tz;
+        target.routine = {
+          ...(target.routine ?? {}),
+          enabled: true,
+          cadence: detectedRoutine.cadence,
+          timezone: effTz,
+          ...(detectedRoutine.condition
+            ? { condition: detectedRoutine.condition }
+            : {}),
+          ...(detectedRoutine.intentPrompt
+            ? { intentPrompt: detectedRoutine.intentPrompt }
+            : {}),
+          nextRunAt: computeNextRoutineRunAt(
+            detectedRoutine.cadence,
+            new Date(),
+            effTz,
+          ),
+        };
+        routineSyncPayload = {
+          taskId: target.id,
+          input: {
+            enabled: true,
+            cadence: detectedRoutine.cadence,
+            timezone: effTz,
+            ...(detectedRoutine.condition
+              ? { condition: detectedRoutine.condition }
+              : {}),
+            ...(detectedRoutine.intentPrompt
+              ? { intentPrompt: detectedRoutine.intentPrompt }
+              : {}),
+          },
+        };
+      }
+    }
     markUi(id, "render");
     setStreamingByTarget((prev) => omitRecordKey(prev, targetId));
     setStreamProgressByTarget((prev) => omitRecordKey(prev, targetId));
@@ -877,6 +943,34 @@ export function useRequests(
     setLiveProposalByTarget((prev) => omitRecordKey(prev, targetId));
     const persisted = publish(next);
     if (persisted && applied) early.drop(id);
+    if (routineSyncPayload) {
+      const { taskId: rTaskId, input: rInput } = routineSyncPayload;
+      void (async () => {
+        try {
+          const { configureTaskRoutine } = await import("./routinesClient");
+          if (storageController.snapshot.mode === "server") {
+            await storageController.persistWorkspace(next);
+          }
+          const synced = await configureTaskRoutine(rTaskId, rInput);
+          const currentLive = liveWorkspaceRef.current;
+          const existing = currentLive.tasks.find((t) => t.id === rTaskId);
+          if (existing) {
+            const curJson = JSON.stringify(existing.routine ?? null);
+            const nextJson = JSON.stringify(synced.routine ?? null);
+            if (curJson !== nextJson) {
+              edit((s) => {
+                const t = s.tasks.find((x) => x.id === rTaskId);
+                if (!t) return;
+                if (synced.routine) t.routine = synced.routine;
+                else delete t.routine;
+              });
+            }
+          }
+        } catch {
+          /* keep optimistic local routine state if offline or browser-only */
+        }
+      })();
+    }
     if (persisted && pendingCache) {
       void import("./templates")
         .then((m) =>

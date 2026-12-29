@@ -99,6 +99,7 @@ import {
   TaskProgressView,
   type TaskStepItemData,
 } from "./components/Layer4ActionBlocks.tsx";
+import { DeliverableCardView } from "./components/DeliverableCardView.tsx";
 
 // Helper to unwrap OpenUI sub-component element nodes into their typed props
 function unwrapProps<T extends Record<string, unknown>>(item: unknown): T | null {
@@ -1387,47 +1388,35 @@ const DeliverableCardComp = defineComponent({
   name: "DeliverableCard",
   props: DeliverableCardSchema,
   description: "Portable downloadable deliverable card.",
-  component: ({ props }) => {
-    const safeHref =
-      typeof props.downloadPath === "string" &&
-      props.downloadPath.startsWith("/api/deliverables/")
-        ? props.downloadPath
-        : undefined;
-    return (
-      <div
-        className="ouiDeliverableCard"
-        data-openui-deliverable={props.format}
-      >
-        <div className="ouiDeliverableMain">
-          <strong>{props.title}</strong>
-          <span className="ouiBadge">{props.format.toUpperCase()}</span>
-          {props.metaLabel && <small>{props.metaLabel}</small>}
-          {props.summary && <p>{props.summary}</p>}
-        </div>
-        {safeHref && (
-          <a
-            className="ouiBtn secondary"
-            href={safeHref}
-            download={props.filename || true}
-          >
-            {local("Download", "下载")}
-          </a>
-        )}
-      </div>
-    );
-  },
+  component: ({ props }) => (
+    <DeliverableCardView
+      title={props.title}
+      format={props.format}
+      filename={props.filename}
+      metaLabel={props.metaLabel}
+      summary={props.summary}
+      downloadPath={props.downloadPath}
+      artifactId={props.artifactId}
+      sizeBytes={props.sizeBytes}
+      status={props.status}
+    />
+  ),
 });
 
 const DeliverableGroupComp = defineComponent({
   name: "DeliverableGroup",
   props: DeliverableGroupSchema,
-  description: "Grouped row of DeliverableCard items.",
+  description: "Grouped grid of DeliverableCard items.",
   component: ({ props, renderNode }) => (
     <section className="ouiDeliverableGroup" data-openui-deliverable-group="true">
-      {props.title && <h3 className="ouiSectionTitle">{props.title}</h3>}
-      <div className="ouiStack row gap-sm">
+      {props.title && <h3 className="ouiDeliverableGroupTitle">{props.title}</h3>}
+      <div className="ouiDeliverableGrid">
         {Array.isArray(props.items)
-          ? props.items.map((item, i) => <div key={i}>{renderNode(item)}</div>)
+          ? props.items.map((item, i) => (
+              <div key={i} className="ouiDeliverableGridCell">
+                {renderNode(item)}
+              </div>
+            ))
           : renderNode(props.items)}
       </div>
     </section>

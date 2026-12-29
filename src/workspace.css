@@ -623,6 +623,78 @@ nav .findCmd {
 .sidebarTaskProgress.tone-paused {
   color: #475569;
 }
+.sidebarRoutineDigest {
+  display: block;
+  font-size: 11px;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--accent);
+  font-weight: 500;
+}
+.routineUnreadDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.18);
+  flex: none;
+  margin-left: 4px;
+}
+.routineHeaderBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding-right: 44px;
+}
+.routineStatusPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--edge));
+  background: var(--tint);
+  color: var(--dark);
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s;
+}
+.routineStatusPill:hover {
+  background: color-mix(in srgb, var(--accent) 16%, #ffffff);
+  border-color: color-mix(in srgb, var(--accent) 46%, transparent);
+}
+.routineStatusPill.paused {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #475569;
+}
+.routineStatusPillText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.routineStatusPillHint {
+  color: var(--sub);
+  font-weight: 450;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+.surfaceMenuDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  margin-left: auto;
+  flex: none;
+}
 .sidebarRow:hover > button:first-child,
 .sidebarRow:focus-within > button:first-child,
 .sidebarRow.menuOpen > button:first-child {

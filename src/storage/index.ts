@@ -593,6 +593,27 @@ export class StorageController {
     }
   }
 
+  async reloadServerWorkspace(): Promise<StoredWorkspaceEnvelope | null> {
+    if (this.state.mode !== "server" && !this.state.serverAvailable) {
+      return null;
+    }
+    const baseKey: StorageKey = {
+      scopeId: this.state.scopeId,
+      paId: this.paId,
+      workspaceKey: DEFAULT_WORKSPACE_KEY,
+    };
+    const env = await this.server.loadWorkspace(baseKey);
+    if (env.source !== "server" || !env.exists || !env.workspace) {
+      return null;
+    }
+    this.state.version = env.version;
+    this.state.conflict = false;
+    this.lastSyncedVersion = env.version;
+    this.primeDigests(env);
+    this.emit();
+    return env;
+  }
+
   async probeServer(): Promise<StorageStatus | null> {
     const status = await this.server.checkStatus(this.state.scopeId);
     this.state.serverAvailable = Boolean(status?.available);

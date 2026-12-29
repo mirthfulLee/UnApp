@@ -214,21 +214,92 @@ export function Composer({
     if (!list.length) return;
     const { readDraftAttachment } = await import("./attachmentReader");
     let count = attachmentsRef.current.length;
-    const added: DraftAttachment[] = [];
+    const added: Array<{ attachment: DraftAttachment; file: File | Blob }> = [];
     let firstErr = "";
     for (const file of list) {
       const res = await readDraftAttachment(file, count);
       if (res.ok) {
-        added.push(res.attachment);
+        added.push({ attachment: res.attachment, file });
         count++;
       } else if (!firstErr) {
         firstErr = res.error;
       }
     }
     if (added.length) {
-      setAttachments((prev) => [...prev, ...added]);
+      setAttachments((prev) => [...prev, ...added.map((x) => x.attachment)]);
     }
     setAttachError(firstErr);
+
+    // Server-side structured ingestion for Office/PDF rich documents & CSV/TSV
+    const ingestTargets = added.filter(
+      ({ attachment }) =>
+        attachment.kind === "document" ||
+        attachment.ext === ".csv" ||
+        attachment.ext === ".tsv",
+    );
+    if (ingestTargets.length > 0) {
+      const { ingestDocumentFile } = await import("./deliverablesClient");
+      for (const { attachment, file } of ingestTargets) {
+        const isBinaryDoc = attachment.kind === "document";
+        try {
+          const ingested = await ingestDocumentFile(
+            file,
+            attachment.name,
+            !isBinaryDoc && attachment.textContent !== undefined
+              ? { textOverride: attachment.textContent, mimeType: attachment.mime }
+              : { mimeType: attachment.mime },
+          );
+          const tablesSummary = ingested.tables?.slice(0, 12).map((tbl) => ({
+            name: tbl.name,
+            headers: tbl.headers.slice(0, 40),
+            totalRows: tbl.totalRows,
+            ...(tbl.numericStats?.length
+              ? { numericStats: tbl.numericStats.slice(0, 24) }
+              : {}),
+          }));
+          setAttachments((prev) =>
+            prev.map((item) =>
+              item.id !== attachment.id
+                ? item
+                : {
+                    ...item,
+                    kind: "document",
+                    parsing: false,
+                    docKind: ingested.kind,
+                    pageOrSheetCount: ingested.pageOrSheetCount,
+                    summaryLabel: ingested.summaryLabel,
+                    promptDigest: ingested.promptDigest.slice(0, 8000),
+                    ...(tablesSummary?.length ? { tablesSummary } : {}),
+                    ...(ingested.isLikelyScanned ? { isLikelyScanned: true } : {}),
+                    ...(ingested.warnings?.length
+                      ? { warnings: ingested.warnings }
+                      : {}),
+                    truncated: item.truncated || ingested.truncated,
+                  },
+            ),
+          );
+        } catch (err) {
+          if (isBinaryDoc) {
+            setAttachments((prev) => prev.filter((item) => item.id !== attachment.id));
+            setAttachError(
+              err instanceof Error
+                ? err.message
+                : local(
+                    `Failed to parse "${attachment.name}".`,
+                    `解析文档「${attachment.name}」失败。`,
+                  ),
+            );
+          } else {
+            // For plain CSV/TSV, gracefully retain local textContent if server ingest is offline
+            setAttachments((prev) =>
+              prev.map((item) =>
+                item.id === attachment.id ? { ...item, parsing: false } : item,
+              ),
+            );
+          }
+        }
+      }
+    }
   }
 
   function removeAttachment(id: string) {
@@ -359,8 +430,12 @@ export function Composer({
     : pending.length
       ? queue
       : tr("发送指令");
+  const hasParsingAttachments = attachments.some((a) => a.parsing);
   const canSend =
-    !readOnlyNotice && !paPaused && Boolean(value.trim() || attachments.length > 0);
+    !readOnlyNotice &&
+    !paPaused &&
+    !hasParsingAttachments &&
+    Boolean(value.trim() || attachments.length > 0);
   function dispatchSubmit(once?: "queue" | "interrupt") {
     if (!canSend) return;
     const currentAtts = attachmentsRef.current;
@@ -658,7 +733,7 @@ export function Composer({
           multiple
           hidden
           data-composer-file-input="true"
-          accept="image/png,image/jpeg,image/webp,image/gif,.md,.markdown,.txt,.csv,.tsv,.json,.ts,.tsx,.js,.jsx,.mjs,.py,.rs,.go,.java,.css,.yml,.yaml,.toml,.sql,.log"
+          accept=".pdf,.docx,.xlsx,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation,image/png,image/jpeg,image/webp,image/gif,.md,.markdown,.txt,.csv,.tsv,.json,.ts,.tsx,.js,.jsx,.mjs,.py,.rs,.go,.java,.css,.yml,.yaml,.toml,.sql,.log"
           onChange={(e) => {
             const files = Array.from(e.target.files ?? []);
             e.target.value = "";

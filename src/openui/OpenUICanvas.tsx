@@ -22,6 +22,7 @@ export interface OpenUICanvasProps {
   markdown?: string;
   title?: string;
   paNote?: string;
+  localDir?: string;
   initialState?: OpenUICanvasPersistedState;
   isStreaming?: boolean;
   onStateChange?: (nextState: OpenUICanvasPersistedState) => void;
@@ -46,6 +47,7 @@ export function OpenUICanvas({
   markdown,
   title,
   paNote: _paNote,
+  localDir,
   initialState,
   isStreaming = false,
   onStateChange,
@@ -67,23 +69,28 @@ export function OpenUICanvas({
   const onTaskRunsUpdatedRef = useRef(onTaskRunsUpdated);
   onTaskRunsUpdatedRef.current = onTaskRunsUpdated;
 
+  const handleMutationProposal = useCallback(
+    (proposal: PendingApprovalProposalDto) => {
+      setMutationProposals((prev) =>
+        prev.some((p) => p.proposalId === proposal.proposalId)
+          ? prev
+          : [...prev, proposal],
+      );
+      onTaskRunsUpdatedRef.current?.();
+    },
+    [],
+  );
+
   const toolProvider = useMemo(
     () =>
       createUnAppToolProvider({
         taskId,
-        onMutationProposal: (proposal) => {
-          setMutationProposals((prev) =>
-            prev.some((p) => p.proposalId === proposal.proposalId)
-              ? prev
-              : [...prev, proposal],
-          );
-          onTaskRunsUpdatedRef.current?.();
-        },
+        onMutationProposal: handleMutationProposal,
         onMutationExecuted: () => {
           onTaskRunsUpdatedRef.current?.();
         },
       }),
-    [taskId],
+    [taskId, handleMutationProposal],
   );
 
   const meta = useMemo(
@@ -198,6 +205,10 @@ export function OpenUICanvas({
       <OpenUICanvasProvider
         taskId={taskId}
         rootTitle={meta?.title || title || local("Overview", "总览")}
+        openuiProgram={program}
+        markdown={markdown}
+        localDir={localDir}
+        onMutationProposal={handleMutationProposal}
         initialMood={meta?.mood || "neutral"}
         persistedState={initialState}
         onPersistPatch={handlePersistPatch}

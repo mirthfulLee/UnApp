@@ -464,6 +464,7 @@ export type StreamSession = {
   committedEvolutionMode?: "refine" | "morph";
   committedProactiveSnapshotTitle?: string;
   committedBackendSession?: unknown;
+  committedDetectedRoutine?: unknown;
   errorCode?: string;
   errorMessage?: string;
   abortReason?: string;
@@ -1062,6 +1063,8 @@ export function applyStreamEvent(
         session.committedProactiveSnapshotTitle = event.proactiveSnapshotTitle;
       if (event.backendSession !== undefined)
         session.committedBackendSession = event.backendSession;
+      if (event.detectedRoutine !== undefined)
+        session.committedDetectedRoutine = event.detectedRoutine;
       return { accepted: true, event };
     case "abort":
       session.status = "aborted";

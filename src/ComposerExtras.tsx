@@ -8,7 +8,17 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { Check, FileText, FolderOpen, Pencil, Play, Settings, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  FileText,
+  FolderOpen,
+  LoaderCircle,
+  Pencil,
+  Play,
+  Settings,
+  X,
+} from "lucide-react";
 import { getLanguage, local } from "./i18n";
 import type { DraftAttachment } from "./attachments";
 import type { Job } from "./queue";
@@ -148,48 +158,105 @@ export function ComposerAttachTray({
           </button>
         </div>
       )}
-      {attachments.map((att) => (
-        <div
-          key={att.id}
-          className="attachChip"
-          data-attachment-item={att.name}
-          data-attachment-kind={att.kind}
-        >
-          {att.kind === "image" && att.objectUrl ? (
-            <img
-              className="attThumb"
-              src={att.objectUrl}
-              alt={att.name}
-              data-attachment-thumb="true"
-            />
-          ) : (
-            <span className="attIcon">
-              <FileText size={16} />
-            </span>
-          )}
-          <div className="attMeta">
-            <strong title={att.name}>{att.name}</strong>
-            <small>
-              {att.width && att.height ? `${att.width}×${att.height} · ` : ""}
-              {formatBytes(att.size)}
-              {att.truncated && (
-                <span className="attTruncated" data-attachment-truncated="true">
-                  {" · "}
-                  {local("truncated", "已截断")}
-                </span>
-              )}
-            </small>
-          </div>
-          <button
-            type="button"
-            className="attRemove"
-            aria-label={local("Remove ", "移除 ") + att.name}
-            onClick={() => onRemoveAttachment(att.id)}
+      {attachments.map((att) => {
+        const badgeText =
+          att.docKind &&
+          ["pdf", "docx", "xlsx", "pptx", "csv", "tsv"].includes(att.docKind)
+            ? att.docKind.toUpperCase()
+            : att.ext && [".pdf", ".docx", ".xlsx", ".pptx", ".csv", ".tsv"].includes(att.ext)
+              ? att.ext.slice(1).toUpperCase()
+              : undefined;
+        const warnTooltip = [
+          ...(att.isLikelyScanned
+            ? [
+                local(
+                  "This PDF looks like a scanned image — extracted text may be partial.",
+                  "该 PDF 可能是扫描件，文本提取可能不完整。",
+                ),
+              ]
+            : []),
+          ...(att.warnings ?? []),
+        ].join(" ");
+
+        return (
+          <div
+            key={att.id}
+            className={
+              "attachChip" +
+              (att.parsing ? " parsing" : "") +
+              (badgeText ? ` docFmt-${badgeText.toLowerCase()}` : "")
+            }
+            data-attachment-item={att.name}
+            data-attachment-kind={att.kind}
+            data-attachment-parsing={att.parsing ? "true" : undefined}
           >
-            <X size={13} />
-          </button>
-        </div>
-      ))}
+            {att.kind === "image" && att.objectUrl ? (
+              <img
+                className="attThumb"
+                src={att.objectUrl}
+                alt={att.name}
+                data-attachment-thumb="true"
+              />
+            ) : att.parsing ? (
+              <span className="attIcon">
+                <LoaderCircle size={15} className="spin" />
+              </span>
+            ) : badgeText ? (
+              <span
+                className={`attFormatBadge fmt-${badgeText.toLowerCase()}`}
+                data-attachment-badge={badgeText}
+              >
+                {badgeText}
+              </span>
+            ) : (
+              <span className="attIcon">
+                <FileText size={16} />
+              </span>
+            )}
+            <div className="attMeta">
+              <strong title={att.name}>{att.name}</strong>
+              <small data-attachment-summary="">
+                {att.parsing ? (
+                  local("Parsing document…", "正在解析文档…")
+                ) : (
+                  <>
+                    {att.summaryLabel
+                      ? `${att.summaryLabel} · `
+                      : att.width && att.height
+                        ? `${att.width}×${att.height} · `
+                        : ""}
+                    {formatBytes(att.size)}
+                    {att.truncated && (
+                      <span className="attTruncated" data-attachment-truncated="true">
+                        {" · "}
+                        {local("truncated", "已截断")}
+                      </span>
+                    )}
+                  </>
+                )}
+              </small>
+            </div>
+            {!att.parsing && warnTooltip && (
+              <span
+                className="attWarnIcon"
+                title={warnTooltip}
+                aria-label={warnTooltip}
+                data-attachment-warning="true"
+              >
+                <AlertTriangle size={13} />
+              </span>
+            )}
+            <button
+              type="button"
+              className="attRemove"
+              aria-label={local("Remove ", "移除 ") + att.name}
+              onClick={() => onRemoveAttachment(att.id)}
+            >
+              <X size={13} />
+            </button>
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -13,6 +13,7 @@ import {
   CalendarClock,
   ClipboardList,
   Ellipsis,
+  Eye,
   GitFork,
   Library,
   ListChecks,
@@ -59,6 +60,43 @@ import {
   triggerGlobalComputerUseEmergencyStop,
   type ComputerUseSessionDto,
 } from "./computerUseClient";
+import type { TaskRoutine } from "./routines";
+
+const ROUTINE_DOW_EN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+const ROUTINE_DOW_ZH = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"] as const;
+
+function formatRoutinePillLabel(routine: TaskRoutine, locale: "en" | "zh"): string {
+  if (!routine.enabled) {
+    return locale === "zh" ? "已暂停" : "Paused";
+  }
+  const c = routine.cadence;
+  let base: string;
+  if (c.kind === "interval_hours") {
+    base =
+      locale === "zh"
+        ? c.hours === 1
+          ? "每小时"
+          : `每 ${c.hours} 小时`
+        : c.hours === 1
+          ? "Every hour"
+          : `Every ${c.hours} hours`;
+  } else if (c.kind === "daily") {
+    base = locale === "zh" ? `每天 ${c.time}` : `Daily at ${c.time}`;
+  } else if (c.kind === "weekdays") {
+    base = locale === "zh" ? `每个工作日 ${c.time}` : `Weekdays at ${c.time}`;
+  } else {
+    const dow = Math.max(0, Math.min(6, Math.trunc(c.dayOfWeek)));
+    base =
+      locale === "zh"
+        ? `每${ROUTINE_DOW_ZH[dow]} ${c.time}`
+        : `Every ${ROUTINE_DOW_EN[dow]} at ${c.time}`;
+  }
+  if (routine.condition?.trim()) {
+    return locale === "zh" ? `${base}监控` : `${base} watch`;
+  }
+  return base;
+}
+
 import { Hotkeys, hint, type Action } from "./Commands";
 import {
   archive,
@@ -423,6 +461,10 @@ export function App() {
   const [splitRatio, setSplitRatio] = useState(0.5);
   const [mobileSplitTab, setMobileSplitTab] = useState<"left" | "right">("left");
   const [shareNotice, setShareNotice] = useState("");
+  const [shareExportTarget, setShareExportTarget] = useState<{
+    task: Task;
+    snapshotName?: string;
+  } | null>(null);
   const [crossAppStack, setCrossAppStack] = useState<CrossAppEntry[]>([]);
   const pendingCrossAppScroll = useRef<number | null>(null);
   const paneRouteHandlesRef = useRef<{
@@ -871,6 +913,132 @@ export function App() {
     };
   }, [agent]);
 
+  // R80: Live `/api/routines/events` SSE subscription for background living-canvas updates
+  const goRef = useRef<(id: string, preservePreview?: boolean) => void>(() => {});
+  const applyServerTaskInPlace = useCallback(
+    (incomingTask: Task) => {
+      const currentWs = agent.state as Workspace;
+      if (!currentWs || !Array.isArray(currentWs.tasks)) return;
+      const idx = currentWs.tasks.findIndex((t) => t.id === incomingTask.id);
+      if (idx < 0) return;
+      const next = structuredClone(currentWs);
+      next.tasks[idx] = structuredClone(incomingTask);
+      hydratedWorkspaceRef.current = next;
+      lastServerPersistedRef.current = next;
+      storageController.markWorkspaceSynced(next);
+      agent.setState(next);
+    },
+    [agent],
+  );
+  const applyRoutineMetaInPlace = useCallback(
+    (taskId: string, routine: TaskRoutine | null) => {
+      const currentWs = agent.state as Workspace;
+      if (!currentWs || !Array.isArray(currentWs.tasks)) return;
+      const idx = currentWs.tasks.findIndex((t) => t.id === taskId);
+      if (idx < 0) return;
+      const next = structuredClone(currentWs);
+      if (routine) next.tasks[idx].routine = structuredClone(routine);
+      else delete next.tasks[idx].routine;
+      hydratedWorkspaceRef.current = next;
+      lastServerPersistedRef.current = next;
+      storageController.markWorkspaceSynced(next);
+      agent.setState(next);
+    },
+    [agent],
+  );
+  const ackRoutineIfUnread = useCallback(
+    (targetTaskId: string) => {
+      const currentWs = agent.state as Workspace;
+      const target = currentWs?.tasks?.find((t) => t.id === targetTaskId);
+      if (!target?.routine?.unreadUpdate) return;
+      applyRoutineMetaInPlace(targetTaskId, {
+        ...target.routine,
+        unreadUpdate: false,
+      });
+      void import("./routinesClient")
+        .then((m) => m.ackTaskRoutineUpdate(targetTaskId))
+        .then(() => storageController.reloadServerWorkspace())
+        .catch(() => {
+          /* ignore offline ack errors */
+        });
+    },
+    [agent, applyRoutineMetaInPlace],
+  );
+
+  const hasAnyRoutine = s.tasks.some((t) => Boolean(t.routine));
+
+  useEffect(() => {
+    if (authLocked || companionLocked || !hasAnyRoutine) return;
+    let disposed = false;
+    let unsubSse: (() => void) | null = null;
+    void import("./routinesClient").then(({ subscribeRoutineEvents }) => {
+      if (disposed) return;
+      unsubSse = subscribeRoutineEvents((ev) => {
+        if (disposed) return;
+        if (ev.outcome === "updated") {
+          void storageController
+            .reloadServerWorkspace()
+            .then((env) => {
+              if (disposed) return;
+              const freshTask = env?.workspace?.tasks?.find(
+                (t) => t.id === ev.taskId,
+              );
+              if (freshTask) {
+                applyServerTaskInPlace(freshTask);
+              } else {
+                applyRoutineMetaInPlace(ev.taskId, ev.routine);
+              }
+            })
+            .catch(() => {
+              applyRoutineMetaInPlace(ev.taskId, ev.routine);
+            });
+        } else {
+          applyRoutineMetaInPlace(ev.taskId, ev.routine);
+          void storageController.reloadServerWorkspace().catch(() => {});
+        }
+        if (
+          ev.shouldNotify &&
+          typeof Notification !== "undefined" &&
+          Notification.permission === "granted"
+        ) {
+          try {
+            const notif = new Notification(ev.taskTitle || "UnApp", {
+              body:
+                ev.digest ||
+                local(
+                  "Your living canvas has a new update.",
+                  "你的画布已有新变化并自动更新。",
+                ),
+            });
+            notif.onclick = () => {
+              try {
+                window.focus();
+              } catch {
+                /* ignore */
+              }
+              goRef.current(ev.taskId);
+              notif.close();
+            };
+          } catch {
+            /* ignore Notification API failure */
+          }
+        }
+      });
+    });
+    return () => {
+      disposed = true;
+      unsubSse?.();
+    };
+  }, [
+    authLocked,
+    companionLocked,
+    hasAnyRoutine,
+    storageState.scopeId,
+    team.me.id,
+    applyServerTaskInPlace,
+    applyRoutineMetaInPlace,
+  ]);
+
   useEffect(() => {
     if (!companionMode || companionLocked) return;
     let cancelled = false;
@@ -1193,6 +1361,7 @@ export function App() {
     update((next) => {
       openTask(next, id);
     });
+    ackRoutineIfUnread(id);
     if (pinUnread[id]) {
       void loadPinnedRefresh().then((mod) => {
         update((next) => {
@@ -1451,17 +1620,48 @@ export function App() {
     window.addEventListener("pointerup", onUp);
   }
 
+  function showExportNotice(message: string) {
+    setShareNotice(message);
+    setTimeout(() => {
+      setShareNotice((cur) => (cur === message ? "" : cur));
+    }, 3200);
+  }
+
+  function openShareExport(targetTask: Task, snapshotName?: string) {
+    setShareExportTarget({ task: targetTask, snapshotName });
+    show("shareExport");
+  }
+
   async function handleShareTask(targetTask: Task, snapshotName?: string) {
     const mod = await loadShareSnapshot();
     const { filename } = mod.downloadShareSnapshotHtml(targetTask, {
       snapshotName,
     });
-    setShareNotice(
+    showExportNotice(
       local(`Exported ${filename}`, `已导出独立网页：${filename}`),
     );
-    setTimeout(() => {
-      setShareNotice((cur) => (cur.includes(filename) ? "" : cur));
-    }, 3200);
+  }
+
+  function handleRoutineSaved(taskId: string, routine: TaskRoutine | null) {
+    if (storageController.snapshot.mode === "server") {
+      applyRoutineMetaInPlace(taskId, routine);
+      void storageController.reloadServerWorkspace().catch(() => {});
+    } else {
+      update((n) => {
+        const cur = n.tasks.find((x) => x.id === taskId);
+        if (!cur) return;
+        if (routine) cur.routine = routine;
+        else delete cur.routine;
+      });
+    }
+  }
+
+  function handleRoutineTaskUpdated(updatedTask: Task, routine: TaskRoutine) {
+    const merged: Task = { ...updatedTask, routine };
+    applyServerTaskInPlace(merged);
+    if (storageController.snapshot.mode === "server") {
+      void storageController.reloadServerWorkspace().catch(() => {});
+    }
   }
 
   function handleOpenWorkspaceTask(
@@ -1893,12 +2093,22 @@ export function App() {
         ]
       : []),
     {
+      id: "routine",
+      label: local("Auto-update…", "自动更新…"),
+      disabled: !task,
+      run: () => {
+        if (!task) return;
+        setModalTaskId(task.id);
+        show("routine");
+      },
+    },
+    {
       id: "share",
       label: local("Share", "分享"),
       disabled: !leftRenderedTask,
       run: () => {
         if (leftRenderedTask) {
-          void handleShareTask(
+          openShareExport(
             leftRenderedTask,
             enableSnapshots && activeLeftCheckpoint
               ? getCheckpointSnapshotName(activeLeftCheckpoint)
@@ -2000,6 +2210,7 @@ export function App() {
       : []),
   ];
   const registry = new Map(actions.map((a) => [a.id, a]));
+  goRef.current = go;
   const desktopActionRef = useRef<(action: string) => void>(() => {});
   desktopActionRef.current = (action: string) => {
     if (action === "new-papp") {
@@ -2082,6 +2293,15 @@ export function App() {
       startedAt: rowStartedAt,
       now: sidebarNow,
     });
+    const hasRoutineUnread = Boolean(t.routine?.unreadUpdate);
+    const routineDigestText = hasRoutineUnread
+      ? t.routine?.lastChangeDigest?.trim()
+        ? local(
+            `Updated · ${t.routine.lastChangeDigest.trim()}`,
+            `刚刚更新 · ${t.routine.lastChangeDigest.trim()}`,
+          )
+        : local("Just updated", "刚刚更新")
+      : undefined;
     const mainButton = (
       <button
         key={t.archived && !isPin ? t.id : undefined}
@@ -2091,6 +2311,7 @@ export function App() {
         data-papp-running={isRowRunning ? "true" : undefined}
         data-papp-building={isRowBuilding ? "true" : undefined}
         data-task-waiting-approval={hasPendingApproval ? "true" : undefined}
+        data-routine-has-unread={hasRoutineUnread ? "true" : undefined}
         onClick={t.archived && !t.pin ? () => go(t.id) : command(t.id).run}
       >
         {isRowRunning ? <LoaderCircle className="spin" /> : <Icon />}
@@ -2105,8 +2326,27 @@ export function App() {
               {rowMicroStatus.text}
             </span>
           </span>
+        ) : routineDigestText ? (
+          <span className="sidebarRowLabelCol">
+            <span className="sidebarRowTitle">{displayName(t)}</span>
+            <span
+              className="sidebarRoutineDigest"
+              data-routine-digest={t.id}
+            >
+              {routineDigestText}
+            </span>
+          </span>
         ) : (
           <span>{displayName(t)}</span>
+        )}
+        {hasRoutineUnread && (
+          <span
+            className="routineUnreadDot"
+            data-routine-unread={t.id}
+            role="status"
+            aria-label={routineDigestText}
+            title={routineDigestText}
+          />
         )}
         {isPin && (
           <Pin
@@ -2594,6 +2834,7 @@ export function App() {
             markdown={surfaceTask.markdown}
             title={surfaceTask.title}
             paNote={surfaceTask.paNote}
+            localDir={surfaceTask.localDir || effectiveLocalDir}
             initialState={surfaceTask.openuiState}
             isStreaming={false}
             onStateChange={(nextState) => {
@@ -3060,6 +3301,11 @@ export function App() {
                             pinLabel={pinLabel}
                             pinDisabled={command("pin").disabled}
                             onPin={command("pin").run}
+                            hasRoutine={Boolean(task.routine?.enabled)}
+                            onRoutine={() => {
+                              setModalTaskId(task.id);
+                              show("routine");
+                            }}
                             bookmarkCount={taskSnapshots.length}
                             onBookmarks={() => {
                               setModalTaskId(task.id);
@@ -3098,7 +3344,7 @@ export function App() {
                               })
                             }
                             onShare={() =>
-                              void handleShareTask(
+                              openShareExport(
                                 leftRenderedTask,
                                 enableSnapshots && activeLeftCheckpoint
                                   ? getCheckpointSnapshotName(activeLeftCheckpoint)
@@ -3122,6 +3368,56 @@ export function App() {
                           />
                         </Suspense>
                       )}
+                      {(() => {
+                        const activeRoutine =
+                          "routine" in leftRenderedTask
+                            ? leftRenderedTask.routine
+                            : task?.routine;
+                        if (!activeRoutine) return null;
+                        return (
+                          <div className="routineHeaderBar">
+                            <button
+                              type="button"
+                              className={
+                                "routineStatusPill" +
+                                (activeRoutine.enabled ? "" : " paused")
+                              }
+                              data-testid="routine-status-pill"
+                              data-routine-enabled={String(activeRoutine.enabled)}
+                              title={
+                                activeRoutine.lastChangeDigest ||
+                                activeRoutine.condition ||
+                                local("Configure auto-update", "设置自动更新")
+                              }
+                              onClick={() => {
+                                if (!task) return;
+                                setModalTaskId(task.id);
+                                show("routine");
+                              }}
+                            >
+                              {!activeRoutine.enabled ? (
+                                <Pause size={12} />
+                              ) : activeRoutine.condition ? (
+                                <Eye size={12} />
+                              ) : (
+                                <RefreshCw size={12} />
+                              )}
+                              <span className="routineStatusPillText">
+                                {formatRoutinePillLabel(
+                                  activeRoutine,
+                                  getLanguage() === "zh" ? "zh" : "en",
+                                )}
+                              </span>
+                              {activeRoutine.condition &&
+                                activeRoutine.enabled && (
+                                  <span className="routineStatusPillHint">
+                                    · {activeRoutine.condition}
+                                  </span>
+                                )}
+                            </button>
+                          </div>
+                        );
+                      })()}
                       {(task?.forkedFrom ||
                         (enableSnapshots &&
                           (activePaAutoSnapshot || taskSnapshots.length > 0)) ||
@@ -3738,6 +4034,11 @@ export function App() {
             handleOpenBookmark={handleOpenBookmark}
             handleForkTask={handleForkTask}
             handleShareTask={handleShareTask}
+            shareExportTarget={shareExportTarget}
+            openShareExport={openShareExport}
+            onExportNotice={showExportNotice}
+            onRoutineSaved={handleRoutineSaved}
+            onRoutineTaskUpdated={handleRoutineTaskUpdated}
             handleOpenInSplit={handleOpenInSplit}
             onRuntimeUpdated={(snap: RuntimeSettingsSnapshot) => {
               setStatusTick((n) => n + 1);

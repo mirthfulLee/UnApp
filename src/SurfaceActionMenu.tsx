@@ -13,6 +13,7 @@ import {
   PanelsTopLeft,
   Pin,
   PinOff,
+  RefreshCw,
   Share2,
   SquarePen,
   Trash2,
@@ -35,6 +36,8 @@ export type SurfaceActionMenuProps = {
   pinLabel: string;
   pinDisabled?: boolean;
   onPin: () => void;
+  hasRoutine?: boolean;
+  onRoutine?: () => void;
   bookmarkCount: number;
   onBookmarks: () => void;
   onTranscript?: () => void;
@@ -66,6 +69,8 @@ export function SurfaceActionMenu({
   pinLabel,
   pinDisabled,
   onPin,
+  hasRoutine = false,
+  onRoutine,
   bookmarkCount,
   onBookmarks,
   onTranscript,
@@ -165,6 +170,19 @@ export function SurfaceActionMenu({
                 {isPinned ? <PinOff size={15} /> : <Pin size={15} />}
                 <span>{pinLabel}</span>
               </button>
+              {onRoutine && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="surfaceMenuItem"
+                  data-surface-routine=""
+                  onClick={() => runAndClose(onRoutine)}
+                >
+                  <RefreshCw size={15} />
+                  <span>{local("Auto-update…", "自动更新…")}</span>
+                  {hasRoutine && <b className="surfaceMenuDot" aria-hidden="true" />}
+                </button>
+              )}
               <button
                 type="button"
                 role="menuitem"

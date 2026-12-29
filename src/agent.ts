@@ -48,6 +48,7 @@ import {
   type CanvasTask,
   type Workspace,
 } from "./model.ts";
+import type { ExtractedRoutineIntent } from "./routines.ts";
 import { localGoal } from "./services.ts";
 import { migrate } from "./scenes.ts";
 import { buildProvisionalMini, tree, type Mini } from "./studio.ts";
@@ -242,6 +243,7 @@ function applyStreamFinalization(
 export class LocalAgent extends AbstractAgent {
   modelPatch?: import("./studioPatch.ts").PatchIntent;
   evolutionMeta?: EvolutionMeta;
+  detectedRoutine?: ExtractedRoutineIntent;
   onWaiting?: () => void;
   onStreamPreview?: (preview: StreamPreviewState | null) => void;
   onStreamProgress?: (label: string | null, stage?: string) => void;
@@ -611,6 +613,7 @@ export class LocalAgent extends AbstractAgent {
               paNote?: string;
               evolutionMeta?: EvolutionMeta;
               backendSession?: BackendSessionRef;
+              detectedRoutine?: ExtractedRoutineIntent;
               surfaceId?: string;
               finalized?: StreamFinalized;
               lastProvisional?: Mini;
@@ -891,6 +894,39 @@ export class LocalAgent extends AbstractAgent {
             );
             if (parsedSess.success) committedBackendSession = parsedSess.data;
           }
+          let committedDetectedRoutine: ExtractedRoutineIntent | undefined;
+          if (
+            session.committedDetectedRoutine &&
+            typeof session.committedDetectedRoutine === "object"
+          ) {
+            const dr = session.committedDetectedRoutine as Record<string, unknown>;
+            if (
+              dr.action === "pause" ||
+              dr.action === "resume" ||
+              dr.action === "cancel"
+            ) {
+              committedDetectedRoutine = { action: dr.action };
+            } else if (dr.action === "configure" && dr.cadence) {
+              const { routineCadenceSchema } = await import("./routines.ts");
+              const cad = routineCadenceSchema.safeParse(dr.cadence);
+              if (cad.success) {
+                committedDetectedRoutine = {
+                  action: "configure",
+                  cadence: cad.data,
+                  ...(typeof dr.condition === "string" && dr.condition.trim()
+                    ? { condition: dr.condition.trim() }
+                    : {}),
+                  ...(typeof dr.timezone === "string" && dr.timezone.trim()
+                    ? { timezone: dr.timezone.trim() }
+                    : {}),
+                  intentPrompt:
+                    typeof dr.intentPrompt === "string" && dr.intentPrompt.trim()
+                      ? dr.intentPrompt.trim()
+                      : text.trim().slice(0, 400),
+                };
+              }
+            }
+          }
           const rawCommitQ =
             session.committedPaQuestions ??
             session.draft.paQuestions ??
@@ -941,6 +977,9 @@ export class LocalAgent extends AbstractAgent {
               ...(committedEvolution ? { evolutionMeta: committedEvolution } : {}),
               ...(committedBackendSession
                 ? { backendSession: committedBackendSession }
+                : {}),
+              ...(committedDetectedRoutine
+                ? { detectedRoutine: committedDetectedRoutine }
                 : {}),
               surfaceId,
             };
@@ -1190,6 +1229,7 @@ export class LocalAgent extends AbstractAgent {
             paNoteData = res.paNote;
             returnedBackendSession = res.backendSession;
             this.evolutionMeta = res.evolutionMeta;
+            this.detectedRoutine = res.detectedRoutine;
             streamedSurfaceId = res.surfaceId;
             streamedFinalized = res.finalized;
             streamedProvisional = res.lastProvisional;

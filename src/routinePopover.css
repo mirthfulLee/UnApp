@@ -1,0 +1,201 @@
+.routineDialogBody {
+  display: grid;
+  gap: 14px;
+  min-width: min(420px, calc(100vw - 56px));
+  max-width: 100%;
+}
+
+.routineDialogSub {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--sub);
+}
+
+.routineStatusBanner {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--tint);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.routineStatusTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.routineStatusTop small {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--sub);
+}
+
+.routineStatusChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--dark);
+}
+
+.routineStatusMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.routineStatusDigest {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.routineSection {
+  display: grid;
+  gap: 7px;
+}
+
+.routineLabel {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.routineChipRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.routineChip {
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--edge);
+  background: #ffffff;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+
+.routineChip:hover {
+  background: #f4f7f6;
+}
+
+.routineChip.on {
+  background: var(--tint);
+  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+  color: var(--dark);
+  font-weight: 600;
+}
+
+.routineTimeRow {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 12px;
+}
+
+.routineTimeInput {
+  width: 132px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--edge);
+  background: #ffffff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13.5px;
+}
+
+.routineConditionInput {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--edge);
+  background: #ffffff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+
+.routineConditionInput:focus,
+.routineTimeInput:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.routineFeedback {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.routineFeedback.tone-ok {
+  background: #edf8f3;
+  color: #166534;
+  border: 1px solid rgba(22, 163, 74, 0.25);
+}
+
+.routineFeedback.tone-neutral {
+  background: #f4f7f6;
+  color: var(--ink);
+  border: 1px solid var(--edge);
+}
+
+.routineFeedback.tone-error {
+  background: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+}
+
+.routineFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.routineFooterLeft,
+.routineFooterRight {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.routineCheckBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.routineOffLink {
+  border: 0;
+  background: transparent;
+  color: #b42318;
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.routineOffLink:hover {
+  background: #fdecec;
+}

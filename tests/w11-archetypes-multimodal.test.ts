@@ -222,12 +222,24 @@ test("Composer attachment validation enforces image size/count/type caps, 64KB t
   });
   assert.equal(tooBig.ok, false);
 
-  // Blocked HTML, SVG, EXE, PDF rejected
+  // Supported rich Office & PDF documents (R81)
+  for (const doc of [
+    { name: "report.pdf", type: "application/pdf", size: 2048 },
+    { name: "brief.docx", type: "", size: 4096 },
+    { name: "budget.xlsx", type: "", size: 8192 },
+    { name: "slides.pptx", type: "", size: 16384 },
+  ]) {
+    const res = classifyAttachmentFile(doc);
+    assert.equal(res.ok, true, `Should accept ${doc.name}`);
+    if (res.ok) assert.equal(res.kind, "document");
+  }
+
+  // Blocked HTML, SVG, EXE, shell scripts rejected
   for (const bad of [
     { name: "evil.html", type: "text/html", size: 100 },
     { name: "vector.svg", type: "image/svg+xml", size: 100 },
     { name: "payload.exe", type: "application/octet-stream", size: 100 },
-    { name: "doc.pdf", type: "application/pdf", size: 100 },
+    { name: "run.sh", type: "application/x-sh", size: 100 },
   ]) {
     assert.equal(classifyAttachmentFile(bad).ok, false, `Should reject ${bad.name}`);
   }
