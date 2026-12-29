@@ -140,6 +140,39 @@ const CODING_SESSION_SEND_RE =
 const CODING_SESSION_CONTROL_RE =
   /^\/api\/coding-sessions\/([a-zA-Z0-9_.:-]{4,80})\/control$/;
 
+const PA_DETAIL_RE = /^\/api\/pas\/([a-zA-Z0-9._-]{1,64})$/;
+const PA_RESET_PRESET_RE = /^\/api\/pas\/([a-zA-Z0-9._-]{1,64})\/reset-preset$/;
+
+export function isPaPresetsApiUrl(url?: string): boolean {
+  if (!url || url.length > 512) return false;
+  const [path, query] = url.split("?");
+  if (path === "/api/pa-presets" || path === "/api/pas") {
+    return !query || /^[a-zA-Z0-9_=%&.:-]+$/.test(query);
+  }
+  if (PA_DETAIL_RE.test(path)) {
+    return !query || /^[a-zA-Z0-9_=%&.:-]+$/.test(query);
+  }
+  if (PA_RESET_PRESET_RE.test(path)) {
+    return !query || /^[a-zA-Z0-9_=%&.:-]+$/.test(query);
+  }
+  return false;
+}
+
+export function extractPaPresetsRoute(url?: string): {
+  kind: "presets" | "collection" | "detail" | "reset-preset";
+  paId?: string;
+} | null {
+  if (!url) return null;
+  const path = url.split("?")[0];
+  if (path === "/api/pa-presets") return { kind: "presets" };
+  if (path === "/api/pas") return { kind: "collection" };
+  let m = path.match(PA_RESET_PRESET_RE);
+  if (m) return { kind: "reset-preset", paId: m[1] };
+  m = path.match(PA_DETAIL_RE);
+  if (m) return { kind: "detail", paId: m[1] };
+  return null;
+}
+
 export function isCodingSessionsApiUrl(url?: string): boolean {
   if (!url || url.length > 1024) return false;
   const [path, query] = url.split("?");
@@ -753,6 +786,39 @@ export function allowedCodingSessionsApi(
     (route.kind === "collection" ||
       route.kind === "send" ||
       route.kind === "control")
+  ) {
+    return sameOriginJsonPost(req.headers, maxBytes, env, opts);
+  }
+  return false;
+}
+
+export function allowedPaPresetsApi(
+  req: Pick<IncomingMessage, "url" | "method" | "headers">,
+  env: NodeJS.ProcessEnv = process.env,
+  opts?: HttpGuardOptions,
+): boolean {
+  if (
+    !isPaPresetsApiUrl(req.url) ||
+    !isAllowedRequestHost(req.headers.host, env, opts)
+  ) {
+    return false;
+  }
+  const route = extractPaPresetsRoute(req.url);
+  if (!route) return false;
+  if (
+    req.method === "GET" &&
+    (route.kind === "presets" ||
+      route.kind === "collection" ||
+      route.kind === "detail")
+  ) {
+    return sameOriginReadGuard(req.headers, env, opts);
+  }
+  if (req.method === "DELETE" && route.kind === "detail") {
+    return sameOriginReadGuard(req.headers, env, opts);
+  }
+  if (
+    req.method === "POST" &&
+    (route.kind === "collection" || route.kind === "reset-preset")
   ) {
     return sameOriginJsonPost(req.headers, maxBytes, env, opts);
   }

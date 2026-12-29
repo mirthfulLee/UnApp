@@ -412,6 +412,13 @@ export const command = z.strictObject({
     })
     .optional(),
   provider: z.enum(providers),
+  paId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .regex(/^[a-zA-Z0-9._-]+$/)
+    .optional(),
   pappId: z
     .string()
     .trim()

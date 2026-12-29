@@ -121,6 +121,7 @@ import {
   allowedComputerUseApi,
   allowedDeliverablesApi,
   allowedDocumentsApi,
+  allowedPaPresetsApi,
   allowedPlugins,
   allowedRoutinesApi,
   allowedRuntimeSettings,
@@ -133,6 +134,7 @@ import {
   extractComputerUseFrameId,
   extractComputerUseSessionId,
   extractDeliverableIdFromUrl,
+  extractPaPresetsRoute,
   extractRoutineRouteFromUrl,
   extractTaskApprovalProposalId,
   extractTaskRunControlId,
@@ -148,6 +150,7 @@ import {
   isDesktopHostOnlyApiUrl,
   isDocumentsApiUrl,
   isMediaImageUrl,
+  isPaPresetsApiUrl,
   isPluginsUrl,
   isPublicCompanionHandshakeUrl,
   isRoutinesApiUrl,
@@ -166,6 +169,16 @@ import {
   type HttpGuardOptions,
 } from "./http.ts";
 import { getWorkspaceDb } from "./workspaceDb.ts";
+import {
+  buildPaPresetApiPayload,
+  compilePaHarnessPromptFragment,
+  loadPersistedPaSeedRecord,
+  PaSecurityKernelError,
+  resetAndPersistPa,
+  seedAndPersistPa,
+  setActivePaSeedResolver,
+} from "./paPresets/index.ts";
+import { HarnessKernelError } from "../src/harness/index.ts";
 import {
   detectOpenUIEvolutionMode,
   extractOpenUIMeta,
@@ -2605,6 +2618,222 @@ export const privateBridge: Plugin = {
       }
     }
 
+    setActivePaSeedResolver((paId, scopeId) => {
+      try {
+        return loadPersistedPaSeedRecord(getWorkspaceDb(), paId, scopeId);
+      } catch {
+        return undefined;
+      }
+    });
+
+    async function handlePaPresetsRoute(
+      req: IncomingMessage,
+      res: ServerResponse,
+      unifiedScope: string | null,
+      opts?: { isRemoteCompanion?: boolean; httpOpts?: HttpGuardOptions },
+    ) {
+      if (
+        !remoteAllowed(req, opts?.isRemoteCompanion) ||
+        !allowedPaPresetsApi(req, process.env, opts?.httpOpts)
+      ) {
+        return send(res, { error: "input" }, 403);
+      }
+      if (
+        !opts?.isRemoteCompanion &&
+        isAccessAuthRequired() &&
+        !accessAuth.isAuthenticated(req)
+      ) {
+        return send(res, { error: "unauthorized", authRequired: true }, 401);
+      }
+      res.setHeader("X-Unapp-Usage", "none");
+
+      try {
+        const parsedUrl = new URL(req.url!, "http://127.0.0.1:4217");
+        const route = extractPaPresetsRoute(req.url);
+        if (!route) {
+          return send(res, { ok: false, error: "not_found" }, 404);
+        }
+        const qs = (k: string) => parsedUrl.searchParams.get(k)?.trim() || undefined;
+        const reqLang =
+          qs("lang") ||
+          (typeof req.headers["x-unapp-language"] === "string"
+            ? req.headers["x-unapp-language"]
+            : undefined);
+
+        if (route.kind === "presets" && req.method === "GET") {
+          return send(res, buildPaPresetApiPayload(reqLang));
+        }
+
+        const db = getWorkspaceDb();
+        const scopeId = resolveScopeOverride(qs("scope"), unifiedScope);
+
+        if (route.kind === "collection" && req.method === "GET") {
+          const items = db.listPaSeedRecords(scopeId);
+          return send(res, {
+            ok: true,
+            count: items.length,
+            pas: items.map((item) => ({
+              paId: item.paId,
+              presetId: item.presetId,
+              updatedAt: item.updatedAt,
+              record: item.record,
+            })),
+          });
+        }
+
+        if (route.kind === "detail" && req.method === "GET") {
+          const paId = decodeURIComponent(route.paId!);
+          const record = loadPersistedPaSeedRecord(db, paId, scopeId);
+          if (!record) {
+            return send(res, {
+              ok: true,
+              paId,
+              seeded: false,
+              record: null,
+              compiled: null,
+            });
+          }
+          const compiled = compilePaHarnessPromptFragment(
+            record,
+            reqLang ?? record.locale,
+          );
+          return send(res, {
+            ok: true,
+            paId,
+            seeded: true,
+            record,
+            compiled,
+          });
+        }
+
+        if (route.kind === "detail" && req.method === "DELETE") {
+          const paId = decodeURIComponent(route.paId!);
+          const deleted = db.deletePaSeedRecord({ scopeId, paId });
+          return send(res, deleted);
+        }
+
+        const body = JSON.parse(await readBody(req, maxBytes)) as Record<
+          string,
+          unknown
+        >;
+        const bodyScopeId = resolveScopeOverride(
+          optStr(body.scopeId) ?? qs("scope"),
+          unifiedScope,
+        );
+
+        if (route.kind === "collection" && req.method === "POST") {
+          const paId = optStr(body.paId) ?? optStr(body.id);
+          if (!paId) {
+            return send(
+              res,
+              { ok: false, error: "validation_error", detail: "Missing paId" },
+              400,
+            );
+          }
+          const presetId =
+            typeof body.presetId === "string" && body.presetId.trim()
+              ? body.presetId.trim()
+              : undefined;
+          const overrides: Record<string, unknown> =
+            body.overrides && typeof body.overrides === "object"
+              ? { ...(body.overrides as Record<string, unknown>) }
+              : {};
+          if (typeof body.locale === "string" && body.locale.trim()) {
+            overrides.locale = body.locale.trim();
+          } else if (reqLang && !overrides.locale) {
+            overrides.locale = reqLang;
+          }
+          if (typeof body.name === "string" && body.name.trim()) {
+            overrides.name = body.name.trim();
+          }
+          if (typeof body.role === "string" && body.role.trim()) {
+            overrides.role = body.role.trim();
+          }
+          if (typeof body.avatar === "string" && body.avatar.trim()) {
+            overrides.avatar = body.avatar.trim();
+          }
+          if (body.soul && typeof body.soul === "object") {
+            overrides.soul = body.soul;
+          }
+          if (body.codingSessionPolicy && typeof body.codingSessionPolicy === "object") {
+            overrides.codingSessionPolicy = body.codingSessionPolicy;
+          }
+
+          const seeded = seedAndPersistPa(db, {
+            scopeId: bodyScopeId,
+            paId,
+            presetId,
+            overrides: Object.keys(overrides).length > 0 ? overrides : undefined,
+          });
+          return send(res, {
+            ok: true,
+            paId: seeded.record.paId,
+            presetId: seeded.record.presetId,
+            record: seeded.record,
+            compiled: seeded.compiled,
+          });
+        }
+
+        if (route.kind === "reset-preset" && req.method === "POST") {
+          const paId = decodeURIComponent(route.paId!);
+          const presetId =
+            typeof body.presetId === "string" && body.presetId.trim()
+              ? body.presetId.trim()
+              : undefined;
+          const resetProfile = body.resetProfile === true;
+          const locale =
+            typeof body.locale === "string" && body.locale.trim()
+              ? body.locale.trim()
+              : reqLang;
+
+          const resetRes = resetAndPersistPa(db, {
+            scopeId: bodyScopeId,
+            paId,
+            presetId,
+            resetProfile,
+            locale,
+          });
+          return send(res, {
+            ok: true,
+            paId: resetRes.record.paId,
+            presetId: resetRes.record.presetId,
+            record: resetRes.record,
+            compiled: resetRes.compiled,
+          });
+        }
+
+        return send(res, { ok: false, error: "not_found" }, 404);
+      } catch (err) {
+        if ((err as { status?: number })?.status === 413) {
+          return send(res, { ok: false, error: "input" }, 413);
+        }
+        if (err instanceof PaSecurityKernelError) {
+          return send(
+            res,
+            { ok: false, error: err.code, detail: err.message },
+            403,
+          );
+        }
+        if (err instanceof HarnessKernelError) {
+          return send(
+            res,
+            { ok: false, error: err.code, detail: err.message },
+            400,
+          );
+        }
+        return send(
+          res,
+          {
+            ok: false,
+            error: "input",
+            detail:
+              err instanceof Error ? err.message : "Invalid PA preset request.",
+          },
+          400,
+        );
+      }
+    }
+
     const companionManager = new MobileCompanionManager({ env: process.env });
     const initialCompanionCfg = readMobileCompanionConfig(process.env);
     let companionEnabled = initialCompanionCfg.enabled;
@@ -3383,6 +3612,8 @@ export const privateBridge: Plugin = {
           return handleAppAccessRoute(req, res, routeCtx);
         if (isCodingSessionsApiUrl(req.url))
           return handleCodingSessionsRoute(req, res, routeCtx);
+        if (isPaPresetsApiUrl(req.url))
+          return handlePaPresetsRoute(req, res, unifiedScope, routeCtx);
         if (isDocumentsApiUrl(req.url))
           return handleDocumentsRoute(req, res, routeCtx);
         if (isDeliverablesApiUrl(req.url))

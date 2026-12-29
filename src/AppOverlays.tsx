@@ -83,8 +83,8 @@ const MobilePairingGate = lazy(() =>
 const ModePicker = lazy(() =>
   import("./ModePicker").then((m) => ({ default: m.ModePicker })),
 );
-const PaProfileModal = lazy(() =>
-  import("./PaProfileModal").then((m) => ({ default: m.PaProfileModal })),
+const PaPresetPickerModal = lazy(
+  () => import("./components/paPresets/PaPresetPickerModal"),
 );
 const SnapshotHistoryModal = lazy(() =>
   import("./BookmarkHistoryModal").then((m) => ({
@@ -413,7 +413,7 @@ export function AppOverlays({
       )}
       {(overlay === "paCreate" || overlay === "paEdit") && (
         <Lazy>
-          <PaProfileModal
+          <PaPresetPickerModal
             mode={overlay === "paCreate" ? "create" : "edit"}
             profiles={team.directory.profiles}
             currentProfile={

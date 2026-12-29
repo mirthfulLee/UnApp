@@ -49,6 +49,7 @@ Welcome to the **UnApp** documentation hub. Active guides are maintained in Engl
 | Guide | Summary | 中文 |
 | --- | --- | --- |
 | [Declarative Harness Self-Evolution](HARNESS_EVOLUTION.md) | L1/L2 editable harness surface, Immutable Security Kernel, structural traces, offline Shadow Replay verification, and surgical ledger rollback. | [声明式 Harness 自演化](HARNESS_EVOLUTION.zh-CN.md) |
+| [PA Role Presets & `Harness^2` Seeds](PA_PRESETS_HARNESS.md) | 4-category 9-role PA preset catalog + Custom Blank, `Soul + L1 + L2` personalization seeds, coding-session routing linkage, user self-evolution overlay, and one-click preset reset. | [PA 分类角色预设与 Harness^2 种子](PA_PRESETS_HARNESS.zh-CN.md) |
 | [Multi-PA Collaboration](MULTI-PA.md) | Optional `multi-pa` extension: PA directory, shared style/habit defaults, daily plans, delegation inbox, and isolation limits. | [多位个人助手协作](MULTI-PA.zh-CN.md) |
 | [Task Conversations](CONVERSATION.md) | Per-task message history, read-only archive inspection, and action receipts. | [任务对话记录](CONVERSATION.zh-CN.md) |
 

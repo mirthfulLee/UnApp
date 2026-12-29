@@ -45,6 +45,7 @@ import {
 } from "./pappMorphCore.ts";
 import { extensions, type ExtensionRegistry } from "./extensions/index.ts";
 import { lang, tr } from "./i18n.ts";
+import { currentId } from "./identity.ts";
 import { sceneOf } from "./scenes.ts";
 import { localDiscovery, startDiscovery } from "./discover.ts";
 import type { WireAttachment } from "./attachments.ts";
@@ -77,6 +78,7 @@ export function context(
     effort?: ReasoningEffort;
     localDir?: string;
     pappId?: string;
+    paId?: string;
   },
 ) {
   const { lists, ids } = references(s);
@@ -179,6 +181,7 @@ export function context(
     ...(harness ? { harness } : {}),
     ...(app ? { app } : {}),
     provider,
+    paId: extras?.paId ?? currentId,
     ...(pappId ? { pappId } : {}),
     ...(matchingBackendSession ? { backendSession: matchingBackendSession } : {}),
     ...(extras?.agentId ? { agentId: extras.agentId } : {}),

@@ -523,7 +523,9 @@ test("Rate-limit window normalization, local transcript scanning, and privacy sc
   // Bounded local transcript scanning on isolated temp dirs
   const scanRoot = mkdtempSync(join(tmpdir(), "unapp-scan-test-"));
   try {
-    const now = Date.now();
+    // Pin reference timestamp to local noon on 2026-12-26 so sliding-window "today"
+    // checks remain 100% deterministic across midnight rollovers and all timezones.
+    const now = new Date(2026, 11, 26, 12, 0, 0).getTime();
     const codexSessDir = join(scanRoot, "codex", "sessions", "2026", "12", "26");
     mkdirSync(codexSessDir, { recursive: true });
     writeFileSync(

@@ -206,7 +206,7 @@ export type PaPresetTemplate = {
 /**
  * 5 everyday-life PA starter templates designed for non-technical users.
  */
-export const PA_PRESET_TEMPLATES: readonly PaPresetTemplate[] = Object.freeze([
+export const PA_PRESET_TEMPLATES: readonly PaPresetTemplate[] = /*#__PURE__*/ Object.freeze([
   {
     id: "daily",
     avatar: "pa-sunny-bot",

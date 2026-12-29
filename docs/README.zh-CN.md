@@ -49,6 +49,7 @@
 | 文档 | 内容概览 | English |
 | --- | --- | --- |
 | [声明式 Harness 自演化](HARNESS_EVOLUTION.zh-CN.md) | L1/L2 可编辑表面、不可变安全内核、结构修正轨迹、离线 Shadow Replay 校验与按条精准遗忘（`forget`）。 | [Harness Self-Evolution](HARNESS_EVOLUTION.md) |
+| [PA 分类角色预设与 `Harness^2` 种子](PA_PRESETS_HARNESS.zh-CN.md) | 四大分类 9 款角色预设与空白自定义、`Soul + L1 + L2` 个性化种子、开发子会话联动路由、用户自演化叠加与一键恢复初始设定。 | [PA Role Presets & Harness^2 Seeds](PA_PRESETS_HARNESS.md) |
 | [多位个人助手协作](MULTI-PA.zh-CN.md) | 可选 `multi-pa` 扩展：PA 目录、共享风格/习惯默认值、每日计划、委派收件箱与隔离边界。 | [Multi-PA Collaboration](MULTI-PA.md) |
 | [任务对话记录](CONVERSATION.zh-CN.md) | 按任务归档的对话历史、历史区只读回看与操作回执。 | [Task Conversations](CONVERSATION.md) |
 

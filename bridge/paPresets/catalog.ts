@@ -2116,3 +2116,109 @@ export function listPaPresetsGroupedByCategory(
     customBlank: localizePaPresetCard(CUSTOM_BLANK_PRESET, loc),
   };
 }
+
+const LEGACY_PRESET_ID_ALIASES: Readonly<Record<string, PaPresetId>> = Object.freeze({
+  "dev-fullstack-engineer": "fullstack-builder",
+  "dev-code-reviewer": "reviewer-debugger",
+  "office-exec-assistant": "executive-comms",
+  "office-project-ops": "doc-deck-analyst",
+  "life-travel-planner": "trip-route-planner",
+  "life-shopping-advisor": "smart-shopper",
+  "life-daily-steward": "custom-blank",
+  "research-deep-analyst": "deep-researcher",
+  "research-content-creator": "social-content-creator",
+});
+
+export function resolvePaPresetIdAlias(rawId?: string | null): PaPresetId | null {
+  if (typeof rawId !== "string") return null;
+  const trimmed = rawId.trim();
+  if (!trimmed) return null;
+  if (isPaPresetId(trimmed)) return trimmed;
+  return LEGACY_PRESET_ID_ALIASES[trimmed] ?? null;
+}
+
+const PRESET_CATEGORY_ACCENTS: Readonly<Record<PaPresetCategoryId, string>> = Object.freeze({
+  development: "#2563EB",
+  office: "#EA580C",
+  "travel-lifestyle": "#10B981",
+  "research-creative": "#7C3AED",
+});
+
+const PRESET_CARD_ACCENTS: Readonly<Record<string, string>> = Object.freeze({
+  "fullstack-builder": "#2563EB",
+  "reviewer-debugger": "#0D9488",
+  "oss-tech-scout": "#4F46E5",
+  "executive-comms": "#EA580C",
+  "doc-deck-analyst": "#D97706",
+  "trip-route-planner": "#10B981",
+  "smart-shopper": "#E11D48",
+  "deep-researcher": "#6366F1",
+  "social-content-creator": "#9333EA",
+});
+
+function splitSignatureSkills(raw: string): string[] {
+  return raw
+    .split(/\s*[·•|]\s*/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 4);
+}
+
+/**
+ * Builds the bilingual, jargon-free HTTP response payload for `GET /api/pa-presets`,
+ * carrying both category groups and flat preset display cards ready for UI hydration.
+ */
+export function buildPaPresetApiPayload(locale?: PaPresetLocaleInput | null) {
+  const loc = normalizePaPresetLocale(locale);
+  const grouped = listPaPresetsGroupedByCategory(loc);
+  const presets = REPRESENTATIVE_PA_PRESETS.map((p) => {
+    const catAccent =
+      PRESET_CARD_ACCENTS[p.id] ??
+      (p.categoryId !== "custom"
+        ? PRESET_CATEGORY_ACCENTS[p.categoryId]
+        : "#64748B");
+    return {
+      id: p.id,
+      categoryId: p.categoryId,
+      category: p.categoryId,
+      order: p.order,
+      avatar: p.display.avatar,
+      accent: catAccent,
+      name: { en: p.display.name.en, zh: p.display.name["zh-CN"] },
+      defaultProfileName: {
+        en: p.display.defaultProfileName.en,
+        zh: p.display.defaultProfileName["zh-CN"],
+      },
+      tagline: { en: p.display.tagline.en, zh: p.display.tagline["zh-CN"] },
+      style: {
+        en: p.display.highlights.interactionStyle.en,
+        zh: p.display.highlights.interactionStyle["zh-CN"],
+      },
+      interaction: {
+        en: p.display.highlights.roleFocus.en,
+        zh: p.display.highlights.roleFocus["zh-CN"],
+      },
+      skills: {
+        en: splitSignatureSkills(p.display.highlights.signatureSkills.en),
+        zh: splitSignatureSkills(p.display.highlights.signatureSkills["zh-CN"]),
+      },
+      defaultRole: {
+        en: p.display.defaultProfileRole.en,
+        zh: p.display.defaultProfileRole["zh-CN"],
+      },
+      starterExamples: p.display.starterExamples.map((ex) => ({
+        en: ex.en,
+        zh: ex["zh-CN"],
+      })),
+      featured: p.order === 1,
+    };
+  });
+
+  return {
+    ok: true as const,
+    locale: loc,
+    categories: grouped.categories,
+    presets,
+    customBlank: grouped.customBlank,
+  };
+}

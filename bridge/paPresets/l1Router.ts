@@ -52,6 +52,7 @@ const PLUGIN_CATEGORY_TO_CHANNELS: Record<string, readonly ExecutionChannelId[]>
 };
 
 const TOOL_PREFIX_TO_CHANNEL: readonly [RegExp, ExecutionChannelId][] = [
+  [/^coding_session_/i, "coding-session"],
   [/^im_(?:feishu|slack|telegram)_/i, "im-native"],
   [/^apple_/i, "apple-native"],
   [/^computer_/i, "computer-use-hybrid"],
@@ -225,9 +226,27 @@ export function rankToolsForPa(
       }
     }
 
-    if (policy.codingSessionPolicy?.enabled && /^(?:github|local_files)/i.test(toolName)) {
-      score += 4;
-      matchedBy.push("coding-session-policy");
+    if (policy.codingSessionPolicy?.enabled) {
+      if (/^coding_session_/i.test(toolName)) {
+        score += 6;
+        matchedBy.push("coding-session-policy");
+        if (
+          policy.codingSessionPolicy.investigateReadOnlyFirst &&
+          /^coding_session_(?:inspect|list)$/i.test(toolName)
+        ) {
+          score += 3;
+          matchedBy.push("coding-readonly-first");
+        } else if (
+          !policy.codingSessionPolicy.investigateReadOnlyFirst &&
+          /^coding_session_(?:start|send)$/i.test(toolName)
+        ) {
+          score += 3;
+          matchedBy.push("coding-persistent-subsession");
+        }
+      } else if (/^(?:github|local_files)/i.test(toolName)) {
+        score += 4;
+        matchedBy.push("coding-session-policy");
+      }
     }
 
     if (query) {

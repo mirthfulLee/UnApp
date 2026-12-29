@@ -45,11 +45,11 @@ import type { Proposal } from "./team";
 import { extensions } from "./extensions/index";
 import { Composer } from "./Composer";
 import { useRequests, type PersistOptions } from "./useRequests";
-import {
-  fetchTaskRuns,
-  type PendingApprovalProposalDto,
-  type TaskRunSnapshotDto,
+import type {
+  PendingApprovalProposalDto,
+  TaskRunSnapshotDto,
 } from "./taskRunnerClient";
+const loadTaskRunnerClient = () => import("./taskRunnerClient");
 import {
   deriveSidebarTaskMicroStatus,
   type ComputerUseLiveSnapshot,
@@ -607,7 +607,8 @@ export function App() {
   }, []);
 
   const refreshTaskRunBadges = useCallback(() => {
-    void fetchTaskRuns()
+    void loadTaskRunnerClient()
+      .then((m) => m.fetchTaskRuns())
       .then(({ runs, pendingApprovalsByTask: byTask }) => {
         const counts: Record<string, number> = {};
         const proposalMap: Record<string, PendingApprovalProposalDto[]> = {};

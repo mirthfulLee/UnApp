@@ -671,6 +671,7 @@ export function normalizeCategoryId(raw: unknown): PaPresetCategoryId | null {
   }
   if (
     key === "travel-life" ||
+    key === "travel-lifestyle" ||
     key === "travel" ||
     key === "life" ||
     key === "lifestyle" ||
@@ -681,6 +682,7 @@ export function normalizeCategoryId(raw: unknown): PaPresetCategoryId | null {
   }
   if (
     key === "research-content" ||
+    key === "research-creative" ||
     key === "research" ||
     key === "content" ||
     key === "creative" ||
@@ -693,7 +695,10 @@ export function normalizeCategoryId(raw: unknown): PaPresetCategoryId | null {
 }
 
 function readBilingualField(
-  nested: string | Partial<BilingualText> | undefined,
+  nested:
+    | string
+    | (Partial<BilingualText> & { "zh-CN"?: string })
+    | undefined,
   enFlat: string | undefined,
   zhFlat: string | undefined,
   fallback: BilingualText,
@@ -709,7 +714,9 @@ function readBilingualField(
       ? nested
       : typeof nested?.zh === "string"
         ? nested.zh
-        : zhFlat;
+        : typeof nested?.["zh-CN"] === "string"
+          ? nested["zh-CN"]
+          : zhFlat;
   const en = sanitizePresetDisplayCopy(
     enCandidate || zhCandidate || fallback.en,
     "en",
@@ -934,6 +941,7 @@ export async function fetchPaPresetCatalog(opts?: {
       headers: {
         accept: "application/json",
         "x-personal-agent": "1",
+        "x-unapp-language": getLanguage(),
       },
       signal: opts?.signal,
     });

@@ -140,6 +140,11 @@ export class WorkspaceDatabase {
         scope_id TEXT NOT NULL, meta_key TEXT NOT NULL, meta_value TEXT NOT NULL, updated_at TEXT NOT NULL,
         PRIMARY KEY (scope_id, meta_key)
       );
+      CREATE TABLE IF NOT EXISTS pa_seed_records (
+        scope_id TEXT NOT NULL, pa_id TEXT NOT NULL, preset_id TEXT NOT NULL,
+        record_json TEXT NOT NULL, updated_at TEXT NOT NULL,
+        PRIMARY KEY (scope_id, pa_id)
+      );
     `);
     const cols = this.db
       .prepare("PRAGMA table_info(workspace_snapshots)")
@@ -351,7 +356,116 @@ export class WorkspaceDatabase {
     const res = this.db
       .prepare("DELETE FROM workspace_snapshots WHERE scope_id = ? AND pa_id = ?")
       .run(scopeId, paId);
+    this.db
+      .prepare("DELETE FROM pa_seed_records WHERE scope_id = ? AND pa_id = ?")
+      .run(scopeId, paId);
     return { ok: true, scopeId, paId, deletedCount: Number(res.changes ?? 0) };
+  }
+
+  readPaSeedRecord(partition: {
+    scopeId?: string;
+    paId?: string;
+  } = {}): Record<string, unknown> | null {
+    const scopeId = normalizeSafeId(partition.scopeId, DEFAULT_SCOPE_ID, "scopeId");
+    const paId = normalizeSafeId(partition.paId, DEFAULT_PA_ID, "paId");
+    const row = this.db
+      .prepare(
+        "SELECT record_json FROM pa_seed_records WHERE scope_id = ? AND pa_id = ?",
+      )
+      .get(scopeId, paId) as { record_json?: string } | undefined;
+    if (!row?.record_json) return null;
+    try {
+      const parsed = JSON.parse(row.record_json);
+      return isPlainRecord(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  listPaSeedRecords(scopeId = DEFAULT_SCOPE_ID): Array<{
+    paId: string;
+    presetId: string;
+    updatedAt: string;
+    record: Record<string, unknown>;
+  }> {
+    const scope = normalizeSafeId(scopeId, DEFAULT_SCOPE_ID, "scopeId");
+    const rows = this.db
+      .prepare(
+        "SELECT pa_id, preset_id, record_json, updated_at FROM pa_seed_records WHERE scope_id = ? ORDER BY updated_at DESC",
+      )
+      .all(scope) as Array<{
+      pa_id: string;
+      preset_id: string;
+      record_json: string;
+      updated_at: string;
+    }>;
+    const out: Array<{
+      paId: string;
+      presetId: string;
+      updatedAt: string;
+      record: Record<string, unknown>;
+    }> = [];
+    for (const row of rows) {
+      try {
+        const parsed = JSON.parse(row.record_json);
+        if (isPlainRecord(parsed)) {
+          out.push({
+            paId: row.pa_id,
+            presetId: row.preset_id,
+            updatedAt: row.updated_at,
+            record: parsed,
+          });
+        }
+      } catch {
+        /* skip malformed row */
+      }
+    }
+    return out;
+  }
+
+  writePaSeedRecord(input: {
+    scopeId?: string;
+    paId: string;
+    presetId: string;
+    record: unknown;
+  }): {
+    ok: true;
+    scopeId: string;
+    paId: string;
+    presetId: string;
+    updatedAt: string;
+  } {
+    const scopeId = normalizeSafeId(input.scopeId, DEFAULT_SCOPE_ID, "scopeId");
+    const paId = normalizeSafeId(input.paId, DEFAULT_PA_ID, "paId");
+    const presetId = normalizeSafeId(input.presetId, "custom-blank", "presetId");
+    if (!isPlainRecord(input.record)) {
+      throw new Error("PA seed record must be an object");
+    }
+    const cleaned = stripForbiddenKeys(input.record, FORBIDDEN_PAYLOAD_FIELDS);
+    const updatedAt = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO pa_seed_records (scope_id, pa_id, preset_id, record_json, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(scope_id, pa_id) DO UPDATE SET
+           preset_id = excluded.preset_id,
+           record_json = excluded.record_json,
+           updated_at = excluded.updated_at`,
+      )
+      .run(scopeId, paId, presetId, JSON.stringify(cleaned), updatedAt);
+    return { ok: true, scopeId, paId, presetId, updatedAt };
+  }
+
+  deletePaSeedRecord(partition: {
+    scopeId?: string;
+    paId: string;
+  }): { ok: true; scopeId: string; paId: string; deleted: boolean } {
+    const scopeId = normalizeSafeId(partition.scopeId, DEFAULT_SCOPE_ID, "scopeId");
+    const paId = normalizeSafeId(partition.paId, DEFAULT_PA_ID, "paId");
+    const res = this.db
+      .prepare("DELETE FROM pa_seed_records WHERE scope_id = ? AND pa_id = ?")
+      .run(scopeId, paId);
+    return { ok: true, scopeId, paId, deleted: Number(res.changes ?? 0) > 0 };
   }
 
   rawDumpAll() {

@@ -60,6 +60,12 @@ import {
   type PaProfileWithPreset,
   type RawPaPresetInput,
 } from "./paPresetCatalogView";
+import {
+  deleteAssistantOnServer,
+  fetchAssistantOriginPreset,
+  resetAssistantOnServer,
+  seedAssistantOnServer,
+} from "./paPresetClient";
 import "./paPresetPicker.css";
 
 export type PaPresetPickerModalProps = {
@@ -168,6 +174,29 @@ export function PaPresetPickerModal({
     }),
   );
 
+  useEffect(() => {
+    if (isCreate || form.originPresetId || !presetsEndpoint) return;
+    const ac = new AbortController();
+    void fetchAssistantOriginPreset(currentProfile.id, ac.signal).then(
+      (serverPresetId) => {
+        if (!ac.signal.aborted && serverPresetId) {
+          rememberProfilePresetId(currentProfile.id, serverPresetId);
+          setForm((prev) =>
+            prev.originPresetId
+              ? prev
+              : {
+                  ...prev,
+                  originPresetId: serverPresetId,
+                  selectedPresetId: serverPresetId,
+                  isBlankCustom: false,
+                },
+          );
+        }
+      },
+    );
+    return () => ac.abort();
+  }, [isCreate, currentProfile.id, form.originPresetId, presetsEndpoint]);
+
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(!isCreate);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -266,6 +295,8 @@ export function PaPresetPickerModal({
     try {
       if (onResetToPresetDefaults) {
         await onResetToPresetDefaults(payload);
+      } else {
+        await resetAssistantOnServer(payload, activeLang);
       }
       setForm((prev) => applyResetToDefaults(prev, payload));
       setConfirmReset(false);
@@ -303,6 +334,9 @@ export function PaPresetPickerModal({
           built.payload.profile.id,
           built.payload.presetId,
         );
+        if (isCreate) {
+          await seedAssistantOnServer(built.payload, activeLang);
+        }
       }
       close();
       if (isCreate && canSwitch && !onSubmitProfile) {
@@ -330,6 +364,7 @@ export function PaPresetPickerModal({
         profiles[idx - 1] ??
         profiles.find((p) => p.id !== currentProfile.id);
       await storageController.deletePaWorkspace(currentProfile.id);
+      await deleteAssistantOnServer(currentProfile.id);
       await deleteProfile(currentProfile.id);
       rememberProfilePresetId(currentProfile.id, null);
       close();

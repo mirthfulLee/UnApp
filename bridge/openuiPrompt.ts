@@ -17,6 +17,21 @@ import {
   effectiveAllowedLocalDirs,
   readComputerUseConfig,
 } from "./runtimeConfig.ts";
+import {
+  compilePaHarnessPromptFragment,
+  rankPluginsForPa,
+  rankToolsForPa,
+  resolveActivePaSeedRecord,
+  type PaSeedRecord,
+} from "./paPresets/index.ts";
+
+const CODING_SESSION_MCP_TOOLS: readonly string[] = [
+  "coding_session_start",
+  "coding_session_send",
+  "coding_session_inspect",
+  "coding_session_control",
+  "coding_session_list",
+];
 
 // Phase 22A: OpenUI Lang 1.0 System Prompt Synthesis (Prefix-Cache Friendly, Zero React DOM)
 
@@ -108,9 +123,15 @@ export type OpenUIPromptBuildResult = {
   estimatedTokens: number;
 };
 
+export type OpenUIPromptBuildOptions = {
+  paSeedRecord?: PaSeedRecord;
+  scopeId?: string;
+};
+
 function buildDynamicPayload(
   data: Command,
   env: NodeJS.ProcessEnv = process.env,
+  opts?: OpenUIPromptBuildOptions,
 ): Record<string, unknown> {
   const payload: Record<string, unknown> = {
     lang: data.lang,
@@ -119,6 +140,10 @@ function buildDynamicPayload(
   };
   if (data.viewport) payload.viewport = data.viewport;
   if (data.personal) payload.personal = data.personal;
+
+  const activePaSeed =
+    opts?.paSeedRecord ??
+    resolveActivePaSeedRecord(data.paId, opts?.scopeId);
 
   if (data.openuiContext) {
     const existingIds =
@@ -195,11 +220,83 @@ function buildDynamicPayload(
   }
 
   const enabledPlugins = listServicePlugins(env).plugins.filter((p) => p.enabled);
-  const topPlugins = selectRelevantPluginsForIntent(data.text, enabledPlugins, {
+  const intentPlugins = selectRelevantPluginsForIntent(data.text, enabledPlugins, {
     topK: 3,
   });
-  if (topPlugins.length > 0) {
-    payload.availablePlugins = topPlugins;
+
+  if (activePaSeed) {
+    const compiled = compilePaHarnessPromptFragment(activePaSeed, data.lang);
+    const paRankedPlugins = rankPluginsForPa(activePaSeed, enabledPlugins, data.text, {
+      topK: 4,
+    });
+    const mergedPlugins: Array<{
+      id: string;
+      category?: string;
+      methods: readonly string[];
+      score?: number;
+      affinityWeight?: number;
+    }> = [];
+    const seenPluginIds = new Set<string>();
+    for (const p of paRankedPlugins) {
+      seenPluginIds.add(p.id);
+      mergedPlugins.push({
+        id: p.id,
+        category: p.category,
+        methods: p.methods,
+        score: p.score,
+        affinityWeight: p.affinityWeight,
+      });
+    }
+    for (const p of intentPlugins) {
+      if (!seenPluginIds.has(p.id)) {
+        seenPluginIds.add(p.id);
+        mergedPlugins.push(p);
+      }
+    }
+    if (mergedPlugins.length > 0) {
+      payload.availablePlugins = mergedPlugins.slice(0, 5);
+    }
+
+    const candidateTools = Array.from(
+      new Set([
+        ...UNAPP_ALL_TOOLS.map((t) => t.name),
+        ...CODING_SESSION_MCP_TOOLS,
+      ]),
+    );
+    const rankedTools = rankToolsForPa(activePaSeed, candidateTools, data.text, {
+      topK: 8,
+    });
+    const cp = activePaSeed.l1Policy.codingSessionPolicy;
+    const codingSessionRouting = cp
+      ? {
+          enabled: cp.enabled,
+          preferPersistentSubsession: cp.preferPersistentSubsession,
+          preferredWorktreeMode: cp.preferredWorktreeMode,
+          investigateReadOnlyFirst: cp.investigateReadOnlyFirst,
+          autoRunVerificationChecks: cp.autoRunVerificationChecks,
+          preferredCodingTools: rankedTools
+            .map((t) => t.toolName)
+            .filter((name) => name.startsWith("coding_session_")),
+          guidance: cp.investigateReadOnlyFirst
+            ? "Investigate read-only first (coding_session_inspect / local_files) before proposing minimal verified fixes; when editing code use coding_session_start/send with isolated git-worktree."
+            : cp.enabled
+              ? `Prefer dispatching persistent coding sub-sessions via coding_session_start (worktreeMode="${cp.preferredWorktreeMode}") and continuing iterations via coding_session_send on the same codingSessionId.`
+              : "Use read-only code inspection unless the user explicitly asks to edit files.",
+        }
+      : undefined;
+
+    payload.paHarness = {
+      paId: compiled.paId,
+      presetId: compiled.presetId,
+      cacheKey: compiled.cacheKey,
+      roleFragment: compiled.staticRoleFragment,
+      toolPriorityHints: compiled.toolPriorityHints,
+      canvasRecipeHints: compiled.canvasRecipeHints,
+      rankedTools: rankedTools.map((t) => t.toolName),
+      ...(codingSessionRouting ? { codingSessionRouting } : {}),
+    };
+  } else if (intentPlugins.length > 0) {
+    payload.availablePlugins = intentPlugins;
   }
 
   const cuCfg = readComputerUseConfig(env);
@@ -230,8 +327,9 @@ function buildDynamicPayload(
 export function buildOpenUIPrompt(
   data: Command,
   env: NodeJS.ProcessEnv = process.env,
+  opts?: OpenUIPromptBuildOptions,
 ): OpenUIPromptBuildResult {
-  const dynamicObj = buildDynamicPayload(data, env);
+  const dynamicObj = buildDynamicPayload(data, env, opts);
   const dynamicSuffix = `\n\n<unapp_request_json>\n${JSON.stringify(dynamicObj)}\n</unapp_request_json>`;
   const fullPrompt = STATIC_OPENUI_SYSTEM_PREFIX + dynamicSuffix;
   return {
@@ -250,10 +348,11 @@ export function buildOpenUIPrompt(
 export function buildOpenUIContinuationPrompt(
   data: Command,
   env: NodeJS.ProcessEnv = process.env,
+  opts?: OpenUIPromptBuildOptions,
 ): string {
   const dynamicObj = {
     followUp: true,
-    ...buildDynamicPayload(data, env),
+    ...buildDynamicPayload(data, env, opts),
   };
   const existingIds =
     typeof data.openuiContext?.program === "string" &&
