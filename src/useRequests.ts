@@ -174,7 +174,7 @@ export function useRequests(
   function editStreaming(fn: (task: Mini) => void, targetId = getActiveTargetKey()) {
     setStreamingByTarget((prev) => {
       const currentStream = targetId ? prev[targetId] : undefined;
-      if (!currentStream) return prev;
+      if (!currentStream || currentStream.task.kind !== "mini") return prev;
       const before = currentStream.task as Mini & {
         density?: "compact" | "comfortable";
       };

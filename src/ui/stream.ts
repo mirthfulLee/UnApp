@@ -160,9 +160,15 @@ export const streamStartEventSchema = eventObj("start", {
   title: label.optional(),
 });
 export const streamOpEventSchema = eventObj("op", { op: streamOpSchema });
+export const streamTextDeltaEventSchema = eventObj("text_delta", {
+  delta: z.string().max(16384),
+});
 export const streamCommitEventSchema = eventObj("commit", {
   usage: z.string().max(256).optional(),
   intent: z.unknown().optional(),
+  openuiProgram: z.string().max(120_000).optional(),
+  markdown: z.string().max(120_000).optional(),
+  title: z.string().max(120).optional(),
   research: z.unknown().optional(),
   pappActions: z.unknown().optional(),
   initialRows: z.unknown().optional(),
@@ -184,6 +190,7 @@ export const streamEventSchema = z.discriminatedUnion("type", [
   streamProgressEventSchema,
   streamStartEventSchema,
   streamOpEventSchema,
+  streamTextDeltaEventSchema,
   streamCommitEventSchema,
   streamAbortEventSchema,
   streamErrorEventSchema,
@@ -377,7 +384,11 @@ export type StreamSession = {
   provider?: string;
   usage?: string;
   progressLabel?: string;
+  streamedText: string;
   committedIntent?: unknown;
+  committedOpenUIProgram?: string;
+  committedMarkdown?: string;
+  committedTitle?: string;
   committedResearch?: unknown;
   committedPAppActions?: unknown;
   committedInitialRows?: InitialDatasetRow[];
@@ -482,6 +493,7 @@ export function createStreamSession(init: {
     lastSeq: 0,
     opCount: 0,
     rejectedCount: 0,
+    streamedText: "",
     draft: emptyDraft(init.initialSpec),
     dirty: init.dirty ?? new DirtyStateTracker(),
   };
@@ -912,9 +924,20 @@ export function applyStreamEvent(
         );
       }
     }
+    case "text_delta": {
+      if (session.status !== "streaming") return reject(session, "not_started");
+      session.lastSeq = event.seq;
+      session.streamedText += event.delta;
+      return { accepted: true, event };
+    }
     case "commit":
       if (session.status !== "streaming") return reject(session, "not_started");
-      if (event.intent === undefined && event.pappActions === undefined) {
+      if (
+        event.intent === undefined &&
+        event.pappActions === undefined &&
+        event.openuiProgram === undefined &&
+        event.markdown === undefined
+      ) {
         try {
           finalizeStreamSpec(session);
         } catch (err) {
@@ -929,6 +952,12 @@ export function applyStreamEvent(
       session.lastSeq = event.seq;
       session.usage = event.usage;
       session.committedIntent = event.intent;
+      if (typeof event.openuiProgram === "string")
+        session.committedOpenUIProgram = event.openuiProgram;
+      if (typeof event.markdown === "string")
+        session.committedMarkdown = event.markdown;
+      if (typeof event.title === "string" && event.title.trim())
+        session.committedTitle = event.title.trim();
       if (event.research !== undefined) session.committedResearch = event.research;
       if (event.pappActions !== undefined) session.committedPAppActions = event.pappActions;
       if (Array.isArray(event.initialRows) && event.initialRows.length > 0) {

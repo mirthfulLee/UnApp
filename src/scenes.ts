@@ -42,7 +42,8 @@ export function migrate(s: Workspace) {
   return migrateWorkspaceDatasets(s);
 }
 export function sceneOf(t: Task): { scope: string; lane: Lane } {
-  if (t.kind === "decision") return { scope: "全局", lane: "personal" };
+  if (t.kind === "canvas" || t.kind === "decision")
+    return { scope: "全局", lane: "personal" };
   if (t.kind === "discover")
     return {
       scope: "服务 · " + views[t.view],

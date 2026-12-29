@@ -130,7 +130,7 @@ export const pappSurfaceStateSchema = z.strictObject({
 export type PAppSurfaceState = z.infer<typeof pappSurfaceStateSchema>;
 
 export const surfaceContextSchema = z.strictObject({
-  taskKind: z.enum(["mini", "plan", "list", "flow", "discover", "decision"]),
+  taskKind: z.enum(["canvas", "mini", "plan", "list", "flow", "discover", "decision"]),
   archetypeId: z.enum(archetypeIds).optional(),
   title: safeShortText(60),
   activeView: activeSurfaceViewSchema.optional(),
@@ -518,7 +518,11 @@ export function buildActiveSurfaceContext(
     .filter((t) => t.user.length > 0 && t.answer.length > 0);
 
   let answerSummary: string | undefined;
-  if (task.kind === "decision") {
+  if (task.kind === "canvas") {
+    const rawAns = (task.markdown ?? task.note ?? "").replace(/\s+/g, " ").trim();
+    const cleanAns = redactSensitiveText(rawAns, 600);
+    if (cleanAns) answerSummary = cleanAns;
+  } else if (task.kind === "decision") {
     const rawAns = (task.summary?.answer ?? task.plan.answer ?? "")
       .replace(/\s+/g, " ")
       .trim();

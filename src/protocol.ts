@@ -183,24 +183,23 @@ export function savedStreamMode(): StreamMode {
   try {
     if (typeof location !== "undefined" && location.search) {
       const q = new URLSearchParams(location.search).get("stream");
-      if (q === "demo-stream") return demoAllowed ? "demo-stream" : "off";
+      if (q === "demo-stream") return demoAllowed ? "demo-stream" : "stream";
       if (q === "1" || q === "true" || q === "stream") return "stream";
       if (q === "0" || q === "off") return "off";
     }
     const raw =
       typeof localStorage !== "undefined" ? localStorage.getItem(streamModeKey) : null;
-    if (raw === "demo-stream") return demoAllowed ? "demo-stream" : "off";
+    if (raw === "demo-stream") return demoAllowed ? "demo-stream" : "stream";
     if (raw === "stream" || raw === "off") return raw;
   } catch {
     /* ignore storage errors */
   }
-  return "off";
+  return "stream";
 }
 
 export function saveStreamMode(next: StreamMode) {
   try {
-    if (next === "off") localStorage.removeItem(streamModeKey);
-    else localStorage.setItem(streamModeKey, next);
+    localStorage.setItem(streamModeKey, next);
   } catch {
     /* ignore storage errors */
   }
@@ -367,11 +366,20 @@ export const backendSessionHintSchema = z.strictObject({
 });
 export type BackendSessionHint = z.infer<typeof backendSessionHintSchema>;
 
+export const openuiContextSchema = z.strictObject({
+  program: z.string().max(20_000).optional(),
+  markdown: z.string().max(12_000).optional(),
+  state: z.record(z.string(), z.unknown()).optional(),
+  activeScenario: z.string().max(120).optional(),
+});
+export type OpenUIRequestContext = z.infer<typeof openuiContextSchema>;
+
 export const command = z.strictObject({
   lang: z.enum(["en", "zh"]).default("en"),
   viewport: viewportClassSchema.optional(),
   personal: personalContext.optional(),
   surfaceContext: surfaceContextSchema.optional(),
+  openuiContext: openuiContextSchema.optional(),
   attachments: z.array(attachmentWireSchema).max(MAX_ATTACHMENTS).optional(),
   harness: z
     .strictObject({
@@ -546,7 +554,7 @@ export type Failure = keyof typeof messages;
 export const failure = z.strictObject({
   error: z.enum(Object.keys(messages) as [Failure, ...Failure[]]),
 });
-export const maxBytes = 24 * 1024;
+export const maxBytes = 48 * 1024;
 
 async function fetchBridge(
   url: string,

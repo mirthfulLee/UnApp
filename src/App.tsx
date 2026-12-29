@@ -183,6 +183,11 @@ const FlowBoard = lazy(() =>
 const Studio = lazy(() =>
   import("./StudioView").then((m) => ({ default: m.Studio })),
 );
+const OpenUICanvas = lazy(() =>
+  import("./openui/OpenUICanvas").then((m) => ({
+    default: m.OpenUICanvas,
+  })),
+);
 const PAppBuildingStage = lazy(() =>
   import("./PAppBuildingStage").then((m) => ({
     default: m.PAppBuildingStage,
@@ -1801,8 +1806,10 @@ export function App() {
   function row(t: Task, isPin = false) {
     const Icon = isPin
       ? Pin
-      : t.kind === "mini"
-        ? PanelsTopLeft
+      : t.kind === "canvas"
+        ? Sparkles
+        : t.kind === "mini"
+          ? PanelsTopLeft
         : t.kind === "flow"
           ? Route
           : t.kind === "discover"
@@ -2123,6 +2130,27 @@ export function App() {
       : registerLeftRouteController;
     const surfaceRunningJob = queue.getRunningFor(surfaceTask.id);
     const surfaceStreaming = queue.getStreamingFor(surfaceTask.id);
+    if (isPaneStreaming && surfaceStreaming?.task.kind === "canvas") {
+      const liveCanvas = surfaceStreaming.task;
+      return (
+        <Lazy>
+          <OpenUICanvas
+            key={panePrefix + surfaceTask.id}
+            mode={liveCanvas.mode}
+            program={liveCanvas.openuiProgram}
+            markdown={liveCanvas.markdown}
+            title={liveCanvas.title}
+            initialState={liveCanvas.openuiState}
+            isStreaming={true}
+            onRegisterRouteController={registerPaneRoute}
+            getScrollTop={() => paneScrollerRef.current?.scrollTop ?? 0}
+            setScrollTop={(top) => {
+              if (paneScrollerRef.current) paneScrollerRef.current.scrollTop = top;
+            }}
+          />
+        </Lazy>
+      );
+    }
     return surfaceTask.building && !isPaneStreaming ? (
       <Lazy>
         <PAppBuildingStage
@@ -2136,6 +2164,37 @@ export function App() {
           }
           onRetry={() => queue.retryBuildingTask(surfaceTask.id)}
           onDelete={() => requestDeletePApp(surfaceTask)}
+        />
+      </Lazy>
+    ) : surfaceTask.kind === "canvas" ? (
+      <Lazy>
+        <OpenUICanvas
+          key={panePrefix + surfaceTask.id}
+          mode={surfaceTask.mode}
+          program={surfaceTask.openuiProgram}
+          markdown={surfaceTask.markdown}
+          title={surfaceTask.title}
+          paNote={surfaceTask.paNote}
+          initialState={surfaceTask.openuiState}
+          isStreaming={false}
+          onStateChange={(nextState) => {
+            surfaceUpdate((draft) => {
+              const target = draft.tasks.find((x) => x.id === surfaceTask.id);
+              if (target?.kind === "canvas") {
+                target.openuiState = nextState;
+              }
+            });
+          }}
+          onAskPa={
+            panePrefix === "left:"
+              ? (prompt) => queue.submit(prompt, surfaceTask.id)
+              : undefined
+          }
+          onRegisterRouteController={registerPaneRoute}
+          getScrollTop={() => paneScrollerRef.current?.scrollTop ?? 0}
+          setScrollTop={(top) => {
+            if (paneScrollerRef.current) paneScrollerRef.current.scrollTop = top;
+          }}
         />
       </Lazy>
     ) : surfaceTask.kind === "decision" ? (

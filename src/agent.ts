@@ -45,6 +45,7 @@ import {
   isCurrentSchemaWorkspace,
   openTask,
   uid,
+  type CanvasTask,
   type Workspace,
 } from "./model.ts";
 import { localGoal } from "./services.ts";
@@ -129,10 +130,16 @@ export type Outcome = {
   cancelled?: boolean;
 };
 export type StreamPreviewState = {
-  task: Mini;
+  task: Mini | CanvasTask;
   opCount: number;
   provider?: string;
   progressLabel?: string;
+};
+export type CanvasCommitData = {
+  mode: "openui" | "markdown";
+  openuiProgram?: string;
+  markdown?: string;
+  title?: string;
 };
 export type PendingTemplateCache = {
   plan: NonNullable<Awaited<ReturnType<typeof routeTemplateFn>>>;
@@ -141,6 +148,7 @@ export type PendingTemplateCache = {
 };
 
 const loadPaQuestions = () => import("./paQuestions.ts");
+const loadOpenUIRuntime = () => import("./openui/runtime.ts");
 
 async function parseResponseMeta(value: unknown): Promise<{
   research?: CrossAppPrefetchedData;
@@ -577,6 +585,7 @@ export class LocalAgent extends AbstractAgent {
               fallback: false;
               outcome?: Outcome;
               intent?: Intent;
+              canvasCommit?: CanvasCommitData;
               research?: CrossAppPrefetchedData;
               pappActions?: PAppAction[];
               initialRows?: InitialDatasetRow[];
@@ -629,8 +638,13 @@ export class LocalAgent extends AbstractAgent {
           let lastProvisional: Mini | undefined = isPatch
             ? structuredClone(currentTask)
             : undefined;
+          let openuiRuntimeModule:
+            | Awaited<ReturnType<typeof loadOpenUIRuntime>>
+            | undefined;
+          let openuiRuntimeLoading = false;
           const metricId = this.flight?.id;
-          if (fresh || currentTask?.kind === "mini") this.onWaiting?.();
+          if (fresh || currentTask?.kind === "mini" || currentTask?.kind === "canvas")
+            this.onWaiting?.();
           const streamQuery =
             windowAgentId && providerId !== "demo-stream"
               ? `agentId=${encodeURIComponent(windowAgentId)}`
@@ -643,6 +657,65 @@ export class LocalAgent extends AbstractAgent {
               if (!applied.accepted) return;
               if (applied.event?.type === "progress") {
                 this.onStreamProgress?.(applied.event.label, applied.event.stage);
+                return;
+              }
+              if (applied.event?.type === "text_delta") {
+                if (session.streamedText.length === applied.event.delta.length && metricId) {
+                  markFirstOpUi(metricId);
+                }
+                const emitCanvasPreview = (
+                  mod?: Awaited<ReturnType<typeof loadOpenUIRuntime>>,
+                ) => {
+                  if (controller.signal.aborted) return;
+                  const rawStream = session.streamedText;
+                  const fallbackTitle =
+                    (!fresh && currentTask?.title) || text.trim().slice(0, 48);
+                  const existingCanvas =
+                    !fresh && currentTask?.kind === "canvas" ? currentTask : undefined;
+                  const provisionalCanvas: CanvasTask = mod
+                    ? mod.buildProvisionalCanvasTask({
+                        rawStream,
+                        surfaceId,
+                        lang,
+                        fallbackTitle,
+                        sourceLabel,
+                        existingProgram: existingCanvas?.openuiProgram,
+                        existingState: existingCanvas?.openuiState,
+                      })
+                    : {
+                        kind: "canvas",
+                        id: surfaceId,
+                        title: fallbackTitle,
+                        input: "",
+                        note: "",
+                        mode: "markdown",
+                        markdown: rawStream,
+                        source: sourceLabel,
+                      };
+                  this.onStreamPreview?.({
+                    task: provisionalCanvas,
+                    opCount: session.lastSeq,
+                    provider: session.provider,
+                    ...(session.progressLabel
+                      ? { progressLabel: session.progressLabel }
+                      : {}),
+                  });
+                };
+
+                if (openuiRuntimeModule) {
+                  emitCanvasPreview(openuiRuntimeModule);
+                } else {
+                  emitCanvasPreview(undefined);
+                  if (!openuiRuntimeLoading) {
+                    openuiRuntimeLoading = true;
+                    void loadOpenUIRuntime().then((mod) => {
+                      openuiRuntimeModule = mod;
+                      if (session.status === "streaming" && !controller.signal.aborted) {
+                        emitCanvasPreview(mod);
+                      }
+                    });
+                  }
+                }
                 return;
               }
               if (applied.firstOp && metricId) markFirstOpUi(metricId);
@@ -780,6 +853,31 @@ export class LocalAgent extends AbstractAgent {
             session.committedInitialRows?.length
               ? session.committedInitialRows
               : session.draft.initialRows;
+          if (
+            session.committedOpenUIProgram !== undefined ||
+            session.committedMarkdown !== undefined
+          ) {
+            const isOpenUI = session.committedOpenUIProgram !== undefined;
+            return {
+              fallback: false,
+              canvasCommit: {
+                mode: isOpenUI ? "openui" : "markdown",
+                ...(isOpenUI
+                  ? { openuiProgram: session.committedOpenUIProgram }
+                  : { markdown: session.committedMarkdown }),
+                ...(session.committedTitle ? { title: session.committedTitle } : {}),
+              },
+              ...(committedQuestions.length > 0
+                ? { paQuestions: committedQuestions }
+                : {}),
+              ...(committedNote ? { paNote: committedNote } : {}),
+              ...(committedEvolution ? { evolutionMeta: committedEvolution } : {}),
+              ...(committedBackendSession
+                ? { backendSession: committedBackendSession }
+                : {}),
+              surfaceId,
+            };
+          }
           if (committedPAppActions.length > 0 && session.committedIntent === undefined) {
             return {
               fallback: false,
@@ -981,6 +1079,7 @@ export class LocalAgent extends AbstractAgent {
             ),
           );
         let intent: Intent | undefined;
+        let canvasCommitData: CanvasCommitData | undefined;
         let researchData: CrossAppPrefetchedData | undefined;
         let pappActionsData: PAppAction[] | undefined;
         let initialRowsData: InitialDatasetRow[] | undefined;
@@ -1012,10 +1111,11 @@ export class LocalAgent extends AbstractAgent {
             this.evolutionMeta = fetched.evolutionMeta;
           } else {
             if (res.outcome) return finish(res.outcome);
-            if (!res.intent && !res.pappActions?.length) {
+            if (!res.intent && !res.pappActions?.length && !res.canvasCommit) {
               return finish({ error: messages.invalid });
             }
             intent = res.intent;
+            canvasCommitData = res.canvasCommit;
             researchData = res.research;
             pappActionsData = res.pappActions;
             initialRowsData = res.initialRows;
@@ -1040,6 +1140,27 @@ export class LocalAgent extends AbstractAgent {
           paQuestionsData = fetched.paQuestions;
           returnedBackendSession = fetched.backendSession;
           this.evolutionMeta = fetched.evolutionMeta;
+        }
+
+        // Phase 22A: Unified OpenUI Lang 1.0 & Direct Narrative Markdown Canvas commit
+        if (canvasCommitData) {
+          const { commitCanvasToWorkspace } = await loadOpenUIRuntime();
+          const next = commitCanvasToWorkspace({
+            state,
+            fresh,
+            text,
+            canvasCommit: canvasCommitData,
+            createdId: preferredSurfaceId ?? streamedSurfaceId ?? uid(),
+            fallbackTitle: text.trim().slice(0, 48) || local("Canvas", "画布"),
+            windowAgentId,
+            windowModelId,
+            windowEffort,
+            windowLocalDir,
+            paQuestions: paQuestionsData,
+            paNote: paNoteData,
+            backendSession: returnedBackendSession,
+          });
+          return finish({}, next);
         }
 
         // Dual-Actor PA Co-Operation: directly actuate the active PApp without wiping user selections

@@ -313,7 +313,7 @@ test("agent in Codex mode uses zero requests locally, accepts a compact diff, ne
       { role: "user", id: crypto.randomUUID(), content: text },
     ]);
     const { result } = await client.runAgent({
-      forwardedProps: { newGoal: false, mode: "codex" },
+      forwardedProps: { newGoal: false, mode: "codex", streamMode: "off" },
     });
     return {
       error: result?.error,

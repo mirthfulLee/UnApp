@@ -126,8 +126,6 @@ export type PAppCurationRequest = {
     excerpt: string;
   }>;
   extraNotes?: string[];
-  /** Optional raw draft prose/table to convert into clean structured PApp JSON during a repair pass. */
-  draftToStructure?: string;
   userPreferences?: {
     soul?: unknown;
     preferences?: unknown;
@@ -234,7 +232,6 @@ export const PAPP_CURATE_RULES = Object.freeze(
     "- Tier 2 (Open-ended exploration where defaults are already rich and remaining preferences are soft/combinable): set `paQuestions: []` and write a warm, friendly 1-sentence `paNote` matching userPreferences.soul tone (<= 48 Chinese chars / <= 110 English chars) casually mentioning 2-3 optional directions they can tweak anytime — zero quiz pressure!",
     "- Tier 3 (Specific, explicit user request): set `paQuestions: []` and `paNote: null`.",
     "Also produce headline (<= 40 chars, never cut mid-word), takeaway (1-2 crisp sentences <= 160 chars EN / <= 60 chars ZH, zero disclaimers), suggestedViewMode (`map` ONLY when spatial locations are central, else `cards`), and suggestedSortBy (`recommended` or `distance`). Respect userPreferences.",
-    "If `draftToStructure` is supplied in the input JSON, convert its concrete entities, specs, ratings, pros, and trade-offs into the structured JSON schema cleanly without losing facts.",
     "Use Simplified Chinese when lang=zh and English when lang=en unless explicitly requested. Return ONLY valid JSON matching the schema.",
   ].join("\n"),
 );

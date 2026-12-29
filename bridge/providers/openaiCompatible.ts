@@ -37,6 +37,9 @@ import {
   shouldReuseBackendSession,
 } from "../sessionContext.ts";
 import {
+  STREAM_SYSTEM_PROMPT,
+  StreamOpCollector,
+  buildOptimizedStreamPrompt,
   coerceModelTextToIntent,
   extractJsonObjectFromModelText,
 } from "./streamOps.ts";
@@ -121,7 +124,7 @@ function normalizeUsage(raw: unknown): string | undefined {
   return JSON.stringify(out);
 }
 
-const STREAM_SYSTEM_PROMPT = STATIC_STREAM_PREFIX;
+const OPENAI_STREAM_SYSTEM_PROMPT = STREAM_SYSTEM_PROMPT;
 
 function stripCodeFences(text: string): string {
   const trimmed = text.trim();
@@ -167,12 +170,7 @@ async function postCompletions(
   const pappReq = isPAppBridgeRequest(data) ? data : null;
   const optimized =
     !pappReq && isCommandPayload(data)
-      ? buildPrefixStablePrompt({
-          mode: "stream",
-          data,
-          staticPrefixOverride: STREAM_SYSTEM_PROMPT,
-          env,
-        })
+      ? buildOptimizedStreamPrompt(data, env)
       : null;
   const systemContent = pappReq
     ? pappReq.pappTask === "curate"
@@ -180,7 +178,7 @@ async function postCompletions(
       : PAPP_ACTUATE_RULES
     : optimized
       ? optimized.staticPrefix
-      : STREAM_SYSTEM_PROMPT;
+      : OPENAI_STREAM_SYSTEM_PROMPT;
   const userContent = optimized ? optimized.dynamicSuffix : JSON.stringify(data);
   const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
     { role: "system", content: systemContent },
@@ -335,149 +333,47 @@ export function createOpenAICompatibleProvider(
       reportUsage?.("unknown");
       const response = await postCompletions(cfg, data, true, signal, env);
       const contentType = response.headers.get("content-type") ?? "";
-      let measuredUsage: string | undefined;
-      let seq = 0;
-      let started = false;
-      let emittedOps = 0;
-      const envBase = () => ({
-        runId: ctx.runId,
-        surfaceId: ctx.surfaceId,
-        baseRevision: ctx.baseRevision,
-        seq: ++seq,
-      });
-      const isMorph =
-        Boolean(data.app) &&
-        classifyMultiTurnEvolution(data.text, data.surfaceContext).mode === "morph";
-      const isPatchMode = Boolean(data.app) && !isMorph;
-      const validatorSession = createStreamSession({
-        runId: ctx.runId,
-        surfaceId: ctx.surfaceId,
-        baseRevision: ctx.baseRevision,
-        lang: ctx.lang,
-        mode: isPatchMode ? "patch" : "create",
-        initialSpec: isPatchMode ? data.app : undefined,
-      });
+      const collector = new StreamOpCollector("openai-compatible", data, ctx, emit);
+      let latestRawUsage: unknown;
 
-      const ensureStarted = () => {
-        if (started) return;
-        started = true;
-        const startEv = streamEventSchema.parse({
-          type: "start",
-          ...envBase(),
-          mode: isPatchMode ? "patch" : "create",
-          provider: "openai-compatible",
+      const reportBackendSessionIfNeeded = (responseText: string, rawUsage?: unknown) => {
+        if (!shouldReuseBackendSession(data)) return;
+        const extracted = extractRawUsageContextTokens(rawUsage);
+        const effModel = normalizeModelOverride(data.modelId) ?? cfg.model;
+        const contextUsage = computeContextUsage({
+          usedTokens: extracted.usedTokens,
+          modelContextWindow: extracted.modelContextWindow,
+          agentId: "openai-compatible",
+          modelId: effModel,
+          promptChars: JSON.stringify(data).length,
+          responseChars: responseText.length,
+          prevUsedTokens: data.backendSession?.usedTokens ?? 0,
         });
-        if (!applyStreamEvent(validatorSession, startEv).accepted)
-          throw new BridgeError("invalid");
-        emit(startEv);
-      };
-
-      const processCandidateLine = (rawLine: string): boolean => {
-        const line = rawLine.trim();
-        if (!line || line.startsWith("```")) return false;
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(line);
-        } catch {
-          return false;
-        }
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
-        const rec = parsed as Record<string, unknown>;
-        if ("intent" in rec && !("op" in rec)) return false;
-        const rawOp = rec.type === "op" && "op" in rec ? rec.op : rec;
-        if (
-          !rawOp ||
-          typeof rawOp !== "object" ||
-          !("op" in (rawOp as Record<string, unknown>))
-        )
-          return false;
-        let checkedOp;
-        try {
-          checkedOp = validateStreamOp(rawOp);
-        } catch {
-          throw new BridgeError("invalid");
-        }
-        ensureStarted();
-        const opEv = streamEventSchema.parse({
-          type: "op",
-          ...envBase(),
-          op: checkedOp,
+        ctx.onBackendSession?.({
+          agentId: "openai-compatible",
+          sessionId:
+            data.backendSession?.agentId === "openai-compatible"
+              ? data.backendSession.sessionId
+              : `oai-${randomUUID()}`,
+          turnCount:
+            data.backendSession?.agentId === "openai-compatible"
+              ? (data.backendSession.turnCount ?? 1) + 1
+              : 1,
+          updatedAt: Date.now(),
+          contextUsage,
         });
-        if (!applyStreamEvent(validatorSession, opEv).accepted)
-          throw new BridgeError("invalid");
-        emittedOps++;
-        emit(opEv);
-        return true;
-      };
-
-      const finishOrFallback = (fallbackText: string, rawUsage?: unknown) => {
-        if (shouldReuseBackendSession(data)) {
-          const extracted = extractRawUsageContextTokens(rawUsage);
-          const effModel = normalizeModelOverride(data.modelId) ?? cfg.model;
-          const contextUsage = computeContextUsage({
-            usedTokens: extracted.usedTokens,
-            modelContextWindow: extracted.modelContextWindow,
-            agentId: "openai-compatible",
-            modelId: effModel,
-            promptChars: JSON.stringify(data).length,
-            responseChars: fallbackText.length,
-            prevUsedTokens: data.backendSession?.usedTokens ?? 0,
-          });
-          ctx.onBackendSession?.({
-            agentId: "openai-compatible",
-            sessionId:
-              data.backendSession?.agentId === "openai-compatible"
-                ? data.backendSession.sessionId
-                : `oai-${randomUUID()}`,
-            turnCount:
-              data.backendSession?.agentId === "openai-compatible"
-                ? (data.backendSession.turnCount ?? 1) + 1
-                : 1,
-            updatedAt: Date.now(),
-            contextUsage,
-          });
-        }
-        if (emittedOps > 0) {
-          const commitEv: StreamEvent = streamEventSchema.parse({
-            type: "commit",
-            ...envBase(),
-            ...(measuredUsage ? { usage: measuredUsage } : {}),
-          });
-          if (!applyStreamEvent(validatorSession, commitEv).accepted)
-            throw new BridgeError("invalid");
-          emit(commitEv);
-          return;
-        }
-        const intent = coerceModelTextToIntent(fallbackText, {
-          lang: ctx.lang,
-          fallbackTitle: data.surfaceContext?.title,
-          fallbackQuery: data.text,
-        }).intent;
-        for (const ev of intentToStreamEvents(
-          intent,
-          ctx,
-          "openai-compatible",
-          measuredUsage,
-        )) {
-          if (signal.aborted) return;
-          emit(ev);
-        }
       };
 
       if (!contentType.includes("text/event-stream")) {
         const body = (await response.json().catch(() => {
           throw new BridgeError("invalid");
         })) as Record<string, unknown>;
-        measuredUsage = normalizeUsage(body.usage);
-        if (measuredUsage) reportUsage?.(measuredUsage);
+        collector.setUsage(body.usage, reportUsage);
         const content = firstChoiceField(body, "message");
         if (!content.trim()) throw new BridgeError("invalid");
-        const cleaned = stripCodeFences(content);
-        for (const line of cleaned.split("\n")) {
-          if (signal.aborted) return;
-          processCandidateLine(line);
-        }
-        finishOrFallback(content, body.usage);
+        collector.pushText(content);
+        reportBackendSessionIfNeeded(content, body.usage);
+        collector.finish({ fallbackText: content, signal });
         return;
       }
 
@@ -485,10 +381,7 @@ export function createOpenAICompatibleProvider(
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       const sseParser = new SseLineParser();
-      let lineBuffer = "";
-      let fullText = "";
       let totalBytes = 0;
-      let latestRawUsage: unknown;
 
       const handleSsePayload = (payload: string, strict: boolean): boolean => {
         if (!payload) return false;
@@ -500,25 +393,13 @@ export function createOpenAICompatibleProvider(
           if (strict) throw new BridgeError("invalid");
           return false;
         }
-        if (frame.usage) latestRawUsage = frame.usage;
-        const u = normalizeUsage(frame.usage);
-        if (u) {
-          measuredUsage = u;
-          reportUsage?.(u);
+        if (frame.usage) {
+          latestRawUsage = frame.usage;
+          collector.setUsage(frame.usage, reportUsage);
         }
         const piece = firstChoiceField(frame, "delta");
         if (!piece) return false;
-        fullText += piece;
-        lineBuffer += piece;
-        for (
-          let nl = lineBuffer.indexOf("\n");
-          nl !== -1;
-          nl = lineBuffer.indexOf("\n")
-        ) {
-          const completeLine = lineBuffer.slice(0, nl);
-          lineBuffer = lineBuffer.slice(nl + 1);
-          processCandidateLine(completeLine);
-        }
+        collector.pushText(piece);
         return false;
       };
 
@@ -547,8 +428,8 @@ export function createOpenAICompatibleProvider(
           handleSsePayload(msg.data.trim(), false);
         }
       }
-      if (lineBuffer.trim()) processCandidateLine(lineBuffer);
-      finishOrFallback(fullText, latestRawUsage);
+      reportBackendSessionIfNeeded(collector.text, latestRawUsage);
+      collector.finish({ fallbackText: collector.text, signal });
     },
   };
 }

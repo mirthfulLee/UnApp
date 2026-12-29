@@ -5,6 +5,7 @@ import type {
 } from "../src/protocol.ts";
 import { classifyMultiTurnEvolution } from "../src/pappEvolution.ts";
 import { getCommandResearch } from "./crossAppResearch.ts";
+import { buildOpenUIContinuationPrompt } from "./openuiPrompt.ts";
 import { MAX_RESEARCH_DOSSIER_CHARS, summarizeSurfaceOutline } from "./promptOptimizer.ts";
 
 export const DEFAULT_CONTEXT_WINDOW_TOKENS = 200_000;
@@ -187,6 +188,9 @@ export function buildContinuationPrompt(
   data: Command,
   opts: { mode: "stream" | "intent" },
 ): string {
+  if (opts.mode === "stream" && !data.app) {
+    return buildOpenUIContinuationPrompt(data);
+  }
   const evolution =
     data.surfaceContext || data.app
       ? classifyMultiTurnEvolution(data.text, data.surfaceContext)

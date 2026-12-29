@@ -51,12 +51,7 @@ import {
 import {
   actuatePAppWithProvider,
   attachCommandResearch,
-  buildCrossAppRecommendationSpec,
-  createEmptyCurationContext,
-  curatePAppWithProvider,
   executeCrossAppResearch,
-  isSubstantiveAppWorthyIntent,
-  shouldUpgradeIntentWithResearch,
   type CrossAppResearchResult,
 } from "./crossAppResearch.ts";
 import { getAgentModelCatalog } from "./modelCatalog.ts";
@@ -1691,6 +1686,7 @@ export const privateBridge: Plugin = {
             let lastSeq = 0;
             let lastEventAt = Date.now();
             let providerEmittedOps = 0;
+            let providerEmittedTextDeltas = 0;
             // Immediately flush HTTP 200 SSE headers at T=0ms before slot wait/provider/plugin work
             beginSse(res);
             const emitResearchProgress = (upd: {
@@ -1732,7 +1728,10 @@ export const privateBridge: Plugin = {
                   signal: controller.signal,
                   getLastEventAt: () => lastEventAt,
                   isSuppressed: () =>
-                    providerEmittedOps > 0 || res.destroyed || res.writableEnded,
+                    providerEmittedOps > 0 ||
+                    providerEmittedTextDeltas > 0 ||
+                    res.destroyed ||
+                    res.writableEnded,
                   emit: emitResearchProgress,
                 });
             const streamStartedAt = Date.now();
@@ -1891,86 +1890,6 @@ export const privateBridge: Plugin = {
                   signal: controller.signal,
                   onProgress: emitResearchProgress,
                 }).catch(() => null);
-
-                const wantsStructuredPApp = Boolean(
-                  research?.plan.isRecommendationOrSynthesis ||
-                    ((!cmd.surfaceContext || isMorphTurn) &&
-                      isSubstantiveAppWorthyIntent(cmd.text)),
-                );
-
-                if (wantsStructuredPApp) {
-                  let curateUsage: string | undefined;
-                  const curationInput = research ?? createEmptyCurationContext(cmd);
-                  const curated = await curatePAppWithProvider(
-                    provider,
-                    cmd,
-                    curationInput,
-                    {
-                      signal: controller.signal,
-                      onProgress: emitResearchProgress,
-                      allowEvidenceFree: true,
-                      reportUsage: (h) => {
-                        curateUsage = h;
-                        streamReportedUsage = h;
-                        if (!res.headersSent) res.setHeader("X-Unapp-Usage", h);
-                      },
-                    },
-                  ).catch(() => null);
-                  if (curated) {
-                    stopHeartbeat();
-                    const spec = buildCrossAppRecommendationSpec(
-                      curated,
-                      parsed.data.lang,
-                    );
-                    const curatedGuidance = applyProactiveGuidancePolicy({
-                      paQuestions: curated.paQuestions,
-                      paNote: curated.paNote,
-                      surfaceContext: cmd.surfaceContext,
-                      evolutionMode: isMorphTurn ? "morph" : "refine",
-                      lang: parsed.data.lang,
-                    });
-                    const synthEvents = intentToStreamEvents(
-                      { action: "design", spec },
-                      {
-                        runId,
-                        surfaceId,
-                        baseRevision,
-                        lang: parsed.data.lang,
-                      },
-                      provider.id,
-                      curateUsage,
-                      {
-                        ...(curatedGuidance.paQuestions.length > 0
-                          ? { paQuestions: curatedGuidance.paQuestions }
-                          : {}),
-                        ...(curatedGuidance.paNote
-                          ? { paNote: curatedGuidance.paNote }
-                          : {}),
-                      },
-                    );
-                    for (const sev of synthEvents) {
-                      const nextSeq = ++lastSeq;
-                      lastEventAt = Date.now();
-                      const outEv =
-                        sev.type === "commit"
-                          ? {
-                              ...sev,
-                              seq: nextSeq,
-                              research: curated,
-                              ...(curatedGuidance.paQuestions.length > 0
-                                ? { paQuestions: curatedGuidance.paQuestions }
-                                : {}),
-                              ...(curatedGuidance.paNote
-                                ? { paNote: curatedGuidance.paNote }
-                                : {}),
-                            }
-                          : { ...sev, seq: nextSeq };
-                      writeSse(res, outEv.type, outEv, nextSeq);
-                    }
-                    recordStreamTurn(true, spec, curateUsage);
-                    return;
-                  }
-                }
                 attachCommandResearch(cmd, research);
               }
               if (provider.id !== "demo-stream" && !hasFaultInjection) {
@@ -1978,28 +1897,22 @@ export const privateBridge: Plugin = {
                   isMorphTurn
                     ? {
                         stage: "morph",
-                        label: "Designing next-stage interactive interface…",
-                        labelZh: "正在为你重新设计下一阶段交互界面…",
+                        label: "Designing next-stage canvas…",
+                        labelZh: "正在为你重新设计下一阶段画布…",
                       }
                     : {
                         stage: "synthesize",
-                        label: "Building interactive PApp…",
-                        labelZh: "正在生成互动轻应用界面…",
+                        label: "Generating response…",
+                        labelZh: "正在生成回复…",
                       },
                 );
               }
               const seqOffset = lastSeq;
-              let providerEmittedStart = false;
               let streamFinalCommit: unknown;
               let streamHadError = false;
               let capturedBackendSession: BackendSessionRef | undefined;
               let streamedInitialRowCount = 0;
               let streamedTitle = "";
-              let deferredEssayCommit: {
-                ev: Record<string, unknown>;
-                seq: number;
-                answerText: string;
-              } | null = null;
               await provider.inferStream(
                 cmd,
                 {
@@ -2019,8 +1932,10 @@ export const privateBridge: Plugin = {
                     return;
                   lastEventAt = Date.now();
                   if (ev.type === "start") {
-                    providerEmittedStart = true;
                     if (ev.title) streamedTitle = ev.title;
+                  }
+                  if (ev.type === "text_delta") {
+                    providerEmittedTextDeltas += 1;
                   }
                   if (ev.type === "op") {
                     providerEmittedOps += 1;
@@ -2042,85 +1957,19 @@ export const privateBridge: Plugin = {
                     stopHeartbeat();
                   }
 
-                  if (
-                    ev.type === "commit" &&
-                    research &&
-                    providerEmittedOps === 0 &&
-                    shouldUpgradeIntentWithResearch(ev.intent, research)
-                  ) {
-                    const spec = buildCrossAppRecommendationSpec(
-                      research.prefetched,
-                      parsed.data.lang,
-                    );
-                    const commitGuidance = applyProactiveGuidancePolicy({
-                      paQuestions: ev.paQuestions ?? research.prefetched.paQuestions,
-                      paNote: ev.paNote ?? research.prefetched.paNote,
-                      surfaceContext: cmd.surfaceContext,
-                      evolutionMode: isMorphTurn ? "morph" : "refine",
-                      lang: parsed.data.lang,
-                    });
-                    const synthEvents = intentToStreamEvents(
-                      { action: "design", spec },
-                      {
-                        runId,
-                        surfaceId,
-                        baseRevision,
-                        lang: parsed.data.lang,
-                      },
-                      provider.id,
-                      ev.usage,
-                      {
-                        ...(commitGuidance.paQuestions.length > 0
-                          ? { paQuestions: commitGuidance.paQuestions }
-                          : {}),
-                        ...(commitGuidance.paNote
-                          ? { paNote: commitGuidance.paNote }
-                          : {}),
-                      },
-                    );
-                    for (const sev of synthEvents) {
-                      if (sev.type === "start" && providerEmittedStart) continue;
-                      const nextSeq = ++lastSeq;
-                      const outEv =
-                        sev.type === "commit"
-                          ? {
-                              ...sev,
-                              seq: nextSeq,
-                              research: research.prefetched,
-                              ...(commitGuidance.paQuestions.length > 0
-                                ? { paQuestions: commitGuidance.paQuestions }
-                                : {}),
-                              ...(commitGuidance.paNote
-                                ? { paNote: commitGuidance.paNote }
-                                : {}),
-                              ...(capturedBackendSession
-                                ? { backendSession: capturedBackendSession }
-                                : {}),
-                              ...(isMorphTurn
-                                ? {
-                                    evolutionMode: "morph" as const,
-                                    ...(proactiveSnapshotTitle
-                                      ? { proactiveSnapshotTitle }
-                                      : {}),
-                                  }
-                                : {}),
-                            }
-                          : { ...sev, seq: nextSeq };
-                      writeSse(res, outEv.type, outEv, nextSeq);
-                    }
-                    return;
-                  }
-
                   const nextSeq = hasFaultInjection
                     ? ev.seq
                     : Math.max(lastSeq + 1, ev.seq + seqOffset);
                   lastSeq = Math.max(lastSeq, nextSeq);
                   let commitOverrides: Record<string, unknown> = {};
                   if (ev.type === "commit") {
+                    const isOpenUIOrMarkdownCommit =
+                      typeof ev.openuiProgram === "string" ||
+                      typeof ev.markdown === "string";
                     const commitRows = sanitizeInitialRows(ev.initialRows);
                     const commitGuidance = applyProactiveGuidancePolicy({
-                      paQuestions: ev.paQuestions ?? research?.prefetched.paQuestions,
-                      paNote: ev.paNote ?? research?.prefetched.paNote,
+                      paQuestions: ev.paQuestions,
+                      paNote: ev.paNote,
                       surfaceContext: cmd.surfaceContext,
                       evolutionMode: isMorphTurn ? "morph" : "refine",
                       lang: parsed.data.lang,
@@ -2128,7 +1977,14 @@ export const privateBridge: Plugin = {
                     const commitQuestions = commitGuidance.paQuestions;
                     const commitNote = commitGuidance.paNote;
                     const isRealProvider = provider.id !== "demo-stream";
-                    if (isRealProvider && !cmd.app) {
+                    if (isOpenUIOrMarkdownCommit) {
+                      commitOverrides = {
+                        ...(commitQuestions.length > 0
+                          ? { paQuestions: commitQuestions }
+                          : {}),
+                        ...(commitNote ? { paNote: commitNote } : {}),
+                      };
+                    } else if (isRealProvider && !cmd.app) {
                       if (ev.intent && typeof ev.intent === "object") {
                         const gated = validateSubstantivePApp({
                           text: cmd.text,
@@ -2157,7 +2013,6 @@ export const privateBridge: Plugin = {
                         commitRows.length === 0 &&
                         streamedInitialRowCount === 0
                       ) {
-                        // Streamed pure UI ops without any rows -> run zero-empty-shell gate
                         const probeIntent: Intent = {
                           action: "design",
                           spec: {
@@ -2238,13 +2093,18 @@ export const privateBridge: Plugin = {
                       };
                     }
                   }
+                  const isOpenUIOrMarkdown =
+                    ev.type === "commit" &&
+                    (typeof ev.openuiProgram === "string" ||
+                      typeof ev.markdown === "string");
                   const finalCommitIntent =
-                    ev.type === "commit"
+                    ev.type === "commit" && !isOpenUIOrMarkdown
                       ? ((commitOverrides.intent ?? ev.intent) as
                           | { action?: string }
                           | undefined)
                       : undefined;
                   const canAttachResearch =
+                    !isOpenUIOrMarkdown &&
                     Boolean(research) &&
                     finalCommitIntent?.action !== "answer" &&
                     (research!.prefetched.recommendations.length > 0 ||
@@ -2272,34 +2132,12 @@ export const privateBridge: Plugin = {
                       : {};
                   if (
                     ev.type === "commit" &&
-                    finalCommitIntent?.action === "answer" &&
+                    (finalCommitIntent?.action === "answer" || isOpenUIOrMarkdown) &&
                     "research" in commitExtras
                   ) {
                     delete (commitExtras as Record<string, unknown>).research;
                   }
                   const outEv = { ...ev, seq: nextSeq, ...commitExtras };
-                  const maybeAnswerText =
-                    ev.type === "commit" &&
-                    finalCommitIntent?.action === "answer" &&
-                    typeof (finalCommitIntent as { answer?: unknown }).answer === "string"
-                      ? (finalCommitIntent as { answer: string }).answer
-                      : "";
-                  if (
-                    ev.type === "commit" &&
-                    provider.id !== "demo-stream" &&
-                    !cmd.app &&
-                    providerEmittedOps === 0 &&
-                    (!cmd.surfaceContext || isMorphTurn) &&
-                    isSubstantiveAppWorthyIntent(cmd.text) &&
-                    maybeAnswerText.length >= 120
-                  ) {
-                    deferredEssayCommit = {
-                      ev: outEv as Record<string, unknown>,
-                      seq: nextSeq,
-                      answerText: maybeAnswerText,
-                    };
-                    return;
-                  }
                   writeSse(res, outEv.type, outEv, nextSeq);
                 },
                 controller.signal,
@@ -2308,84 +2146,6 @@ export const privateBridge: Plugin = {
                   if (!res.headersSent) res.setHeader("X-Unapp-Usage", h);
                 },
               );
-              if (deferredEssayCommit && !res.destroyed && !res.writableEnded && !controller.signal.aborted) {
-                const { ev: fallbackEv, seq: fallbackSeq, answerText } = deferredEssayCommit;
-                const repaired = await curatePAppWithProvider(
-                  provider,
-                  cmd,
-                  research ?? createEmptyCurationContext(cmd),
-                  {
-                    signal: controller.signal,
-                    onProgress: emitResearchProgress,
-                    allowEvidenceFree: true,
-                    draftToStructure: answerText,
-                  },
-                ).catch(() => null);
-                if (repaired && !res.destroyed && !res.writableEnded && !controller.signal.aborted) {
-                  const repairedSpec = buildCrossAppRecommendationSpec(
-                    repaired,
-                    parsed.data.lang,
-                  );
-                  const repairedGuidance = applyProactiveGuidancePolicy({
-                    paQuestions: repaired.paQuestions,
-                    paNote: repaired.paNote,
-                    surfaceContext: cmd.surfaceContext,
-                    evolutionMode: isMorphTurn ? "morph" : "refine",
-                    lang: parsed.data.lang,
-                  });
-                  const synthEvents = intentToStreamEvents(
-                    { action: "design", spec: repairedSpec },
-                    {
-                      runId,
-                      surfaceId,
-                      baseRevision,
-                      lang: parsed.data.lang,
-                    },
-                    provider.id,
-                    streamReportedUsage,
-                    {
-                      ...(repairedGuidance.paQuestions.length > 0
-                        ? { paQuestions: repairedGuidance.paQuestions }
-                        : {}),
-                      ...(repairedGuidance.paNote
-                        ? { paNote: repairedGuidance.paNote }
-                        : {}),
-                    },
-                  );
-                  for (const sev of synthEvents) {
-                    if (sev.type === "start" && providerEmittedStart) continue;
-                    const nextSeq = ++lastSeq;
-                    const outRepaired =
-                      sev.type === "commit"
-                        ? {
-                            ...sev,
-                            seq: nextSeq,
-                            research: repaired,
-                            ...(repairedGuidance.paQuestions.length > 0
-                              ? { paQuestions: repairedGuidance.paQuestions }
-                              : {}),
-                            ...(repairedGuidance.paNote
-                              ? { paNote: repairedGuidance.paNote }
-                              : {}),
-                            ...(capturedBackendSession
-                              ? { backendSession: capturedBackendSession }
-                              : {}),
-                            ...(isMorphTurn
-                              ? {
-                                  evolutionMode: "morph" as const,
-                                  ...(proactiveSnapshotTitle
-                                    ? { proactiveSnapshotTitle }
-                                    : {}),
-                                }
-                              : {}),
-                          }
-                        : { ...sev, seq: nextSeq };
-                    writeSse(res, outRepaired.type, outRepaired, nextSeq);
-                  }
-                } else if (!res.destroyed && !res.writableEnded) {
-                  writeSse(res, "commit", fallbackEv, fallbackSeq);
-                }
-              }
               recordStreamTurn(!streamHadError, streamFinalCommit);
             } catch (err) {
               stopHeartbeat();
@@ -2546,70 +2306,9 @@ export const privateBridge: Plugin = {
               }
             }
             if (!cmdData.app) {
-              const intentMorph = cmdData.surfaceContext
-                ? classifyMultiTurnEvolution(cmdData.text, cmdData.surfaceContext).mode ===
-                  "morph"
-                : false;
               research = await executeCrossAppResearch(cmdData, {
                 signal: controller.signal,
               }).catch(() => null);
-              const wantsStructuredIntentPApp = Boolean(
-                research?.plan.isRecommendationOrSynthesis ||
-                  ((!cmdData.surfaceContext || intentMorph) &&
-                    isSubstantiveAppWorthyIntent(cmdData.text)),
-              );
-              if (wantsStructuredIntentPApp) {
-                const curationInput = research ?? createEmptyCurationContext(cmdData);
-                const curated = await curatePAppWithProvider(
-                  intentProvider,
-                  cmdData,
-                  curationInput,
-                  {
-                    signal: controller.signal,
-                    allowEvidenceFree: true,
-                    reportUsage: (h) => {
-                      intentReportedUsage = h;
-                      res.setHeader("X-Unapp-Usage", h);
-                    },
-                  },
-                ).catch(() => null);
-                if (curated) {
-                  const spec = buildCrossAppRecommendationSpec(
-                    curated,
-                    cmdData.lang,
-                  );
-                  recordUnappUsage({
-                    agentId: intentTelemetryAgentId,
-                    modelId: intentModelId,
-                    ok: !controller.signal.aborted,
-                    reportedUsageHeader: intentReportedUsage,
-                    promptText: raw,
-                    responseText: JSON.stringify(spec),
-                    durationMs: Date.now() - intentStartedAt,
-                  });
-                  const curatedGuidance = applyProactiveGuidancePolicy({
-                    paQuestions: curated.paQuestions,
-                    paNote: curated.paNote,
-                    surfaceContext: cmdData.surfaceContext,
-                    lang: cmdData.lang,
-                  });
-                  return send(
-                    res,
-                    controller.signal.aborted
-                      ? { error: "timeout" }
-                      : {
-                          intent: { action: "design" as const, spec },
-                          research: curated,
-                          ...(curatedGuidance.paQuestions.length > 0
-                            ? { paQuestions: curatedGuidance.paQuestions }
-                            : {}),
-                          ...(curatedGuidance.paNote
-                            ? { paNote: curatedGuidance.paNote }
-                            : {}),
-                        },
-                  );
-                }
-              }
               attachCommandResearch(cmdData, research);
             }
           }
@@ -2652,75 +2351,7 @@ export const privateBridge: Plugin = {
                 paQuestions?: unknown;
                 paNote?: unknown;
               };
-              // R73: If a substantive app-worthy intent unexpectedly emitted a Markdown
-              // essay (`action: "answer"`), run one fast structured JSON conversion pass!
-              if (
-                intentProvider.id !== "demo-stream" &&
-                !cmdData.app &&
-                rec.intent.action === "answer" &&
-                (!cmdData.surfaceContext || morphCheck?.mode === "morph") &&
-                isSubstantiveAppWorthyIntent(cmdData.text) &&
-                rec.intent.answer.length >= 120
-              ) {
-                const repaired = await curatePAppWithProvider(
-                  intentProvider,
-                  cmdData,
-                  research ?? createEmptyCurationContext(cmdData),
-                  {
-                    signal: controller.signal,
-                    allowEvidenceFree: true,
-                    draftToStructure: rec.intent.answer,
-                  },
-                ).catch(() => null);
-                if (repaired) {
-                  const repairedSpec = buildCrossAppRecommendationSpec(
-                    repaired,
-                    cmdData.lang,
-                  );
-                  const repairedGuidance = applyProactiveGuidancePolicy({
-                    paQuestions: repaired.paQuestions,
-                    paNote: repaired.paNote,
-                    surfaceContext: cmdData.surfaceContext,
-                    evolutionMode: morphCheck?.mode,
-                    lang: cmdData.lang,
-                  });
-                  answer = {
-                    intent: { action: "design" as const, spec: repairedSpec },
-                    research: repaired,
-                    ...(repairedGuidance.paQuestions.length > 0
-                      ? { paQuestions: repairedGuidance.paQuestions }
-                      : {}),
-                    ...(repairedGuidance.paNote
-                      ? { paNote: repairedGuidance.paNote }
-                      : {}),
-                    ...morphExtras,
-                    ...sessionExtra,
-                  };
-                  recordUnappUsage({
-                    agentId: intentTelemetryAgentId,
-                    modelId: intentModelId,
-                    ok: !controller.signal.aborted,
-                    reportedUsageHeader: intentReportedUsage,
-                    promptText: raw,
-                    responseText: JSON.stringify(answer),
-                    durationMs: Date.now() - intentStartedAt,
-                  });
-                  return send(
-                    res,
-                    controller.signal.aborted ? { error: "timeout" } : answer,
-                  );
-                }
-              }
-              const upgradedIntent: Intent =
-                research && shouldUpgradeIntentWithResearch(rec.intent, research)
-                  ? {
-                      action: "design" as const,
-                      spec: buildCrossAppRecommendationSpec(
-                        research.prefetched,
-                        cmdData.lang,
-                      ),
-                    }
-                  : rec.intent;
+              const upgradedIntent: Intent = rec.intent;
               const fallbackGuidance = applyProactiveGuidancePolicy({
                 paQuestions: rec.paQuestions ?? research?.prefetched.paQuestions,
                 paNote: rec.paNote ?? research?.prefetched.paNote,

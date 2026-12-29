@@ -61,9 +61,11 @@ export function recordTurn(
   const note =
     resolved.note !== before?.note && resolved.note?.trim()
       ? resolved.note.slice(0, 600)
-      : resolved.kind === "decision"
-        ? (resolved.summary?.answer ?? resolved.plan.answer ?? "").slice(0, 600)
-        : "";
+      : resolved.kind === "canvas"
+        ? (resolved.markdown ?? resolved.paNote ?? resolved.title ?? "").slice(0, 600)
+        : resolved.kind === "decision"
+          ? (resolved.summary?.answer ?? resolved.plan.answer ?? "").slice(0, 600)
+          : "";
   const turn: Turn = {
     id: job.id,
     user: job.text,

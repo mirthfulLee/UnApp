@@ -81,7 +81,17 @@ export type TaskCheckpoint = {
   snapshot: Record<string, unknown>;
 };
 
+export type CanvasTask = Base & {
+  kind: "canvas";
+  mode: "openui" | "markdown";
+  openuiProgram?: string;
+  openuiState?: Record<string, unknown>;
+  markdown?: string;
+  source?: string;
+};
+
 export type Task = (
+  | CanvasTask
   | import("./collaboration.ts").Decision
   | Plan
   | List
@@ -111,7 +121,7 @@ export type Task = (
   paQuestions?: import("./protocol.ts").PAQuestion[];
   paNote?: string;
 };
-export const UNAPP_WORKSPACE_SCHEMA_VERSION = 2;
+export const UNAPP_WORKSPACE_SCHEMA_VERSION = 3;
 
 export type Workspace = {
   schemaVersion?: number;

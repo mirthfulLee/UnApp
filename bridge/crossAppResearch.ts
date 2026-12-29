@@ -2195,11 +2195,9 @@ export function createEmptyCurationContext(
 }
 
 /**
- * Runs LLM-driven semantic curation on clean multi-source evidence (or direct model
- * knowledge when `allowEvidenceFree` / `draftToStructure` is enabled) via the active
- * Agent (`Codex`, `Claude`, `Antigravity`, `OpenAI-compatible`, etc.), then binds
- * accurate post-curation POI coordinates & Haversine distances ONLY when a spatial
- * anchor is present.
+ * Runs LLM-driven semantic curation on clean multi-source evidence via the active
+ * Agent, then binds accurate post-curation POI coordinates & Haversine distances
+ * ONLY when a spatial anchor is present.
  */
 export async function curatePAppWithProvider(
   provider: Pick<ModelProvider, "id" | "infer">,
@@ -2211,7 +2209,6 @@ export async function curatePAppWithProvider(
     reportUsage?: (header: string) => void;
     onProgress?: (update: ResearchProgressUpdate) => void;
     allowEvidenceFree?: boolean;
-    draftToStructure?: string;
   },
 ): Promise<CrossAppPrefetchedData | null> {
   if (provider.id === "demo-stream") return null;
@@ -2220,7 +2217,7 @@ export async function curatePAppWithProvider(
     Boolean(research.prefetched.weather) ||
     Boolean(research.prefetched.anchor) ||
     Boolean(research.prefetched.extraNotes?.length);
-  if (!hasEvidence && !opts.allowEvidenceFree && !opts.draftToStructure?.trim()) {
+  if (!hasEvidence && !opts.allowEvidenceFree) {
     return null;
   }
 
@@ -2231,13 +2228,11 @@ export async function curatePAppWithProvider(
     plugins: [provider.id],
   });
 
-  const baseReq = buildPAppCurationRequest(cmd, research.prefetched, research.plan);
-  const req: PAppCurationRequest = opts.draftToStructure?.trim()
-    ? {
-        ...baseReq,
-        draftToStructure: smartTruncate(opts.draftToStructure.trim(), 3600),
-      }
-    : baseReq;
+  const req: PAppCurationRequest = buildPAppCurationRequest(
+    cmd,
+    research.prefetched,
+    research.plan,
+  );
 
   let rawOutput: unknown;
   try {

@@ -35,6 +35,7 @@ const AGUI_PKGS = new Set([
 function manualChunks(id: string): string | undefined {
   const normalized = id.replace(/\\/g, "/");
   if (normalized.endsWith("/src/csp.ts")) return "csp";
+  if (normalized.endsWith("/src/ui/archetypes.ts")) return "ui-archetypes";
   if (id.includes("commonjsHelpers")) return "vendor-react";
   const pkg = packageName(id);
   if (!pkg) return undefined;
@@ -42,6 +43,7 @@ function manualChunks(id: string): string | undefined {
   if (pkg === "leaflet") return "vendor-leaflet";
   if (pkg === "zod") return "vendor-zod";
   if (pkg === "date-fns") return "vendor-date";
+  if (pkg.startsWith("@openuidev/")) return "vendor-openui";
   if (
     pkg.startsWith("@radix-ui/") ||
     pkg.startsWith("@floating-ui/") ||

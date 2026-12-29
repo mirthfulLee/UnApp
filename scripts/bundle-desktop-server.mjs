@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+process.env.OPENUI_TELEMETRY_DISABLED ||= "1";
+process.env.DO_NOT_TRACK ||= "1";
 import { builtinModules } from "node:module";
 import {
   cpSync,

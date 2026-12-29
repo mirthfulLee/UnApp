@@ -1,5 +1,6 @@
 import { getLanguage } from "./i18n.ts";
-import type { Task } from "./model.ts";
+import type { CanvasTask, Task } from "./model.ts";
+import { getUnAppOpenUIParser, walkOpenUINodes } from "./openui/runtime.ts";
 import type {
   CrossAppPrefetchedData,
   PAppMoodPalette,
@@ -750,6 +751,282 @@ function buildResearchPayload(
   };
 }
 
+function unwrapOpenUINodeProps(node: unknown): Record<string, unknown> | null {
+  if (!node || typeof node !== "object") return null;
+  const r = node as Record<string, unknown>;
+  if (r.type === "element" && r.props && typeof r.props === "object") {
+    return r.props as Record<string, unknown>;
+  }
+  return r;
+}
+
+function buildCanvasPayload(
+  task: CanvasTask & Task,
+  lang: "zh" | "en",
+  snapshotName?: string,
+): ShareSnapshotPayload {
+  const title =
+    scrubSensitiveText(task.alias || task.title) ||
+    (lang === "zh" ? "画布快照" : "Canvas Snapshot");
+  const metrics: ShareMetric[] = [];
+  const scenarioPicks: ShareScenarioPick[] = [];
+  const items: ShareItem[] = [];
+  const filterSet = new Set<string>();
+  let subtitle: string | undefined;
+  let moodPalette: PAppMoodPalette | undefined;
+  let chartTitle: string | undefined;
+  let chart: ShareBarPoint[] | undefined;
+
+  const checklistsState =
+    (task.openuiState?.__checklists as Record<string, Record<string, boolean>> | undefined) ?? {};
+  const draftsState =
+    (task.openuiState?.__drafts as Record<string, string> | undefined) ?? {};
+
+  if (task.mode === "openui" && task.openuiProgram?.trim()) {
+    const parsed = getUnAppOpenUIParser().parse(task.openuiProgram);
+    if (parsed.root) {
+      walkOpenUINodes(parsed.root, (el) => {
+        const p = el.props ?? {};
+        if (el.typeName === "Canvas") {
+          if (typeof p.subtitle === "string" && p.subtitle.trim()) {
+            subtitle = scrubSensitiveText(p.subtitle);
+          }
+          if (typeof p.mood === "string" && p.mood !== "neutral") {
+            moodPalette = p.mood as PAppMoodPalette;
+          }
+        } else if (el.typeName === "ScenarioPick") {
+          const scenarioLabel = scrubSensitiveText(p.scenario);
+          const entityName = scrubSensitiveText(p.winnerName);
+          if (scenarioLabel && entityName) {
+            scenarioPicks.push({
+              scenarioLabel,
+              entityId: scrubSensitiveText(p.targetId) || entityName,
+              entityName,
+              winningMetric: scrubSensitiveText(p.metric),
+              verdict: scrubSensitiveText(p.verdict),
+            });
+          }
+        } else if (el.typeName === "CompareItem") {
+          const name = scrubSensitiveText(p.name);
+          if (!name) return;
+          const badge = scrubSensitiveText(p.badge);
+          if (badge) filterSet.add(badge);
+          const specs: ShareFieldEntry[] = Array.isArray(p.specs)
+            ? p.specs
+                .map((s) => unwrapOpenUINodeProps(s))
+                .filter((s): s is Record<string, unknown> => Boolean(s?.label))
+                .map((s) => ({
+                  label: scrubSensitiveText(s.label),
+                  value: scrubSensitiveText(s.value),
+                }))
+            : [];
+          const ratings: ShareRatingEntry[] = Array.isArray(p.ratings)
+            ? p.ratings
+                .map((r) => unwrapOpenUINodeProps(r))
+                .filter(
+                  (r): r is Record<string, unknown> =>
+                    Boolean(r?.dimension) && typeof r?.score === "number",
+                )
+                .map((r) => ({
+                  dimension: scrubSensitiveText(r.dimension),
+                  score: Number(r.score),
+                  maxScore:
+                    typeof r.maxScore === "number" && r.maxScore > 0 ? r.maxScore : 10,
+                  ...(typeof r.note === "string" ? { note: scrubSensitiveText(r.note) } : {}),
+                }))
+            : [];
+          const pros = Array.isArray(p.pros)
+            ? p.pros.map((x) => scrubSensitiveText(x)).filter(Boolean)
+            : [];
+          const tradeoffs = Array.isArray(p.tradeoffs)
+            ? p.tradeoffs.map((x) => scrubSensitiveText(x)).filter(Boolean)
+            : [];
+          const href = sanitizeSafeHref(p.sourceUrl);
+          items.push({
+            id: scrubSensitiveText(p.id) || `item-${items.length + 1}`,
+            title: name,
+            ...(badge ? { badge, category: badge } : {}),
+            ...(typeof p.summary === "string"
+              ? { summary: scrubSensitiveText(p.summary) }
+              : {}),
+            ...(specs[0]?.value ? { highlight: specs[0].value } : {}),
+            ...(href ? { href } : {}),
+            ...(specs.length ? { specs } : {}),
+            ...(ratings.length ? { ratings } : {}),
+            ...(pros.length ? { pros } : {}),
+            ...(tradeoffs.length ? { tradeoffs } : {}),
+            fields: specs,
+          });
+        } else if (el.typeName === "EntityCard") {
+          const cardTitle = scrubSensitiveText(p.title);
+          if (!cardTitle) return;
+          const badge = scrubSensitiveText(p.badge);
+          if (badge) filterSet.add(badge);
+          const specs: ShareFieldEntry[] = Array.isArray(p.specs)
+            ? p.specs
+                .map((s) => unwrapOpenUINodeProps(s))
+                .filter((s): s is Record<string, unknown> => Boolean(s?.label))
+                .map((s) => ({
+                  label: scrubSensitiveText(s.label),
+                  value: scrubSensitiveText(s.value),
+                }))
+            : [];
+          items.push({
+            id: scrubSensitiveText(p.id) || `card-${items.length + 1}`,
+            title: cardTitle,
+            ...(badge ? { badge, category: badge } : {}),
+            ...(typeof p.summary === "string"
+              ? { summary: scrubSensitiveText(p.summary) }
+              : {}),
+            ...(sanitizeSafeHref(p.sourceUrl)
+              ? { href: sanitizeSafeHref(p.sourceUrl) }
+              : {}),
+            fields: specs,
+          });
+        } else if (el.typeName === "Metric") {
+          const label = scrubSensitiveText(p.label);
+          const value = scrubSensitiveText(p.value);
+          if (label && value) metrics.push({ label, value });
+        } else if (el.typeName === "Chart" && !chart) {
+          const labels = Array.isArray(p.labels) ? p.labels.map(String) : [];
+          const firstSeries = Array.isArray(p.series)
+            ? unwrapOpenUINodeProps(p.series[0])
+            : null;
+          const values = Array.isArray(firstSeries?.values)
+            ? (firstSeries.values as unknown[]).map((v) => Number(v) || 0)
+            : [];
+          if (labels.length && values.length) {
+            const unit = typeof p.unit === "string" ? scrubSensitiveText(p.unit) : "";
+            chartTitle = scrubSensitiveText(p.title || firstSeries?.name || "");
+            chart = labels.map((lbl, idx) => {
+              const v = values[idx] ?? 0;
+              return {
+                label: scrubSensitiveText(lbl),
+                value: v,
+                display: `${Number.isInteger(v) ? v : v.toFixed(1)}${unit}`,
+              };
+            });
+          }
+        } else if (el.typeName === "TimelineStep") {
+          const stTitle = scrubSensitiveText(p.title || p.phase);
+          if (!stTitle) return;
+          const phase = scrubSensitiveText(p.phase);
+          items.push({
+            id: `step-${items.length + 1}`,
+            title: stTitle,
+            ...(phase ? { badge: phase, category: phase } : {}),
+            ...(typeof p.summary === "string"
+              ? { summary: scrubSensitiveText(p.summary) }
+              : {}),
+            fields: [
+              ...(phase ? [{ label: lang === "zh" ? "阶段" : "Phase", value: phase }] : []),
+              ...(typeof p.detail === "string" && p.detail.trim()
+                ? [{ label: lang === "zh" ? "详情" : "Details", value: scrubSensitiveText(p.detail) }]
+                : []),
+            ],
+          });
+        } else if (el.typeName === "Checklist") {
+          const cid = typeof p.id === "string" ? p.id : "checklist";
+          const savedMap = checklistsState[cid] ?? {};
+          if (Array.isArray(p.items)) {
+            for (const rawIt of p.items) {
+              const it = unwrapOpenUINodeProps(rawIt);
+              if (!it?.label) continue;
+              const itId = typeof it.id === "string" ? it.id : `ck-${items.length + 1}`;
+              const done =
+                itId in savedMap ? Boolean(savedMap[itId]) : Boolean(it.defaultChecked);
+              const statusLbl = done
+                ? lang === "zh"
+                  ? "已完成"
+                  : "Done"
+                : lang === "zh"
+                  ? "待办"
+                  : "Open";
+              items.push({
+                id: itId,
+                title: scrubSensitiveText(it.label),
+                badge: statusLbl,
+                category: statusLbl,
+                done,
+                ...(typeof it.hint === "string"
+                  ? { summary: scrubSensitiveText(it.hint) }
+                  : {}),
+                fields: [{ label: lang === "zh" ? "状态" : "Status", value: statusLbl }],
+              });
+            }
+          }
+        } else if (el.typeName === "DraftEditor") {
+          const did = typeof p.id === "string" ? p.id : "draft";
+          const bodyText = scrubSensitiveText(
+            draftsState[did] !== undefined ? draftsState[did] : p.initialText,
+          );
+          if (bodyText) {
+            items.push({
+              id: did,
+              title: scrubSensitiveText(p.title) || (lang === "zh" ? "草稿" : "Draft"),
+              summary: bodyText,
+              fields: [],
+            });
+          }
+        } else if (el.typeName === "Markdown" || el.typeName === "Callout") {
+          const txt = scrubSensitiveText(p.text);
+          if (txt && items.length === 0) {
+            items.push({
+              id: `note-${items.length + 1}`,
+              title:
+                scrubSensitiveText(p.title) ||
+                (lang === "zh" ? "内容摘要" : "Summary"),
+              summary: txt,
+              fields: [],
+            });
+          }
+        }
+      });
+    }
+  } else if (task.markdown?.trim()) {
+    items.push({
+      id: "markdown-1",
+      title,
+      summary: scrubSensitiveText(task.markdown),
+      fields: [],
+    });
+  }
+
+  if (!metrics.length) {
+    metrics.push({
+      label: lang === "zh" ? "条目" : "Items",
+      value: String(items.length),
+    });
+  }
+
+  return {
+    version: 1,
+    lang,
+    title,
+    ...(subtitle ? { subtitle } : {}),
+    ...(moodPalette ? { moodPalette } : {}),
+    ...(snapshotName ? { snapshotName: scrubSensitiveText(snapshotName) } : {}),
+    exportedAt: new Date().toISOString().slice(0, 10),
+    kindLabel:
+      task.mode === "openui"
+        ? lang === "zh"
+          ? "自适应画布快照"
+          : "Adaptive Canvas Snapshot"
+        : lang === "zh"
+          ? "文档快照"
+          : "Document Snapshot",
+    layout: "cards",
+    ...(filterSet.size > 0
+      ? { filterLabel: lang === "zh" ? "分类" : "Category" }
+      : {}),
+    filterOptions: Array.from(filterSet),
+    metrics,
+    ...(scenarioPicks.length ? { scenarioPicks: scenarioPicks.slice(0, 4) } : {}),
+    ...(chart?.length ? { chartTitle, chart } : {}),
+    items,
+  };
+}
+
 /**
  * Produces a 100% sanitized, self-contained JSON payload from any UnApp Task.
  * Excludes all personal paths, window model/agent info, conversation history,
@@ -760,6 +1037,7 @@ export function buildShareSnapshotPayload(
   opts?: { snapshotName?: string; language?: "zh" | "en" },
 ): ShareSnapshotPayload {
   const lang = opts?.language ?? (getLanguage() === "zh" ? "zh" : "en");
+  if (task.kind === "canvas") return buildCanvasPayload(task, lang, opts?.snapshotName);
   if (
     (task.kind === "mini" || task.kind === "decision") &&
     task.research?.recommendations?.length

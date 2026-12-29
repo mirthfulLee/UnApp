@@ -1,0 +1,1495 @@
+/* UnApp Phase 22 — OpenUI Lang 1.0 Unified Canvas Styles (Layers 1–3) */
+
+.ouiCanvasHost {
+  width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+/* Layer 1 Direct Narrative Markdown — clean typography, zero artificial card/green box */
+.ouiProseCanvas {
+  max-width: 780px;
+  padding: 4px 2px 24px;
+  color: var(--ink, #172026);
+  line-height: 1.7;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.ouiProseTitle {
+  font-size: clamp(21px, 2.8vw, 27px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.28;
+  margin: 0 0 14px;
+  color: var(--ink, #172026);
+}
+
+.ouiProseBody {
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+
+.ouiStreamingPulse {
+  color: var(--sub, #667085);
+  font-size: 14px;
+  padding: 12px 0;
+}
+
+/* Mood Palettes */
+.ouiCanvas {
+  --oui-accent: #0f766e;
+  --oui-accent-soft: rgba(15, 118, 110, 0.1);
+  --oui-accent-border: rgba(15, 118, 110, 0.28);
+  --oui-surface: var(--surface, #ffffff);
+  --oui-surface-alt: var(--soft, #f7f8fa);
+  --oui-line: var(--line, #e4e7ec);
+  --oui-ink: var(--ink, #172026);
+  --oui-sub: var(--sub, #5b6472);
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  padding-bottom: 24px;
+}
+
+.ouiCanvas.mood-warm-amber {
+  --oui-accent: #b45309;
+  --oui-accent-soft: rgba(180, 83, 9, 0.1);
+  --oui-accent-border: rgba(180, 83, 9, 0.28);
+}
+
+.ouiCanvas.mood-forest-sage {
+  --oui-accent: #2f6f4e;
+  --oui-accent-soft: rgba(47, 111, 78, 0.1);
+  --oui-accent-border: rgba(47, 111, 78, 0.28);
+}
+
+.ouiCanvas.mood-ocean-indigo {
+  --oui-accent: #2d55b8;
+  --oui-accent-soft: rgba(45, 85, 184, 0.1);
+  --oui-accent-border: rgba(45, 85, 184, 0.28);
+}
+
+.ouiCanvas.mood-coral-rose {
+  --oui-accent: #be3e58;
+  --oui-accent-soft: rgba(190, 62, 88, 0.1);
+  --oui-accent-border: rgba(190, 62, 88, 0.28);
+}
+
+.ouiCanvas.mood-clean-teal {
+  --oui-accent: #0e7490;
+  --oui-accent-soft: rgba(14, 116, 144, 0.1);
+  --oui-accent-border: rgba(14, 116, 144, 0.28);
+}
+
+/* Header & PA Note */
+.ouiCanvasHeader {
+  display: grid;
+  gap: 4px;
+}
+
+.ouiCanvasTitle {
+  margin: 0;
+  font-size: clamp(20px, 2.8vw, 27px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: var(--oui-ink);
+}
+
+.ouiCanvasSubtitle {
+  margin: 0;
+  font-size: 14px;
+  color: var(--oui-sub);
+  line-height: 1.5;
+}
+
+.ouiPaNoteStrip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 13px;
+  border-radius: 10px;
+  background: var(--oui-accent-soft);
+  color: var(--oui-ink);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.ouiPaNoteIcon {
+  flex: 0 0 auto;
+  color: var(--oui-accent);
+}
+
+.ouiCanvasBody {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.ouiCanvasSlot {
+  min-width: 0;
+}
+
+/* Route Bar (only shown on secondary screens or when back/forward history exists) */
+.ouiRouteBar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--oui-line);
+  background: var(--oui-surface-alt);
+  font-size: 13px;
+}
+
+.ouiRouteNavBtns {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.ouiRouteNavBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid var(--oui-line);
+  background: var(--oui-surface);
+  color: var(--oui-ink);
+  cursor: pointer;
+}
+
+.ouiRouteNavBtn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.ouiBreadcrumbs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ouiBreadcrumbSep {
+  color: var(--oui-sub);
+  margin-right: 4px;
+}
+
+.ouiBreadcrumbBtn {
+  border: none;
+  background: transparent;
+  color: var(--oui-sub);
+  font-size: 13px;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+
+.ouiBreadcrumbBtn:hover {
+  color: var(--oui-accent);
+  background: var(--oui-accent-soft);
+}
+
+.ouiBreadcrumbCur {
+  font-weight: 600;
+  color: var(--oui-ink);
+}
+
+/* Layout Primitives */
+.ouiStack {
+  display: flex;
+  min-width: 0;
+}
+
+.ouiStack.dir-col {
+  flex-direction: column;
+}
+
+.ouiStack.dir-row {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.ouiStack.gap-sm { gap: 8px; }
+.ouiStack.gap-md { gap: 14px; }
+.ouiStack.gap-lg { gap: 20px; }
+
+.ouiGrid {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.ouiGrid.cols-1 { grid-template-columns: 1fr; }
+.ouiGrid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ouiGrid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ouiGrid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+.ouiGridCell {
+  min-width: 0;
+}
+
+.ouiSplit {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.ouiSplit.ratio-1-1 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.ouiSplit.ratio-2-1 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.ouiSplit.ratio-1-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+
+.ouiSplitPane {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  min-width: 0;
+}
+
+/* Tabs */
+.ouiTabs {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ouiTabsBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-bottom: 1px solid var(--oui-line);
+  padding-bottom: 8px;
+}
+
+.ouiTabBtn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--oui-sub);
+  font-size: 13.5px;
+  font-weight: 500;
+  padding: 6px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.ouiTabBtn.on {
+  background: var(--oui-accent-soft);
+  border-color: var(--oui-accent-border);
+  color: var(--oui-accent);
+  font-weight: 600;
+}
+
+.ouiTabPanel {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* Section & Collapsible */
+.ouiSection {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ouiSectionHead {
+  display: grid;
+  gap: 2px;
+}
+
+.ouiSectionTitleRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ouiSectionTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--oui-ink);
+}
+
+.ouiSectionSubtitle {
+  margin: 0;
+  font-size: 13px;
+  color: var(--oui-sub);
+}
+
+.ouiSectionBody {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ouiCollapsible {
+  border: 1px solid var(--oui-line);
+  border-radius: 12px;
+  background: var(--oui-surface);
+  overflow: hidden;
+}
+
+.ouiCollapsibleTrigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 14px;
+  border: none;
+  background: transparent;
+  color: var(--oui-ink);
+  font-weight: 600;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ouiCollapsibleBody {
+  padding: 4px 14px 14px;
+  display: grid;
+  gap: 10px;
+}
+
+/* Badges & Sources */
+.ouiBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--oui-accent-soft);
+  color: var(--oui-accent);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ouiSources {
+  display: grid;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--oui-line);
+}
+
+.ouiSourcesLabel {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--oui-sub);
+}
+
+.ouiSourcesList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ouiSourceChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--oui-line);
+  background: var(--oui-surface);
+  color: var(--oui-ink);
+  text-decoration: none;
+  font-size: 12px;
+}
+
+.ouiSourceChip small {
+  color: var(--oui-sub);
+}
+
+.ouiSourceChip:hover {
+  border-color: var(--oui-accent);
+  color: var(--oui-accent);
+}
+
+/* Layer 1 Callout & CodeBlock */
+.ouiCallout {
+  border-radius: 12px;
+  padding: 12px 15px;
+  border: 1px solid var(--oui-line);
+  background: var(--oui-surface-alt);
+  display: grid;
+  gap: 6px;
+}
+
+.ouiCallout.tone-verdict {
+  border-color: var(--oui-accent-border);
+  background: var(--oui-accent-soft);
+}
+
+.ouiCallout.tone-tip {
+  border-color: rgba(16, 185, 129, 0.3);
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.ouiCallout.tone-warning {
+  border-color: rgba(217, 119, 6, 0.35);
+  background: rgba(217, 119, 6, 0.08);
+}
+
+.ouiCalloutTitle {
+  font-size: 13.5px;
+  color: var(--oui-ink);
+}
+
+.ouiCodeBlock {
+  border: 1px solid var(--oui-line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #141923;
+  color: #e6edf7;
+}
+
+.ouiCodeHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 12px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 12px;
+  color: #9aa7bc;
+}
+
+.ouiCodePre {
+  margin: 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.ouiCopyBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--oui-line);
+  background: var(--oui-surface);
+  color: var(--oui-ink);
+  border-radius: 7px;
+  padding: 4px 9px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ouiCodeHead .ouiCopyBtn {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e6edf7;
+}
+
+/* Layer 2: ScenarioPicks */
+.ouiScenarioStrip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 10px;
+}
+
+.ouiScenarioCard {
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--oui-line);
+  background: var(--oui-surface);
+  cursor: pointer;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.ouiScenarioCard:hover,
+.ouiScenarioCard.on {
+  border-color: var(--oui-accent);
+  box-shadow: 0 0 0 2px var(--oui-accent-soft);
+}
+
+.ouiScenarioLabel {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--oui-accent);
+}
+
+.ouiScenarioWinner {
+  font-size: 15px;
+  color: var(--oui-ink);
+}
+
+.ouiScenarioMetric {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--oui-sub);
+}
+
+.ouiScenarioVerdict {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--oui-sub);
+  line-height: 1.4;
+}
+
+/* Layer 2: ComparisonArena & EntityCard */
+.ouiArena {
+  display: grid;
+  gap: 12px;
+}
+
+.ouiArenaControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ouiDimPills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ouiDimPill {
+  border: 1px solid var(--oui-line);
+  background: var(--oui-surface);
+  color: var(--oui-sub);
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.ouiDimPill.on {
+  background: var(--oui-accent);
+  border-color: var(--oui-accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.ouiCompareLaunchBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: var(--oui-accent);
+  color: #fff;
+  border-radius: 999px;
+  padding: 5px 13px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ouiArenaGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+}
+
+.ouiCompareCard,
+.ouiEntityCard {
+  border: 1px solid var(--oui-line);
+  border-radius: 14px;
+  background: var(--oui-surface);
+  overflow: hidden;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.ouiCompareCard:hover,
+.ouiCompareCard.hovered,
+.ouiCompareCard.focused,
+.ouiEntityCard:hover,
+.ouiEntityCard.hovered {
+  border-color: var(--oui-accent);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.07);
+}
+
+.ouiCardImgWrap {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--oui-surface-alt);
+}
+
+.ouiCardImg,
+.ouiDetailImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ouiDetailImg {
+  max-height: 280px;
+  border-radius: 12px;
+}
+
+.ouiCompareCardBody,
+.ouiEntityCardBody {
+  padding: 14px 15px;
+  display: grid;
+  gap: 10px;
+}
+
+.ouiCompareHead,
+.ouiEntityCardHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ouiCompareTitleWrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ouiCompareTitle,
+.ouiEntityCardHead h3 {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--oui-ink);
+}
+
+.ouiCompareCheck {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid var(--oui-line);
+  background: var(--oui-surface-alt);
+  color: var(--oui-sub);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.ouiCompareCheck.on {
+  background: var(--oui-accent);
+  border-color: var(--oui-accent);
+  color: #fff;
+}
+
+.ouiCompareSummary,
+.ouiEntitySummary {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--oui-sub);
+  line-height: 1.5;
+}
+
+.ouiSpecChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+}
+
+.ouiSpecChip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: var(--oui-surface-alt);
+  border: 1px solid var(--oui-line);
+  font-size: 12px;
+}
+
+.ouiSpecChip dt {
+  color: var(--oui-sub);
+}
+
+.ouiSpecChip dd {
+  margin: 0;
+  font-weight: 600;
+  color: var(--oui-ink);
+}
+
+.ouiRatingList {
+  display: grid;
+  gap: 7px;
+}
+
+.ouiRatingRow {
+  display: grid;
+  gap: 3px;
+}
+
+.ouiRatingRow.emphasized .ouiRatingMeta {
+  color: var(--oui-accent);
+  font-weight: 600;
+}
+
+.ouiRatingMeta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--oui-sub);
+}
+
+.ouiRatingMeta strong {
+  color: var(--oui-ink);
+}
+
+.ouiRatingMeta small {
+  color: var(--oui-sub);
+  font-weight: 400;
+}
+
+.ouiRatingTrack {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--oui-surface-alt);
+  overflow: hidden;
+}
+
+.ouiRatingFill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--oui-accent);
+}
+
+.ouiRatingNote {
+  font-size: 11.5px;
+  color: var(--oui-sub);
+}
+
+.ouiProConList {
+  display: grid;
+  gap: 4px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.ouiProItem,
+.ouiTradeoffItem {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+
+.ouiProMark {
+  color: #15803d;
+  font-weight: 700;
+}
+
+.ouiTradeoffMark {
+  color: #d97706;
+  font-weight: 700;
+}
+
+.ouiTagRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.ouiTagPill {
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--oui-surface-alt);
+  color: var(--oui-sub);
+}
+
+/* MetricBento */
+.ouiMetricBento {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.ouiMetricTile {
+  border: 1px solid var(--oui-line);
+  border-radius: 12px;
+  background: var(--oui-surface);
+  padding: 12px 14px;
+  display: grid;
+  gap: 4px;
+}
+
+.ouiMetricLabel {
+  font-size: 12px;
+  color: var(--oui-sub);
+}
+
+.ouiMetricValue {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--oui-ink);
+  letter-spacing: -0.02em;
+}
+
+.ouiMetricFoot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.ouiMetricDelta {
+  color: var(--oui-accent);
+  font-weight: 600;
+}
+
+.ouiMetricHint {
+  color: var(--oui-sub);
+}
+
+/* Chart */
+.ouiChartCard {
+  margin: 0;
+  border: 1px solid var(--oui-line);
+  border-radius: 14px;
+  background: var(--oui-surface);
+  padding: 14px 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.ouiChartHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ouiChartTitle {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--oui-ink);
+}
+
+.ouiChartLegendInline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--oui-sub);
+}
+
+.ouiLegendChip,
+.ouiChartTooltipRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ouiLegendDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+.ouiChartSvgWrap {
+  position: relative;
+  width: 100%;
+}
+
+.ouiChartSvg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.ouiChartGridLine {
+  stroke: var(--oui-line);
+  stroke-dasharray: 3 3;
+}
+
+.ouiChartAxisText {
+  font-size: 11px;
+  fill: var(--oui-sub);
+}
+
+.ouiChartTooltip {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--oui-surface-alt);
+  font-size: 12.5px;
+}
+
+.ouiDonutWrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+}
+
+.ouiDonutSvg {
+  width: 170px;
+  height: 170px;
+  flex: 0 0 auto;
+}
+
+.ouiDonutCenterVal {
+  font-size: 18px;
+  font-weight: 700;
+  fill: var(--oui-ink);
+}
+
+.ouiDonutCenterLbl {
+  font-size: 11px;
+  fill: var(--oui-sub);
+}
+
+.ouiChartLegendList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  flex: 1 1 180px;
+}
+
+.ouiLegendItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  padding: 3px 6px;
+  border-radius: 6px;
+}
+
+.ouiLegendItem.active {
+  background: var(--oui-surface-alt);
+}
+
+.ouiLegendName {
+  flex: 1;
+  color: var(--oui-ink);
+}
+
+/* DataTable */
+.ouiTableCard {
+  border: 1px solid var(--oui-line);
+  border-radius: 14px;
+  background: var(--oui-surface);
+  overflow: hidden;
+}
+
+.ouiTableHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--oui-line);
+}
+
+.ouiTableTitle {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.ouiTableSearch {
+  border: 1px solid var(--oui-line);
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 13px;
+  background: var(--oui-surface-alt);
+  color: var(--oui-ink);
+}
+
+.ouiTableWrap {
+  overflow-x: auto;
+}
+
+.ouiTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.ouiTable th,
+.ouiTable td {
+  padding: 9px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--oui-line);
+}
+
+.ouiTable th {
+  background: var(--oui-surface-alt);
+  font-weight: 600;
+  color: var(--oui-sub);
+}
+
+.ouiTableSortBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+
+/* Timeline */
+.ouiTimelineCard {
+  border: 1px solid var(--oui-line);
+  border-radius: 14px;
+  background: var(--oui-surface);
+  padding: 14px 16px;
+  display: grid;
+  gap: 12px;
+}
+
+.ouiTimelineTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.ouiTimelineList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.ouiTimelineItem {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.ouiTimelineMarker {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--oui-accent-soft);
+  color: var(--oui-accent);
+  font-weight: 700;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ouiTimelineContent {
+  display: grid;
+  gap: 3px;
+}
+
+.ouiTimelineRowHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ouiTimelinePhase {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--oui-accent);
+}
+
+.ouiTimelineStepTitle {
+  font-size: 14.5px;
+  color: var(--oui-ink);
+}
+
+.ouiTimelineSummary,
+.ouiTimelineDetail {
+  margin: 0;
+  font-size: 13px;
+  color: var(--oui-sub);
+  line-height: 1.5;
+}
+
+/* Map Card */
+.ouiMapCard {
+  border: 1px solid var(--oui-line);
+  border-radius: 14px;
+  background: var(--oui-surface);
+  overflow: hidden;
+}
+
+.ouiMapHeader {
+  padding: 10px 14px;
+  font-size: 14px;
+  font-weight: 700;
+  border-bottom: 1px solid var(--oui-line);
+}
+
+/* Layer 3: Checklist, DraftEditor, Forms */
+.ouiChecklistCard,
+.ouiDraftCard,
+.ouiForm {
+  border: 1px solid var(--oui-line);
+  border-radius: 14px;
+  background: var(--oui-surface);
+  padding: 14px 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.ouiChecklistHead,
+.ouiDraftHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ouiChecklistHead h3,
+.ouiDraftHead h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.ouiChecklistProgress {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--oui-accent);
+  background: var(--oui-accent-soft);
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+.ouiChecklistList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.ouiCheckRow.done .ouiCheckText > span {
+  text-decoration: line-through;
+  color: var(--oui-sub);
+}
+
+.ouiCheckLabel {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.ouiCheckLabel input {
+  margin-top: 3px;
+  accent-color: var(--oui-accent);
+}
+
+.ouiCheckText {
+  display: grid;
+  gap: 2px;
+}
+
+.ouiCheckHint {
+  font-size: 12px;
+  color: var(--oui-sub);
+}
+
+.ouiDraftActions {
+  display: flex;
+  gap: 6px;
+}
+
+.ouiDraftTextarea,
+.ouiInput,
+.ouiSelect {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--oui-line);
+  border-radius: 9px;
+  padding: 9px 11px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--oui-ink);
+  background: var(--oui-surface-alt);
+}
+
+.ouiDraftTextarea {
+  resize: vertical;
+  line-height: 1.55;
+}
+
+.ouiDraftFoot,
+.ouiFormButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.ouiFormFields {
+  display: grid;
+  gap: 12px;
+}
+
+.ouiFormControl {
+  display: grid;
+  gap: 5px;
+}
+
+.ouiControlLabel {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--oui-ink);
+}
+
+.ouiControlHint {
+  font-size: 12px;
+  color: var(--oui-sub);
+}
+
+.ouiSliderWrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ouiSlider {
+  flex: 1;
+  accent-color: var(--oui-accent);
+}
+
+.ouiSliderReadout {
+  min-width: 56px;
+  text-align: right;
+  font-weight: 600;
+  font-size: 13.5px;
+  color: var(--oui-accent);
+}
+
+.ouiSwitchWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.ouiBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 9px;
+  padding: 7px 14px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  border: 1px solid transparent;
+}
+
+.ouiBtn.primary {
+  background: var(--oui-accent);
+  color: #fff;
+}
+
+.ouiBtn.secondary {
+  background: var(--oui-surface-alt);
+  border-color: var(--oui-line);
+  color: var(--oui-ink);
+}
+
+.ouiBtn.ghost {
+  background: transparent;
+  color: var(--oui-accent);
+}
+
+.ouiBtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Secondary Screens */
+.ouiDetailScreen,
+.ouiCompareScreen,
+.ouiRouteScreen {
+  display: grid;
+  gap: 14px;
+}
+
+.ouiDetailHead,
+.ouiRouteScreenHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ouiDetailHead h2,
+.ouiCompareScreen h2,
+.ouiRouteScreenHead h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.ouiDetailActions,
+.ouiTravelModeGroup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ouiModeBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--oui-line);
+  background: var(--oui-surface);
+  color: var(--oui-sub);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.ouiModeBtn.on {
+  background: var(--oui-accent);
+  border-color: var(--oui-accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.ouiDetailAddr {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--oui-sub);
+}
+
+.ouiDetailSummary {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.6;
+}
+
+.ouiRouteMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--oui-ink);
+}
+
+.ouiCompareTableWrap {
+  overflow-x: auto;
+  border: 1px solid var(--oui-line);
+  border-radius: 12px;
+}
+
+.ouiCompareTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.ouiCompareTable th,
+.ouiCompareTable td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--oui-line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.ouiCompareTable thead th {
+  background: var(--oui-surface-alt);
+}
+
+.ouiLinkBtn {
+  border: none;
+  background: transparent;
+  color: var(--oui-accent);
+  font-weight: 700;
+  font-size: 14px;
+  cursor: pointer;
+  padding: 0;
+  margin-right: 6px;
+}
+
+.ouiSecondaryEmpty {
+  padding: 24px;
+  text-align: center;
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+}
+
+/* Mobile Responsive (390x844 — zero horizontal overflow) */
+@media (max-width: 640px) {
+  .ouiGrid.cols-2,
+  .ouiGrid.cols-3,
+  .ouiGrid.cols-4,
+  .ouiSplit.ratio-1-1,
+  .ouiSplit.ratio-2-1,
+  .ouiSplit.ratio-1-2 {
+    grid-template-columns: 1fr;
+  }
+
+  .ouiArenaGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .ouiTable thead {
+    display: none;
+  }
+
+  .ouiTable,
+  .ouiTable tbody,
+  .ouiTable tr,
+  .ouiTable td {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .ouiTable tr {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--oui-line);
+  }
+
+  .ouiTable td {
+    border: none;
+    padding: 4px 0;
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .ouiTable td::before {
+    content: attr(data-label);
+    font-weight: 600;
+    color: var(--oui-sub);
+    flex: 0 0 auto;
+  }
+}

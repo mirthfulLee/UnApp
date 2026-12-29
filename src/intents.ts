@@ -86,7 +86,8 @@ export function context(
   const isolated =
     app ||
     (!fresh &&
-      (task.kind === "flow" ||
+      (task.kind === "canvas" ||
+        task.kind === "flow" ||
         task.kind === "discover" ||
         task.kind === "decision")) ||
     (fresh &&
@@ -139,11 +140,36 @@ export function context(
             : {}),
         }
       : undefined;
+  const openuiContext =
+    !fresh && task?.kind === "canvas"
+      ? {
+          ...(task.openuiProgram
+            ? { program: task.openuiProgram.slice(0, 18_000) }
+            : {}),
+          ...(task.markdown && !task.openuiProgram
+            ? { markdown: task.markdown.slice(0, 10_000) }
+            : {}),
+          ...(task.openuiState && Object.keys(task.openuiState).length > 0
+            ? { state: task.openuiState }
+            : {}),
+          ...(task.openuiState &&
+          typeof (task.openuiState as { __activeScenario?: { scenario?: unknown } })
+            .__activeScenario?.scenario === "string"
+            ? {
+                activeScenario: String(
+                  (task.openuiState as { __activeScenario: { scenario: string } })
+                    .__activeScenario.scenario,
+                ).slice(0, 120),
+              }
+            : {}),
+        }
+      : undefined;
   const data = command.safeParse({
     lang,
     ...(effectiveViewport ? { viewport: effectiveViewport } : {}),
     ...(personal ? { personal } : {}),
     ...(surfaceContext ? { surfaceContext } : {}),
+    ...(openuiContext ? { openuiContext } : {}),
     ...(attachments ? { attachments } : {}),
     ...(harness ? { harness } : {}),
     ...(app ? { app } : {}),

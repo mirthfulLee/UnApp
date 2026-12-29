@@ -1,6 +1,14 @@
 import { classifyMultiTurnEvolution } from "../../src/pappEvolution.ts";
+import {
+  applyOpenUIPatch,
+  classifyStreamedOutput,
+} from "../../src/openui/runtime.ts";
 import { smartTruncate } from "../../src/smartTruncate.ts";
 import { BridgeError } from "../codex.ts";
+import {
+  STATIC_OPENUI_SYSTEM_PREFIX,
+  buildOpenUIPrompt,
+} from "../openuiPrompt.ts";
 import {
   STATIC_STREAM_PREFIX,
   buildPrefixStablePrompt,
@@ -33,18 +41,31 @@ import {
   type StreamEmit,
 } from "./types.ts";
 
-export const STREAM_SYSTEM_PROMPT = STATIC_STREAM_PREFIX;
+export const STREAM_SYSTEM_PROMPT = STATIC_OPENUI_SYSTEM_PREFIX;
 
 export function buildOptimizedStreamPrompt(
   data: Command,
   env: NodeJS.ProcessEnv = process.env,
 ): PrefixStablePromptResult {
-  return buildPrefixStablePrompt({
+  if (data.app) {
+    return buildPrefixStablePrompt({
+      mode: "stream",
+      data,
+      staticPrefixOverride: STATIC_STREAM_PREFIX,
+      env,
+    });
+  }
+  const openui = buildOpenUIPrompt(data, env);
+  return {
     mode: "stream",
-    data,
-    staticPrefixOverride: STREAM_SYSTEM_PROMPT,
-    env,
-  });
+    staticPrefix: openui.staticPrefix,
+    dynamicSuffix: openui.dynamicSuffix,
+    fullPrompt: openui.fullPrompt,
+    selectedPlugins: [],
+    archetypeHint: { matched: false },
+    bytes: openui.bytes,
+    estimatedTokens: openui.estimatedTokens,
+  };
 }
 
 export function stripCodeFences(text: string): string {
@@ -430,6 +451,7 @@ export class StreamOpCollector {
   private seq = 0;
   private started = false;
   private emittedOps = 0;
+  private emittedTextDeltas = 0;
   private lineBuffer = "";
   private fullText = "";
   private measuredUsage?: string;
@@ -555,6 +577,23 @@ export class StreamOpCollector {
     if (!chunk) return;
     this.fullText += chunk;
     this.lineBuffer += chunk;
+    const trimmedSoFar = this.fullText.trimStart();
+    const looksJsonStream =
+      trimmedSoFar.startsWith("{") ||
+      trimmedSoFar.startsWith("```json") ||
+      trimmedSoFar.startsWith("```ndjson");
+    if (!looksJsonStream && this.emittedOps === 0) {
+      this.ensureStarted();
+      const deltaEv = streamEventSchema.parse({
+        type: "text_delta",
+        ...this.envBase(),
+        delta: chunk,
+      });
+      if (applyStreamEvent(this.validatorSession, deltaEv).accepted) {
+        this.emittedTextDeltas++;
+        this.emit(deltaEv);
+      }
+    }
     for (
       let nl = this.lineBuffer.indexOf("\n");
       nl !== -1;
@@ -562,7 +601,9 @@ export class StreamOpCollector {
     ) {
       const completeLine = this.lineBuffer.slice(0, nl);
       this.lineBuffer = this.lineBuffer.slice(nl + 1);
-      this.processLine(completeLine);
+      if (this.emittedTextDeltas === 0) {
+        this.processLine(completeLine);
+      }
     }
   }
 
@@ -574,7 +615,7 @@ export class StreamOpCollector {
     } = {},
   ): void {
     if (opts.signal?.aborted) return;
-    if (this.lineBuffer.trim()) {
+    if (this.lineBuffer.trim() && this.emittedTextDeltas === 0) {
       this.processLine(this.lineBuffer);
       this.lineBuffer = "";
     }
@@ -621,28 +662,98 @@ export class StreamOpCollector {
       throw new BridgeError("invalid");
     }
 
-    if (!envelope) {
-      const textCandidate = opts.fallbackText ?? this.fullText;
-      envelope = coerceModelTextToIntent(textCandidate, {
+    if (envelope) {
+      for (const ev of intentToStreamEvents(
+        envelope.intent,
+        this.ctx,
+        this.providerId,
+        this.measuredUsage,
+        {
+          ...(envelope.initialRows?.length ? { initialRows: envelope.initialRows } : {}),
+          ...(envelope.paQuestions?.length ? { paQuestions: envelope.paQuestions } : {}),
+          ...(envelope.paNote ? { paNote: envelope.paNote } : {}),
+        },
+      )) {
+        if (opts.signal?.aborted) return;
+        this.emit(ev);
+      }
+      return;
+    }
+
+    const textCandidate = (opts.fallbackText ?? this.fullText).trim();
+    if (!textCandidate) throw new BridgeError("invalid");
+
+    // Preserve JSON intent / NDJSON op compatibility (and strict security rejection of malformed JSON specs)
+    const stripped = stripCodeFences(textCandidate);
+    if (looksLikeStructuredJsonOrOp(stripped)) {
+      const legacyEnv = coerceModelTextToIntent(textCandidate, {
         lang: this.ctx.lang,
         fallbackTitle: this.data.surfaceContext?.title,
         fallbackQuery: this.data.text,
       });
+      for (const ev of intentToStreamEvents(
+        legacyEnv.intent,
+        this.ctx,
+        this.providerId,
+        this.measuredUsage,
+        {
+          ...(legacyEnv.initialRows?.length ? { initialRows: legacyEnv.initialRows } : {}),
+          ...(legacyEnv.paQuestions?.length ? { paQuestions: legacyEnv.paQuestions } : {}),
+          ...(legacyEnv.paNote ? { paNote: legacyEnv.paNote } : {}),
+        },
+      )) {
+        if (opts.signal?.aborted) return;
+        this.emit(ev);
+      }
+      return;
     }
 
-    for (const ev of intentToStreamEvents(
-      envelope.intent,
-      this.ctx,
-      this.providerId,
-      this.measuredUsage,
-      {
-        ...(envelope.initialRows?.length ? { initialRows: envelope.initialRows } : {}),
-        ...(envelope.paQuestions?.length ? { paQuestions: envelope.paQuestions } : {}),
-        ...(envelope.paNote ? { paNote: envelope.paNote } : {}),
-      },
-    )) {
-      if (opts.signal?.aborted) return;
-      this.emit(ev);
+    // Phase 22A: OpenUI Lang 1.0 or Direct Narrative Markdown commit
+    const classified = classifyStreamedOutput(textCandidate, {
+      streaming: false,
+      lang: this.ctx.lang,
+      fallbackTitle:
+        this.data.surfaceContext?.title || smartTruncate(this.data.text, 48),
+    });
+
+    this.ensureStarted();
+    if (classified.kind === "openui") {
+      const merged = applyOpenUIPatch(
+        this.data.openuiContext?.program,
+        classified.program,
+      );
+      const commitEv = streamEventSchema.parse({
+        type: "commit",
+        ...this.envBase(),
+        openuiProgram: merged.program,
+        ...(classified.title ? { title: classified.title } : {}),
+        ...(this.measuredUsage ? { usage: this.measuredUsage } : {}),
+        ...(classified.paQuestions?.length
+          ? { paQuestions: classified.paQuestions }
+          : {}),
+        ...(classified.paNote ? { paNote: classified.paNote } : {}),
+      });
+      if (!applyStreamEvent(this.validatorSession, commitEv).accepted) {
+        throw new BridgeError("invalid");
+      }
+      this.emit(commitEv);
+      return;
     }
+
+    const commitEv = streamEventSchema.parse({
+      type: "commit",
+      ...this.envBase(),
+      markdown: classified.markdown,
+      ...(classified.title ? { title: classified.title } : {}),
+      ...(this.measuredUsage ? { usage: this.measuredUsage } : {}),
+      ...(classified.paQuestions?.length
+        ? { paQuestions: classified.paQuestions }
+        : {}),
+      ...(classified.paNote ? { paNote: classified.paNote } : {}),
+    });
+    if (!applyStreamEvent(this.validatorSession, commitEv).accepted) {
+      throw new BridgeError("invalid");
+    }
+    this.emit(commitEv);
   }
 }
