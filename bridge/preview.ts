@@ -1,5 +1,7 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Plugin } from "vite";
@@ -34,7 +36,34 @@ import { classifyMultiTurnEvolution } from "../src/pappEvolution.ts";
 import { reflectionInput } from "../src/reflection.ts";
 import { BridgeError } from "./codex.ts";
 import { BridgeConcurrencyScheduler } from "./concurrencyScheduler.ts";
-import { registerExecutionPolicyClassifier } from "./executionPolicy.ts";
+import {
+  ALLOWED_DELIVERABLE_WRITE_EXTENSIONS,
+  registerExecutionPolicyClassifier,
+  resolveScopedLocalPath,
+} from "./executionPolicy.ts";
+import {
+  DocumentIngestError,
+  ingestDocumentBuffer,
+  ingestLinkedFolderDocument,
+} from "./documentIngest.ts";
+import {
+  buildContentDisposition,
+  DeliverableStore,
+} from "./deliverables.ts";
+import {
+  EXPORTABLE_DELIVERABLE_FORMATS,
+  type DeliverablePayload,
+  type ExportableDeliverableFormat,
+} from "../src/deliverables.ts";
+import {
+  extractRoutineIntent,
+  routineConfigInputSchema,
+  type RoutineConfigInput,
+} from "../src/routines.ts";
+import {
+  RoutineScheduler,
+  RoutineSchedulerError,
+} from "./routineScheduler.ts";
 import {
   registerHostActionDriver,
   TaskExecutionRegistry,
@@ -87,7 +116,10 @@ import {
   allowedAuth,
   allowedCompanion,
   allowedComputerUseApi,
+  allowedDeliverablesApi,
+  allowedDocumentsApi,
   allowedPlugins,
+  allowedRoutinesApi,
   allowedRuntimeSettings,
   allowedTasksApi,
   allowedWorkspace,
@@ -96,6 +128,8 @@ import {
   extractCompanionDeviceIdFromUrl,
   extractComputerUseFrameId,
   extractComputerUseSessionId,
+  extractDeliverableIdFromUrl,
+  extractRoutineRouteFromUrl,
   extractTaskApprovalProposalId,
   extractTaskRunControlId,
   isAgentModelsUrl,
@@ -104,14 +138,18 @@ import {
   isCompanionUrl,
   isComputerUseApiUrl,
   isCrossOriginRequest,
+  isDeliverablesApiUrl,
   isDesktopHostOnlyApiUrl,
+  isDocumentsApiUrl,
   isMediaImageUrl,
   isPluginsUrl,
   isPublicCompanionHandshakeUrl,
+  isRoutinesApiUrl,
   isRuntimeSettingsUrl,
   isStreamIntentUrl,
   isTasksApiUrl,
   isWorkspaceUrl,
+  maxDocumentIngestBytes,
   maxWorkspaceBytes,
   parseValidCorsOrigin,
   parseViewportHint,
@@ -152,7 +190,6 @@ import {
 } from "./servicePlugins.ts";
 import { PluginDriverError } from "./pluginDrivers/httpSafe.ts";
 import { resolveWorkspaceRoot } from "./localFiles.ts";
-import { resolve } from "node:path";
 import { callback, google, resetGoogleSessions } from "./google.ts";
 import { mockGoogle } from "./googleMock.ts";
 import {
@@ -843,6 +880,12 @@ export const privateBridge: Plugin = {
     };
     const scheduler = new BridgeConcurrencyScheduler();
     const taskRegistry = new TaskExecutionRegistry({ scheduler });
+    const deliverableStore = new DeliverableStore();
+    const routineScheduler = new RoutineScheduler({
+      concurrencyScheduler: scheduler,
+      env: process.env,
+    });
+    const activeRoutineSseClients = new Set<ServerResponse>();
     const computerUseController = new ComputerUseController({
       getConfig: () => readComputerUseConfig(process.env),
       taskRegistry,
@@ -854,6 +897,62 @@ export const privateBridge: Plugin = {
       "computer_use.",
       computerUseController.createHostActionDriver(),
     );
+    const unregisterDeliverableDriver = registerHostActionDriver(
+      "deliverables.save_to_folder",
+      async (_toolName, args, ctx) => {
+        const artifactId =
+          typeof args.artifactId === "string" ? args.artifactId.trim() : "";
+        const stored = deliverableStore.get(artifactId);
+        if (!stored) {
+          throw new TaskRunnerError(
+            "not_found",
+            404,
+            "Deliverable artifact expired or not found.",
+          );
+        }
+        const rawPath =
+          typeof args.path === "string" && args.path.trim()
+            ? args.path.trim()
+            : stored.meta.filename;
+        const checked = resolveScopedLocalPath({
+          rawPath,
+          rootDir: typeof args.rootDir === "string" ? args.rootDir : undefined,
+          allowedLocalDirs: ctx.allowedLocalDirs,
+          allowedExtensions: ALLOWED_DELIVERABLE_WRITE_EXTENSIONS,
+        });
+        if (!checked.ok) {
+          throw new TaskRunnerError("policy_denied", 403, checked.reason);
+        }
+        if (checked.isDirectory) {
+          throw new TaskRunnerError(
+            "policy_denied",
+            403,
+            "Blocked: target path is a directory.",
+          );
+        }
+        const overwrite = args.overwrite === true;
+        if (checked.exists && !overwrite) {
+          throw new TaskRunnerError(
+            "policy_denied",
+            409,
+            "Target file already exists inside linked folder.",
+          );
+        }
+        mkdirSync(dirname(checked.targetPath), { recursive: true, mode: 0o700 });
+        writeFileSync(checked.targetPath, stored.buffer, {
+          flag: overwrite ? "w" : "wx",
+          mode: 0o600,
+        });
+        deliverableStore.markSavedPath(artifactId, checked.targetPath);
+        return {
+          status: "saved",
+          artifactId,
+          path: checked.relPath,
+          targetPath: checked.targetPath,
+          bytes: stored.buffer.byteLength,
+        };
+      },
+    );
     const distIndexPath = resolve(
       server.config.root,
       server.config.build.outDir,
@@ -863,13 +962,521 @@ export const privateBridge: Plugin = {
     server.httpServer?.once("close", () => {
       for (const c of activeControllers) c.abort();
       activeControllers.clear();
+      for (const clientRes of activeRoutineSseClients) {
+        try {
+          if (!clientRes.destroyed && !clientRes.writableEnded) clientRes.end();
+        } catch {
+          /* ignore */
+        }
+      }
+      activeRoutineSseClients.clear();
       unregisterCuPolicy();
       unregisterCuDriver();
+      unregisterDeliverableDriver();
+      deliverableStore.dispose();
+      routineScheduler.dispose();
       computerUseController.dispose();
       taskRegistry.dispose();
       void disposeAllCodexSessions();
       void disposeAllAcpSessions();
     });
+
+    async function handleDocumentsRoute(
+      req: IncomingMessage,
+      res: ServerResponse,
+      opts?: { isRemoteCompanion?: boolean; httpOpts?: HttpGuardOptions },
+    ) {
+      if (
+        !remoteAllowed(req, opts?.isRemoteCompanion) ||
+        !allowedDocumentsApi(req, process.env, opts?.httpOpts)
+      ) {
+        return send(res, { error: "input" }, 403);
+      }
+      if (
+        !opts?.isRemoteCompanion &&
+        isAccessAuthRequired() &&
+        !accessAuth.isAuthenticated(req)
+      ) {
+        return send(res, { error: "unauthorized", authRequired: true }, 401);
+      }
+      res.setHeader("X-Unapp-Usage", "none");
+      try {
+        const raw = await readBody(req, maxDocumentIngestBytes, 20_000);
+        const body = JSON.parse(raw) as Record<string, unknown>;
+        if (typeof body.relativePath === "string" && body.relativePath.trim()) {
+          if (opts?.isRemoteCompanion) {
+            return send(res, { ok: false, error: "desktop_host_only" }, 403);
+          }
+          const doc = ingestLinkedFolderDocument({
+            rawPath: body.relativePath,
+            rootDir:
+              typeof body.localDir === "string" ? body.localDir : undefined,
+            allowedLocalDirs: effectiveAllowedLocalDirs(process.env),
+          });
+          return send(res, { ok: true, document: doc }, 200);
+        }
+        const filename =
+          typeof body.filename === "string" ? body.filename.trim() : "";
+        const mimeType =
+          typeof body.mimeType === "string" ? body.mimeType.trim() : undefined;
+        if (!filename) {
+          return send(
+            res,
+            { ok: false, error: "invalid_input", detail: "filename is required." },
+            400,
+          );
+        }
+        let buffer: Buffer;
+        if (typeof body.base64 === "string" && body.base64.length > 0) {
+          const cleaned = body.base64.replace(/^data:[^;]+;base64,/i, "").trim();
+          buffer = Buffer.from(cleaned, "base64");
+        } else if (typeof body.text === "string" && body.text.length > 0) {
+          buffer = Buffer.from(body.text, "utf8");
+        } else {
+          return send(
+            res,
+            {
+              ok: false,
+              error: "invalid_input",
+              detail: "Either base64, text, or relativePath is required.",
+            },
+            400,
+          );
+        }
+        const doc = ingestDocumentBuffer({ filename, mimeType, buffer });
+        return send(res, { ok: true, document: doc }, 200);
+      } catch (err) {
+        if ((err as { status?: number })?.status === 413) {
+          return send(res, { ok: false, error: "too_large" }, 413);
+        }
+        if (err instanceof DocumentIngestError) {
+          return send(
+            res,
+            { ok: false, error: err.code, detail: err.message },
+            err.status,
+          );
+        }
+        return send(
+          res,
+          {
+            ok: false,
+            error: "invalid_input",
+            detail:
+              err instanceof Error ? err.message : "Failed to ingest document.",
+          },
+          400,
+        );
+      }
+    }
+
+    async function handleDeliverablesRoute(
+      req: IncomingMessage,
+      res: ServerResponse,
+      unifiedScope: string | null,
+      opts?: { isRemoteCompanion?: boolean; httpOpts?: HttpGuardOptions },
+    ) {
+      if (
+        !remoteAllowed(req, opts?.isRemoteCompanion) ||
+        !allowedDeliverablesApi(req, process.env, opts?.httpOpts)
+      ) {
+        return send(res, { error: "input" }, 403);
+      }
+      if (
+        !opts?.isRemoteCompanion &&
+        isAccessAuthRequired() &&
+        !accessAuth.isAuthenticated(req)
+      ) {
+        return send(res, { error: "unauthorized", authRequired: true }, 401);
+      }
+      res.setHeader("X-Unapp-Usage", "none");
+      const pathname = (req.url || "").split("?")[0];
+
+      // 1. GET /api/deliverables/:id/download
+      const extracted = extractDeliverableIdFromUrl(req.url);
+      if (extracted?.action === "download" && req.method === "GET") {
+        const found = deliverableStore.get(extracted.id);
+        if (!found) {
+          return send(res, { ok: false, error: "not_found" }, 404);
+        }
+        res.writeHead(200, {
+          "Content-Type": found.meta.mimeType,
+          "Content-Disposition": buildContentDisposition(found.meta.filename),
+          "Content-Length": String(found.buffer.byteLength),
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+        });
+        res.end(found.buffer);
+        return;
+      }
+
+      try {
+        const raw = await readBody(req, maxWorkspaceBytes, 15_000);
+        const body = raw.trim() ? (JSON.parse(raw) as Record<string, unknown>) : {};
+
+        // 2. POST /api/deliverables/export
+        if (pathname === "/api/deliverables/export" && req.method === "POST") {
+          const formatRaw =
+            typeof body.format === "string" ? body.format.trim().toLowerCase() : "";
+          if (
+            !(EXPORTABLE_DELIVERABLE_FORMATS as readonly string[]).includes(formatRaw)
+          ) {
+            return send(
+              res,
+              {
+                ok: false,
+                error: "invalid_input",
+                detail: "format must be one of: xlsx, pptx, pdf, md, csv.",
+              },
+              400,
+            );
+          }
+          const format = formatRaw as ExportableDeliverableFormat;
+          let title = typeof body.title === "string" ? body.title.trim() : "";
+          let openuiLang =
+            typeof body.openuiLang === "string"
+              ? body.openuiLang
+              : typeof body.openuiProgram === "string"
+                ? body.openuiProgram
+                : undefined;
+          let markdown =
+            typeof body.markdown === "string" ? body.markdown : undefined;
+          const taskId =
+            typeof body.taskId === "string" && body.taskId.trim()
+              ? body.taskId.trim()
+              : undefined;
+
+          if (taskId && !openuiLang && !markdown) {
+            const db = getWorkspaceDb();
+            const snap = db.readState({
+              scopeId: resolveScopeOverride(optStr(body.scopeId), unifiedScope),
+              paId: optStr(body.paId),
+              workspaceKey: optStr(body.workspaceKey),
+            });
+            const ws = snap.workspace as { tasks?: Array<Record<string, unknown>> } | null;
+            const foundTask = ws?.tasks?.find((t) => t?.id === taskId);
+            if (foundTask) {
+              if (!title && typeof foundTask.title === "string") {
+                title = foundTask.title;
+              }
+              if (typeof foundTask.openuiProgram === "string") {
+                openuiLang = foundTask.openuiProgram;
+              }
+              if (typeof foundTask.markdown === "string") {
+                markdown = foundTask.markdown;
+              }
+            }
+          }
+
+          const payload: DeliverablePayload = {
+            ...(taskId ? { taskId } : {}),
+            title: title || "UnApp Report",
+            ...(typeof body.subtitle === "string" ? { subtitle: body.subtitle } : {}),
+            format,
+            ...(openuiLang ? { openuiLang } : {}),
+            ...(markdown ? { markdown } : {}),
+            ...(Array.isArray(body.metrics)
+              ? { metrics: body.metrics as DeliverablePayload["metrics"] }
+              : {}),
+            ...(Array.isArray(body.tables)
+              ? { tables: body.tables as DeliverablePayload["tables"] }
+              : {}),
+            ...(Array.isArray(body.sections)
+              ? { sections: body.sections as DeliverablePayload["sections"] }
+              : {}),
+            ...(Array.isArray(body.slides)
+              ? { slides: body.slides as DeliverablePayload["slides"] }
+              : {}),
+          };
+
+          const artifact = deliverableStore.create(payload);
+          return send(res, { ok: true, artifact }, 200);
+        }
+
+        // 3. POST /api/deliverables/:id/save-to-folder
+        if (extracted?.action === "save-to-folder" && req.method === "POST") {
+          const found = deliverableStore.get(extracted.id);
+          if (!found) {
+            return send(res, { ok: false, error: "not_found" }, 404);
+          }
+          const taskId =
+            typeof body.taskId === "string" && body.taskId.trim()
+              ? body.taskId.trim()
+              : "default";
+          const targetPath =
+            typeof body.path === "string" && body.path.trim()
+              ? body.path.trim()
+              : found.meta.filename;
+          const mut = await taskRegistry.submitMutation({
+            taskId,
+            toolName: "deliverables.save_to_folder",
+            args: {
+              artifactId: extracted.id,
+              path: targetPath,
+              ...(typeof body.rootDir === "string" ? { rootDir: body.rootDir } : {}),
+              ...(body.overwrite === true ? { overwrite: true } : {}),
+            },
+            title: `Save ${found.meta.filename}`,
+            summary: `Save ${found.meta.filename} (${found.meta.metaLabel}) to linked folder as ${targetPath}`,
+            originContext: {
+              authenticated: true,
+              isRemoteCompanion: Boolean(opts?.isRemoteCompanion),
+            },
+            env: process.env,
+          });
+          return send(res, { ok: true, artifact: found.meta, ...mut }, 200);
+        }
+
+        // 4. POST /api/deliverables/:id/reveal (desktop host loopback only)
+        if (extracted?.action === "reveal" && req.method === "POST") {
+          if (
+            opts?.isRemoteCompanion ||
+            !isLoopbackRemoteAddress(req.socket.remoteAddress)
+          ) {
+            return send(res, { ok: false, error: "desktop_host_only" }, 403);
+          }
+          const found = deliverableStore.get(extracted.id);
+          if (!found) {
+            return send(res, { ok: false, error: "not_found" }, 404);
+          }
+          const savedPath = found.meta.savedPath;
+          if (!savedPath) {
+            return send(
+              res,
+              {
+                ok: false,
+                error: "not_saved",
+                detail: "Deliverable has not been saved to a linked folder yet.",
+              },
+              400,
+            );
+          }
+          const verified = resolveScopedLocalPath({
+            rawPath: savedPath,
+            allowedLocalDirs: effectiveAllowedLocalDirs(process.env),
+            allowedExtensions: ALLOWED_DELIVERABLE_WRITE_EXTENSIONS,
+          });
+          if (!verified.ok || !verified.exists) {
+            return send(
+              res,
+              { ok: false, error: "policy_denied", detail: "Saved path is no longer accessible." },
+              403,
+            );
+          }
+          if (
+            process.env.UNAPP_COMPUTER_USE_MOCK === "1" ||
+            process.env.NODE_ENV === "test"
+          ) {
+            return send(
+              res,
+              { ok: true, revealed: true, mock: true, path: verified.relPath },
+              200,
+            );
+          }
+          try {
+            const cmd =
+              process.platform === "darwin"
+                ? { bin: "open", args: ["-R", verified.targetPath] }
+                : process.platform === "win32"
+                  ? { bin: "explorer.exe", args: [`/select,${verified.targetPath}`] }
+                  : { bin: "xdg-open", args: [dirname(verified.targetPath)] };
+            const child = spawn(cmd.bin, cmd.args, {
+              detached: true,
+              stdio: "ignore",
+            });
+            child.unref();
+          } catch {
+            /* best effort */
+          }
+          return send(res, { ok: true, revealed: true, path: verified.relPath }, 200);
+        }
+
+        return send(res, { ok: false, error: "not_found" }, 404);
+      } catch (err) {
+        if ((err as { status?: number })?.status === 413) {
+          return send(res, { ok: false, error: "payload_too_large" }, 413);
+        }
+        if (err instanceof TaskRunnerError) {
+          return send(
+            res,
+            { ok: false, error: err.code, detail: err.message },
+            err.status,
+          );
+        }
+        return send(
+          res,
+          {
+            ok: false,
+            error: "invalid_input",
+            detail:
+              err instanceof Error ? err.message : "Invalid deliverable request.",
+          },
+          400,
+        );
+      }
+    }
+
+    async function handleRoutinesRoute(
+      req: IncomingMessage,
+      res: ServerResponse,
+      unifiedScope: string | null,
+      opts?: { isRemoteCompanion?: boolean; httpOpts?: HttpGuardOptions },
+    ) {
+      if (
+        !remoteAllowed(req, opts?.isRemoteCompanion) ||
+        !allowedRoutinesApi(req, process.env, opts?.httpOpts)
+      ) {
+        return send(res, { error: "input" }, 403);
+      }
+      if (
+        !opts?.isRemoteCompanion &&
+        isAccessAuthRequired() &&
+        !accessAuth.isAuthenticated(req)
+      ) {
+        return send(res, { error: "unauthorized", authRequired: true }, 401);
+      }
+      res.setHeader("X-Unapp-Usage", "none");
+      const parsedUrl = new URL(req.url!, "http://127.0.0.1:4217");
+      const pathname = parsedUrl.pathname;
+      const qs = (k: string) => parsedUrl.searchParams.get(k) ?? undefined;
+      const partition =
+        qs("scope") || qs("paId") || qs("workspaceKey") || unifiedScope
+          ? {
+              scopeId: resolveScopeOverride(qs("scope"), unifiedScope),
+              paId: qs("paId"),
+              workspaceKey: qs("workspaceKey"),
+            }
+          : undefined;
+
+      // 1. GET /api/routines
+      if (pathname === "/api/routines" && req.method === "GET") {
+        const routines = routineScheduler.listRoutines(partition);
+        return send(res, { ok: true, routines }, 200);
+      }
+
+      // 2. GET /api/routines/events (Live SSE stream)
+      if (pathname === "/api/routines/events" && req.method === "GET") {
+        beginSse(res);
+        activeRoutineSseClients.add(res);
+        writeSse(res, "ready", { ok: true, ts: new Date().toISOString() });
+        const unsub = routineScheduler.subscribe((ev) => {
+          writeSse(res, "routine_event", ev);
+        });
+        const keepalive = setInterval(() => {
+          if (res.destroyed || res.writableEnded) return;
+          res.write(": keepalive\n\n");
+        }, 25_000);
+        keepalive.unref?.();
+        const cleanup = () => {
+          clearInterval(keepalive);
+          unsub();
+          activeRoutineSseClients.delete(res);
+        };
+        req.once("close", cleanup);
+        res.once("close", cleanup);
+        return;
+      }
+
+      const route = extractRoutineRouteFromUrl(req.url);
+      if (!route) {
+        return send(res, { ok: false, error: "not_found" }, 404);
+      }
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 95_000);
+      timeout.unref?.();
+      res.once("close", () => controller.abort());
+
+      try {
+        const raw = await readBody(req, maxBytes);
+        const parsedBody: unknown = raw.trim() ? JSON.parse(raw) : {};
+
+        // 3. PUT /api/routines/:taskId
+        if (route.action === "config" && req.method === "PUT") {
+          let input: RoutineConfigInput | null;
+          if (parsedBody === null) {
+            input = null;
+          } else if (
+            typeof parsedBody === "object" &&
+            !Array.isArray(parsedBody) &&
+            "routine" in (parsedBody as Record<string, unknown>)
+          ) {
+            const inner = (parsedBody as Record<string, unknown>).routine;
+            if (inner === null) {
+              input = null;
+            } else {
+              const checked = routineConfigInputSchema.safeParse(inner);
+              if (!checked.success) {
+                return send(
+                  res,
+                  { ok: false, error: "invalid_input", detail: "Invalid routine configuration." },
+                  400,
+                );
+              }
+              input = checked.data;
+            }
+          } else {
+            const checked = routineConfigInputSchema.safeParse(parsedBody);
+            if (!checked.success) {
+              return send(
+                res,
+                { ok: false, error: "invalid_input", detail: "Invalid routine configuration." },
+                400,
+              );
+            }
+            input = checked.data;
+          }
+          const result = routineScheduler.configureRoutine(route.taskId, input, {
+            partition,
+          });
+          return send(res, { ok: true, ...result }, 200);
+        }
+
+        // 4. POST /api/routines/:taskId/run
+        if (route.action === "run" && req.method === "POST") {
+          const bodyObj =
+            parsedBody && typeof parsedBody === "object" && !Array.isArray(parsedBody)
+              ? (parsedBody as Record<string, unknown>)
+              : {};
+          const result = await routineScheduler.runRoutineOnce(route.taskId, {
+            partition,
+            signal: controller.signal,
+            ignoreFingerprint: bodyObj.force === true,
+          });
+          return send(res, result, 200);
+        }
+
+        // 5. POST /api/routines/:taskId/ack
+        if (route.action === "ack" && req.method === "POST") {
+          const result = routineScheduler.acknowledgeRoutineUpdate(
+            route.taskId,
+            partition,
+          );
+          return send(res, { ok: true, ...result }, 200);
+        }
+
+        return send(res, { ok: false, error: "not_found" }, 404);
+      } catch (err) {
+        if (err instanceof RoutineSchedulerError) {
+          return send(
+            res,
+            { ok: false, error: err.code, detail: err.message },
+            err.status,
+          );
+        }
+        return send(
+          res,
+          {
+            ok: false,
+            error: "invalid_input",
+            detail:
+              err instanceof Error ? err.message : "Invalid routine request.",
+          },
+          400,
+        );
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
 
     async function handleTasksApiRoute(
       req: IncomingMessage,
@@ -2142,6 +2749,12 @@ export const privateBridge: Plugin = {
           return handleTasksApiRoute(req, res, routeCtx);
         if (isComputerUseApiUrl(req.url))
           return handleComputerUseRoute(req, res, routeCtx);
+        if (isDocumentsApiUrl(req.url))
+          return handleDocumentsRoute(req, res, routeCtx);
+        if (isDeliverablesApiUrl(req.url))
+          return handleDeliverablesRoute(req, res, unifiedScope, routeCtx);
+        if (isRoutinesApiUrl(req.url))
+          return handleRoutinesRoute(req, res, unifiedScope, routeCtx);
         if (
           !remoteAllowed(req, companionRequired) ||
           !allowed(req, process.env, httpOpts)
@@ -2853,6 +3466,8 @@ export const privateBridge: Plugin = {
                     (research!.prefetched.recommendations.length > 0 ||
                       Boolean(research!.prefetched.weather) ||
                       Boolean(research!.prefetched.anchor));
+                  const detectedRoutine =
+                    ev.type === "commit" ? extractRoutineIntent(cmd.text) : null;
                   const commitExtras =
                     ev.type === "commit"
                       ? {
@@ -2864,6 +3479,9 @@ export const privateBridge: Plugin = {
                             : {}),
                           ...(capturedBackendSession
                             ? { backendSession: capturedBackendSession }
+                            : {}),
+                          ...(detectedRoutine
+                            ? { detectedRoutine }
                             : {}),
                           ...(isMorphTurn
                             ? {

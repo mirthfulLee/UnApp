@@ -206,6 +206,23 @@ export const ComputerUseViewportSchema = z.object({
   note: z.string().optional(),
 });
 
+export const DeliverableCardSchema = z.object({
+  title: z.string(),
+  format: z.enum(["xlsx", "pptx", "pdf", "md", "csv"]),
+  filename: z.string().optional(),
+  metaLabel: z.string().optional(),
+  summary: z.string().optional(),
+  downloadPath: z.string().optional(),
+  artifactId: z.string().optional(),
+  sizeBytes: z.number().optional(),
+  status: z.enum(["ready", "generating", "error"]).optional(),
+});
+
+export const DeliverableGroupSchema = z.object({
+  items: z.array(AnyBlock),
+  title: z.string().optional(),
+});
+
 // --- Primary Block & Container Schemas ---
 
 export const CanvasSchema = z.object({
@@ -926,6 +943,18 @@ export const UNAPP_COMPONENT_SPECS: readonly UnAppComponentMeta[] = [
     description:
       'Live desktop automation viewport for Computer Use sessions (status: "active"|"paused"|"takeover"|"waiting_approval"|"completed"|"stopped", verification: "verified"|"unverified_noop"|"unverified_mismatch"|"unverified_synthetic"). Shows window preview frame, verified action badge, and 1-click Take Over / Resume / Stop controls.',
   },
+  {
+    name: "DeliverableCard",
+    props: DeliverableCardSchema,
+    description:
+      'Portable downloadable file card (format: "xlsx"|"pptx"|"pdf"|"md"|"csv"). Emit ONLY when the user explicitly asks to generate or export a downloadable file (Excel, PPT, PDF, Markdown, CSV), never unsolicited on ordinary Q&A.',
+  },
+  {
+    name: "DeliverableGroup",
+    props: DeliverableGroupSchema,
+    description:
+      "Optional compact row grouping 2+ DeliverableCard(...) items when the user explicitly requests multiple export files at once.",
+  },
 ];
 
 export const unappComponentGroups: ComponentGroup[] = [
@@ -993,6 +1022,8 @@ export const unappComponentGroups: ComponentGroup[] = [
       "ActionConfirmCard",
       "ActionField",
       "ComputerUseViewport",
+      "DeliverableCard",
+      "DeliverableGroup",
     ],
   },
 ];

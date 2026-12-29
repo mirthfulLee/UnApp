@@ -36,6 +36,8 @@ import {
   ComparisonArenaSchema,
   ComputerUseViewportSchema,
   DataTableSchema,
+  DeliverableCardSchema,
+  DeliverableGroupSchema,
   DraftEditorSchema,
   EntityCardSchema,
   FormControlSchema,
@@ -1381,6 +1383,57 @@ const ComputerUseViewportComp = defineComponent({
   ),
 });
 
+const DeliverableCardComp = defineComponent({
+  name: "DeliverableCard",
+  props: DeliverableCardSchema,
+  description: "Portable downloadable deliverable card.",
+  component: ({ props }) => {
+    const safeHref =
+      typeof props.downloadPath === "string" &&
+      props.downloadPath.startsWith("/api/deliverables/")
+        ? props.downloadPath
+        : undefined;
+    return (
+      <div
+        className="ouiDeliverableCard"
+        data-openui-deliverable={props.format}
+      >
+        <div className="ouiDeliverableMain">
+          <strong>{props.title}</strong>
+          <span className="ouiBadge">{props.format.toUpperCase()}</span>
+          {props.metaLabel && <small>{props.metaLabel}</small>}
+          {props.summary && <p>{props.summary}</p>}
+        </div>
+        {safeHref && (
+          <a
+            className="ouiBtn secondary"
+            href={safeHref}
+            download={props.filename || true}
+          >
+            {local("Download", "下载")}
+          </a>
+        )}
+      </div>
+    );
+  },
+});
+
+const DeliverableGroupComp = defineComponent({
+  name: "DeliverableGroup",
+  props: DeliverableGroupSchema,
+  description: "Grouped row of DeliverableCard items.",
+  component: ({ props, renderNode }) => (
+    <section className="ouiDeliverableGroup" data-openui-deliverable-group="true">
+      {props.title && <h3 className="ouiSectionTitle">{props.title}</h3>}
+      <div className="ouiStack row gap-sm">
+        {Array.isArray(props.items)
+          ? props.items.map((item, i) => <div key={i}>{renderNode(item)}</div>)
+          : renderNode(props.items)}
+      </div>
+    </section>
+  ),
+});
+
 /**
  * Full React OpenUI Lang 1.0 component library for UnApp (`unappLibrary`).
  */
@@ -1438,6 +1491,8 @@ export const unappLibrary = createLibrary({
     ActionConfirmCardComp,
     ActionFieldComp,
     ComputerUseViewportComp,
+    DeliverableCardComp,
+    DeliverableGroupComp,
   ],
   componentGroups: unappComponentGroups,
   functions: unappFunctions,

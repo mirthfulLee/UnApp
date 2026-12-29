@@ -98,6 +98,15 @@ export const ALLOWED_SAFE_WRITE_EXTENSIONS = new Set([
   ".py",
 ]);
 
+export const ALLOWED_DELIVERABLE_WRITE_EXTENSIONS = new Set([
+  ".xlsx",
+  ".pptx",
+  ".pdf",
+  ".md",
+  ".csv",
+  ".html",
+]);
+
 const SENSITIVE_PATH_SEGMENTS = new Set([
   ".ssh",
   ".gnupg",
@@ -196,6 +205,7 @@ export function resolveScopedLocalPath(opts: {
   rootDir?: string;
   allowedLocalDirs?: readonly string[];
   requireWritableExtension?: boolean;
+  allowedExtensions?: ReadonlySet<string>;
 }): ScopedPathResolution {
   const raw = (opts.rawPath ?? "").trim();
   if (!raw || /[\0\r\n]/.test(raw)) {
@@ -314,13 +324,14 @@ export function resolveScopedLocalPath(opts: {
   }
 
   const fileName = relSegments[relSegments.length - 1];
-  if (opts.requireWritableExtension) {
+  if (opts.requireWritableExtension || opts.allowedExtensions) {
     const ext = extname(fileName).toLowerCase();
-    if (!ext || !ALLOWED_SAFE_WRITE_EXTENSIONS.has(ext)) {
+    const allowSet = opts.allowedExtensions ?? ALLOWED_SAFE_WRITE_EXTENSIONS;
+    if (!ext || !allowSet.has(ext)) {
       return {
         ok: false,
         code: "unsupported_ext",
-        reason: `Blocked: file extension "${ext || "(none)"}" is not permitted for text writes.`,
+        reason: `Blocked: file extension "${ext || "(none)"}" is not permitted for writes.`,
       };
     }
   }
@@ -813,6 +824,85 @@ export function classifyActionPolicy(
       riskLevel: "high",
       reason: "Sending an external webhook request requires explicit human confirmation (Tier 2).",
       requiresApproval: true,
+    };
+  }
+
+  if (toolName === "deliverables.save_to_folder") {
+    const rawPath = extractPathArg(args);
+    const checked = resolveScopedLocalPath({
+      rawPath,
+      rootDir: typeof args.rootDir === "string" ? args.rootDir : undefined,
+      allowedLocalDirs: req.allowedLocalDirs,
+      allowedExtensions: ALLOWED_DELIVERABLE_WRITE_EXTENSIONS,
+    });
+    if (!checked.ok) {
+      return {
+        tier: "deny",
+        decision: "deny",
+        family: "export",
+        actionKind: toolName,
+        riskLevel: "high",
+        reason: checked.reason,
+        requiresApproval: false,
+      };
+    }
+    if (checked.isDirectory) {
+      return {
+        tier: "deny",
+        decision: "deny",
+        family: "export",
+        actionKind: toolName,
+        riskLevel: "high",
+        reason: "Blocked: target path is a directory, not a file.",
+        requiresApproval: false,
+      };
+    }
+    const overwriteRequested = args.overwrite === true;
+    if (checked.exists || overwriteRequested) {
+      return {
+        tier: 2,
+        decision: "confirm",
+        family: "export",
+        actionKind: toolName,
+        riskLevel: "high",
+        reason:
+          "Overwriting an existing deliverable inside a linked folder requires human confirmation (Tier 2).",
+        requiresApproval: true,
+        resolvedRoot: checked.rootReal,
+        resolvedTargetPath: checked.targetPath,
+        resolvedRelativePath: checked.relPath,
+        targetExists: checked.exists,
+      };
+    }
+    if (settings.allowScopedWorkspaceWrites) {
+      return {
+        tier: 1,
+        decision: "scoped",
+        family: "export",
+        actionKind: toolName,
+        riskLevel: "normal",
+        reason:
+          "Saving a new deliverable into a linked folder is allowed by scoped policy (Tier 1).",
+        requiresApproval: false,
+        resolvedRoot: checked.rootReal,
+        resolvedTargetPath: checked.targetPath,
+        resolvedRelativePath: checked.relPath,
+        targetExists: false,
+      };
+    }
+    return {
+      tier: 2,
+      decision: "confirm",
+      family: "export",
+      actionKind: toolName,
+      riskLevel: "normal",
+      reason:
+        "Saving a deliverable into a linked folder requires confirmation because scoped workspace writes are disabled.",
+      requiresApproval: true,
+      resolvedRoot: checked.rootReal,
+      resolvedTargetPath: checked.targetPath,
+      resolvedRelativePath: checked.relPath,
+      targetExists: false,
     };
   }
 

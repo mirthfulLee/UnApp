@@ -184,6 +184,7 @@ export const streamCommitEventSchema = eventObj("commit", {
   evolutionMode: z.enum(["refine", "morph"]).optional(),
   proactiveSnapshotTitle: z.string().max(60).optional(),
   backendSession: z.unknown().optional(),
+  detectedRoutine: z.unknown().optional(),
 });
 export const streamAbortEventSchema = eventObj("abort", {
   reason: z.string().max(160).optional(),

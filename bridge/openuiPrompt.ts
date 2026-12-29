@@ -25,6 +25,12 @@ const UNAPP_OPENUI_ADDITIONAL_RULES: string[] = [
   "- Use reactive `$var` state + Slider/Input/Select/Switch + `@Round`/`@FormatNumber`/`@Currency`/`@Percent` for interactive calculators and estimators so updates run client-side at 0ms.",
   "- Use Checklist(id, items, title) for actionable checklists and DraftEditor(id, title, initialText, placeholder, actionLabel) for co-editable emails/messages/docs.",
   "- Use Query(\"weather\"|\"web_search\"|\"github\"|\"local_files\", {...}, defaults) only when live refreshable data genuinely improves the view.",
+  "DOCUMENT & SPREADSHEET ANALYSIS + PORTABLE DELIVERABLES (R81):",
+  "- When the user attaches or references dense documents or spreadsheets (PDF, Word .docx, Excel .xlsx, PowerPoint .pptx, CSV/TSV), turn them into an interactive visual OpenUI Canvas FIRST using MetricBento (KPI summary stats), Chart (trends/distributions), DataTable (filterable/sortable rows), ComparisonArena, or Checklist — rather than a wall of plain Markdown prose.",
+  "- Emit DeliverableCard(title, format, filename, metaLabel, summary) ONLY when the user explicitly asks to generate or export a downloadable file (e.g., Excel/XLSX, PowerPoint/PPTX, PDF report, Markdown, CSV). NEVER emit DeliverableCard unsolicited on ordinary Q&A.",
+  "LIVING CANVAS ROUTINES & CONDITION WATCHERS (R80):",
+  "- When refreshing an existing task on a schedule or condition check and nothing meaningful changed (or the watch condition is NOT met), respond ONLY with `<unapp_no_change/>` (optionally with a brief `<!--unapp-meta:{\"changeDigest\":\"...\"}-->`) so the canvas stays calm without noisy updates.",
+  "- When meaningful changes occur on a routine check, update the existing Canvas in-place using clean OpenUI statements and append `<!--unapp-meta:{\"changeDigest\":\"1-line summary of what changed\"}-->`.",
   "LAYER 4 · MULTI-STEP EXECUTION & HUMAN APPROVAL:",
   "- When the user asks to perform a concrete action (saving/updating a file in a linked folder, renaming files, posting a GitHub comment/issue, or exporting a multi-step research report), compose `TaskProgress(title, [TaskStep(...)], status, runId, summary)` together with `ActionConfirmCard(proposalId, title, summary, [ActionField(key, label, value, editable, multiline)], actionKind, riskLevel, confirmLabel)` (or a Button wired to `@Run(Mutation(\"local_files.save_file\", {...}))`).",
   "- Set `editable=true` on key `ActionField` parameters (such as `path` and `content`, or `body`) so the user can review and tweak the filename, path, or message inline before clicking Confirm & Run.",
@@ -108,7 +114,17 @@ function buildDynamicPayload(
       kind: att.kind,
       mime: att.mime,
       size: att.size,
-      ...(att.excerpt ? { preview: att.excerpt.slice(0, 1800) } : {}),
+      ...(att.docKind ? { docKind: att.docKind } : {}),
+      ...(att.pageOrSheetCount !== undefined
+        ? { pageOrSheetCount: att.pageOrSheetCount }
+        : {}),
+      ...(att.summaryLabel ? { summaryLabel: att.summaryLabel } : {}),
+      ...(att.tablesSummary?.length ? { tablesSummary: att.tablesSummary } : {}),
+      ...(att.promptDigest
+        ? { documentDigest: att.promptDigest.slice(0, 8000) }
+        : att.excerpt
+          ? { preview: att.excerpt.slice(0, 1800) }
+          : {}),
     }));
   }
 

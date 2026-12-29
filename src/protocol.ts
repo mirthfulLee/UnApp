@@ -46,6 +46,19 @@ export type {
   PAppScenarioPick,
   ResearchVenueRecommendation,
 } from "./crossAppResearchTypes.ts";
+export type {
+  RoutineCadence,
+  RoutineConfigInput,
+  RoutineOutcome,
+  RoutineSseEvent,
+  TaskRoutine,
+} from "./routines.ts";
+export type {
+  CanvasExportFormat,
+  DeliverableArtifactMeta,
+  DeliverablePayload,
+  ExportableDeliverableFormat,
+} from "./deliverables.ts";
 
 export const providers = ["codex"] as const;
 export type Provider = (typeof providers)[number];

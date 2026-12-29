@@ -13,6 +13,12 @@ import {
 } from "node:fs";
 import { basename, extname, isAbsolute, join, relative, sep } from "node:path";
 import { wordSet } from "../src/ui/guards.ts";
+import {
+  DocumentIngestError,
+  ingestDocumentBuffer,
+  isRichDocumentFile,
+  MAX_DOCUMENT_INGEST_BYTES,
+} from "./documentIngest.ts";
 
 export const MAX_TEXT_FILE_BYTES = 256 * 1024;
 export const MAX_EXCERPT_CHARS = 16_000;
@@ -24,7 +30,7 @@ const SENSITIVE_NAMES = wordSet(
   ".git authorized_keys known_hosts .npmrc .pypirc .netrc .git-credentials .aws .ssh secrets.json credentials.json services.json",
 );
 const BINARY_EXTENSIONS = wordSet(
-  ".png .jpg .jpeg .gif .webp .bmp .ico .pdf .zip .tar .gz .bz2 .xz .7z .rar .exe .dll .so .dylib .bin .wasm .sqlite .sqlite3 .db .mp3 .mp4 .mov .avi .wav .flac .woff .woff2 .ttf .otf .eot .class .pyc .o .a",
+  ".png .jpg .jpeg .gif .webp .bmp .ico .zip .tar .gz .bz2 .xz .7z .rar .exe .dll .so .dylib .bin .wasm .sqlite .sqlite3 .db .mp3 .mp4 .mov .avi .wav .flac .woff .woff2 .ttf .otf .eot .class .pyc .o .a",
 );
 
 export class LocalFilesError extends Error {
@@ -384,6 +390,55 @@ export function readExcerpt(
   const st = statSync(target.realPath);
   if (!st.isFile())
     throw new LocalFilesError("not_file", "Requested path is not a regular file.");
+  if (isRichDocumentFile(target.realPath)) {
+    if (st.size > MAX_DOCUMENT_INGEST_BYTES) {
+      throw new LocalFilesError(
+        "too_large",
+        `Blocked: document exceeds safe limit (${Math.round(MAX_DOCUMENT_INGEST_BYTES / (1024 * 1024))} MiB).`,
+      );
+    }
+    try {
+      const doc = ingestDocumentBuffer({
+        filename: basename(target.realPath),
+        buffer: readFileSync(target.realPath),
+      });
+      const allLines = doc.promptDigest.split(/\r?\n/);
+      const totalLines = allLines.length;
+      const startLine = Math.min(Math.max(1, args.startLine ?? 1), Math.max(1, totalLines));
+      const slice = allLines.slice(
+        startLine - 1,
+        startLine - 1 + Math.min(200, Math.max(1, args.maxLines ?? 120)),
+      );
+      let content = slice.join("\n");
+      let truncated = doc.truncated || startLine - 1 + slice.length < totalLines;
+      if (content.length > MAX_EXCERPT_CHARS) {
+        content = content.slice(0, MAX_EXCERPT_CHARS);
+        truncated = true;
+      }
+      return {
+        path: target.relPath,
+        startLine,
+        endLine: startLine + Math.max(0, slice.length - 1),
+        totalLines,
+        truncated,
+        content,
+        documentMeta: {
+          kind: doc.kind,
+          pageOrSheetCount: doc.pageOrSheetCount,
+          summaryLabel: doc.summaryLabel,
+          tablesCount: doc.tables.length,
+        },
+      };
+    } catch (err) {
+      if (err instanceof DocumentIngestError) {
+        throw new LocalFilesError(
+          err.code === "too_large" ? "too_large" : "binary",
+          err.message,
+        );
+      }
+      throw new LocalFilesError("binary", "Failed to extract text from document.");
+    }
+  }
   const allLines = readSafeTextBuffer(target.realPath, st.size)
     .toString("utf8")
     .split(/\r?\n/);

@@ -6,6 +6,14 @@ export const MAX_ATTACHMENTS = 4;
 export const MAX_IMAGE_BYTES = 2 * 1024 * 1024; // 2 MB
 export const MAX_TEXT_READ_BYTES = 64 * 1024; // 64 KB local read cap
 export const MAX_WIRE_EXCERPT_CHARS = 1200; // safe per-attachment wire excerpt cap
+export const MAX_DOCUMENT_DIGEST_WIRE_CHARS = 8000; // bounded server-ingested document digest
+
+export const ALLOWED_DOCUMENT_EXTENSIONS = new Set([
+  ".pdf",
+  ".docx",
+  ".xlsx",
+  ".pptx",
+]);
 
 export const ALLOWED_IMAGE_MIMES = new Set([
   "image/png",
@@ -40,7 +48,21 @@ export const ALLOWED_TEXT_EXTENSIONS = new Set([
 
 const MAX_WIRE_EXCERPT_CAP = MAX_WIRE_EXCERPT_CHARS;
 
-export type AttachmentKind = "image" | "text";
+export type AttachmentKind = "image" | "text" | "document";
+
+export type WireDocumentTableSummary = {
+  name: string;
+  headers: string[];
+  totalRows: number;
+  numericStats?: Array<{
+    column: string;
+    count: number;
+    min: number;
+    max: number;
+    sum: number;
+    avg: number;
+  }>;
+};
 
 export type DraftAttachment = {
   id: string;
@@ -57,6 +79,12 @@ export type DraftAttachment = {
   textContent?: string;
   /** Strictly bounded wire excerpt (up to 1200 chars). Never persisted. */
   excerpt?: string;
+  /** Optional server-ingested document metadata (R81). Never persisted with raw binary. */
+  docKind?: string;
+  pageOrSheetCount?: number;
+  summaryLabel?: string;
+  promptDigest?: string;
+  tablesSummary?: WireDocumentTableSummary[];
 };
 
 export type EphemeralAttachmentMeta = {
@@ -67,6 +95,25 @@ export type EphemeralAttachmentMeta = {
   truncated: boolean;
 };
 
+export const wireDocumentTableSummarySchema = z.strictObject({
+  name: z.string().trim().min(1).max(80),
+  headers: z.array(z.string().max(80)).max(40),
+  totalRows: z.number().int().min(0).max(1_000_000),
+  numericStats: z
+    .array(
+      z.strictObject({
+        column: z.string().max(80),
+        count: z.number().int().min(0),
+        min: z.number(),
+        max: z.number(),
+        sum: z.number(),
+        avg: z.number(),
+      }),
+    )
+    .max(24)
+    .optional(),
+});
+
 export const attachmentWireSchema = z.strictObject({
   id: safeIdSchema(64, /^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/),
   name: z
@@ -75,12 +122,12 @@ export const attachmentWireSchema = z.strictObject({
     .min(1)
     .max(120)
     .refine((v) => !CONTROL_MARKUP_RE.test(v), "Invalid attachment name"),
-  kind: z.enum(["image", "text"]),
+  kind: z.enum(["image", "text", "document"]),
   mime: z
     .string()
     .trim()
     .min(1)
-    .max(80)
+    .max(120)
     .regex(/^[a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*$/i),
   size: z.number().int().min(0).max(50 * 1024 * 1024),
   truncated: z.boolean(),
@@ -94,6 +141,20 @@ export const attachmentWireSchema = z.strictObject({
       "Invalid control characters in attachment excerpt",
     )
     .optional(),
+  docKind: z
+    .enum(["pdf", "docx", "xlsx", "pptx", "csv", "tsv", "markdown", "text", "json", "code"])
+    .optional(),
+  pageOrSheetCount: z.number().int().min(0).max(10_000).optional(),
+  summaryLabel: z.string().trim().max(120).optional(),
+  promptDigest: z
+    .string()
+    .max(MAX_DOCUMENT_DIGEST_WIRE_CHARS)
+    .refine(
+      (v) => !/[\p{Cc}\p{Cf}]/u.test(v.replace(/[\r\n\t]/g, "")),
+      "Invalid control characters in document promptDigest",
+    )
+    .optional(),
+  tablesSummary: z.array(wireDocumentTableSummarySchema).max(12).optional(),
 });
 export type WireAttachment = z.infer<typeof attachmentWireSchema>;
 
@@ -134,6 +195,19 @@ export function toWireAttachment(att: DraftAttachment): WireAttachment {
     ...(att.height ? { height: att.height } : {}),
     ...(att.kind === "text" && att.excerpt
       ? { excerpt: att.excerpt.slice(0, MAX_WIRE_EXCERPT_CAP) }
+      : {}),
+    ...(att.kind === "document" && att.docKind ? { docKind: att.docKind } : {}),
+    ...(att.kind === "document" && att.pageOrSheetCount !== undefined
+      ? { pageOrSheetCount: att.pageOrSheetCount }
+      : {}),
+    ...(att.kind === "document" && att.summaryLabel
+      ? { summaryLabel: att.summaryLabel.slice(0, 120) }
+      : {}),
+    ...(att.kind === "document" && att.promptDigest
+      ? { promptDigest: att.promptDigest.slice(0, MAX_DOCUMENT_DIGEST_WIRE_CHARS) }
+      : {}),
+    ...(att.kind === "document" && att.tablesSummary?.length
+      ? { tablesSummary: att.tablesSummary.slice(0, 12) }
       : {}),
   });
 }

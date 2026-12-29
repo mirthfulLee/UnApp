@@ -3,6 +3,7 @@ import { tr } from "./i18n.ts";
 import { blank } from "./personal.ts";
 import type { BackendSessionRef, ReasoningEffort } from "./protocol.ts";
 import type { TaskExecutionTrace } from "./liveActivity.ts";
+import type { TaskRoutine } from "./routines.ts";
 
 export type Slot = { date: string; start: string; end: string };
 export type Appointment = Slot & { id: string; title: string };
@@ -90,6 +91,7 @@ export type CanvasTask = Base & {
   markdown?: string;
   source?: string;
   executionTrace?: TaskExecutionTrace;
+  routine?: TaskRoutine;
 };
 
 export type Task = (
@@ -127,6 +129,7 @@ export type Task = (
   routeHistory?: import("./pappRouter.ts").PAppRouteHistory;
   paQuestions?: import("./protocol.ts").PAQuestion[];
   paNote?: string;
+  routine?: TaskRoutine;
 };
 export const UNAPP_WORKSPACE_SCHEMA_VERSION = 3;
 

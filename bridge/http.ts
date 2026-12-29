@@ -18,6 +18,7 @@ import {
 } from "./accessAuth.ts";
 
 export const maxWorkspaceBytes = 4 * 1024 * 1024;
+export const maxDocumentIngestBytes = 22 * 1024 * 1024; // covers 15 MiB binary base64 + JSON envelope
 
 const AUTH_PATHS = new Set([
   "/api/auth/status",
@@ -160,6 +161,74 @@ export const isMediaImageUrl = (url?: string): boolean => {
   return url.slice(0, idx) === "/api/media/image";
 };
 
+// --- R81 Documents & Deliverables URLs ---
+
+export const isDocumentsApiUrl = (url?: string): boolean => {
+  if (!url || url.length > 256) return false;
+  return url.split("?")[0] === "/api/documents/ingest";
+};
+
+const DELIVERABLE_DOWNLOAD_RE = /^\/api\/deliverables\/(dlv_[a-f0-9]{12,40})\/download$/;
+const DELIVERABLE_SAVE_RE = /^\/api\/deliverables\/(dlv_[a-f0-9]{12,40})\/save-to-folder$/;
+const DELIVERABLE_REVEAL_RE = /^\/api\/deliverables\/(dlv_[a-f0-9]{12,40})\/reveal$/;
+
+export function isDeliverablesApiUrl(url?: string): boolean {
+  if (!url || url.length > 512) return false;
+  const [path, query] = url.split("?");
+  if (path === "/api/deliverables/export") return !query;
+  if (DELIVERABLE_DOWNLOAD_RE.test(path)) return !query;
+  if (DELIVERABLE_SAVE_RE.test(path)) return !query;
+  if (DELIVERABLE_REVEAL_RE.test(path)) return !query;
+  return false;
+}
+
+export function extractDeliverableIdFromUrl(
+  url?: string,
+): { id: string; action: "download" | "save-to-folder" | "reveal" } | null {
+  if (!url) return null;
+  const path = url.split("?")[0];
+  let m = path.match(DELIVERABLE_DOWNLOAD_RE);
+  if (m) return { id: m[1], action: "download" };
+  m = path.match(DELIVERABLE_SAVE_RE);
+  if (m) return { id: m[1], action: "save-to-folder" };
+  m = path.match(DELIVERABLE_REVEAL_RE);
+  if (m) return { id: m[1], action: "reveal" };
+  return null;
+}
+
+// --- R80 Routines URLs ---
+
+const ROUTINE_ITEM_RE = /^\/api\/routines\/([a-zA-Z0-9_.:-]{1,80})$/;
+const ROUTINE_RUN_RE = /^\/api\/routines\/([a-zA-Z0-9_.:-]{1,80})\/run$/;
+const ROUTINE_ACK_RE = /^\/api\/routines\/([a-zA-Z0-9_.:-]{1,80})\/ack$/;
+
+export function isRoutinesApiUrl(url?: string): boolean {
+  if (!url || url.length > 512) return false;
+  const [path, query] = url.split("?");
+  if (path === "/api/routines" || path === "/api/routines/events") {
+    return !query || /^[a-zA-Z0-9_=%&.:-]+$/.test(query);
+  }
+  if (ROUTINE_ITEM_RE.test(path) || ROUTINE_RUN_RE.test(path) || ROUTINE_ACK_RE.test(path)) {
+    return !query || /^[a-zA-Z0-9_=%&.:-]+$/.test(query);
+  }
+  return false;
+}
+
+export function extractRoutineRouteFromUrl(
+  url?: string,
+): { taskId: string; action: "config" | "run" | "ack" } | null {
+  if (!url) return null;
+  const path = url.split("?")[0];
+  if (path === "/api/routines/events") return null;
+  let m = path.match(ROUTINE_RUN_RE);
+  if (m) return { taskId: m[1], action: "run" };
+  m = path.match(ROUTINE_ACK_RE);
+  if (m) return { taskId: m[1], action: "ack" };
+  m = path.match(ROUTINE_ITEM_RE);
+  if (m) return { taskId: m[1], action: "config" };
+  return null;
+}
+
 export type HttpGuardOptions = {
   allowPrivateHost?: boolean;
   allowCompanionHost?: boolean;
@@ -222,7 +291,8 @@ export function isDesktopHostOnlyApiUrl(
     path === "/api/auth/login" ||
     path === "/api/auth/logout" ||
     path === "/api/auth/vault/clear" ||
-    path === "/api/computer-use/permissions/open"
+    path === "/api/computer-use/permissions/open" ||
+    DELIVERABLE_REVEAL_RE.test(path)
   ) {
     return true;
   }
@@ -277,7 +347,10 @@ export function applyCompanionCorsHeaders(
     "Access-Control-Allow-Headers",
     "Content-Type, Authorization, X-Personal-Agent, X-UnApp-Language",
   );
-  res.setHeader("Access-Control-Expose-Headers", "X-Unapp-Usage, Retry-After");
+  res.setHeader(
+    "Access-Control-Expose-Headers",
+    "X-Unapp-Usage, Retry-After, Content-Disposition",
+  );
   res.setHeader("Access-Control-Max-Age", "600");
   return origin;
 }
@@ -573,6 +646,99 @@ export function allowedComputerUseApi(
   return false;
 }
 
+export function allowedDocumentsApi(
+  req: Pick<IncomingMessage, "url" | "method" | "headers">,
+  env: NodeJS.ProcessEnv = process.env,
+  opts?: HttpGuardOptions,
+): boolean {
+  if (
+    !isDocumentsApiUrl(req.url) ||
+    !isAllowedRequestHost(req.headers.host, env, opts)
+  ) {
+    return false;
+  }
+  return (
+    req.method === "POST" &&
+    sameOriginJsonPost(req.headers, maxDocumentIngestBytes, env, opts)
+  );
+}
+
+export function allowedDeliverablesApi(
+  req: Pick<IncomingMessage, "url" | "method" | "headers">,
+  env: NodeJS.ProcessEnv = process.env,
+  opts?: HttpGuardOptions,
+): boolean {
+  if (
+    !isDeliverablesApiUrl(req.url) ||
+    !isAllowedRequestHost(req.headers.host, env, opts)
+  ) {
+    return false;
+  }
+  const path = req.url!.split("?")[0];
+  if (DELIVERABLE_DOWNLOAD_RE.test(path) && req.method === "GET") {
+    if (opts?.isBearerAuth || opts?.isInternalBridge) return true;
+    if (
+      req.headers.origin &&
+      !isAllowedRequestOrigin(req.headers.origin, req.headers.host, env, opts)
+    ) {
+      return false;
+    }
+    // Allow same-origin fetch, explicit X-Personal-Agent, or browser <a download> navigation
+    const fetchSite = req.headers["sec-fetch-site"];
+    return (
+      fetchSite === "same-origin" ||
+      fetchSite === "none" ||
+      req.headers["x-personal-agent"] === "1"
+    );
+  }
+  if (
+    req.method === "POST" &&
+    (path === "/api/deliverables/export" ||
+      DELIVERABLE_SAVE_RE.test(path) ||
+      DELIVERABLE_REVEAL_RE.test(path))
+  ) {
+    return sameOriginJsonPost(req.headers, maxWorkspaceBytes, env, opts);
+  }
+  return false;
+}
+
+export function allowedRoutinesApi(
+  req: Pick<IncomingMessage, "url" | "method" | "headers">,
+  env: NodeJS.ProcessEnv = process.env,
+  opts?: HttpGuardOptions,
+): boolean {
+  if (
+    !isRoutinesApiUrl(req.url) ||
+    !isAllowedRequestHost(req.headers.host, env, opts)
+  ) {
+    return false;
+  }
+  const path = req.url!.split("?")[0];
+  if (path === "/api/routines" && req.method === "GET") {
+    return sameOriginReadGuard(req.headers, env, opts);
+  }
+  if (path === "/api/routines/events" && req.method === "GET") {
+    if (opts?.isBearerAuth || opts?.isInternalBridge) return true;
+    if (
+      req.headers.origin &&
+      !isAllowedRequestOrigin(req.headers.origin, req.headers.host, env, opts)
+    ) {
+      return false;
+    }
+    return (
+      req.headers["sec-fetch-site"] === "same-origin" ||
+      req.headers["x-personal-agent"] === "1"
+    );
+  }
+  if (ROUTINE_ITEM_RE.test(path) && path !== "/api/routines/events" && req.method === "PUT") {
+    return sameOriginJsonPost(req.headers, maxBytes, env, opts);
+  }
+  if ((ROUTINE_RUN_RE.test(path) || ROUTINE_ACK_RE.test(path)) && req.method === "POST") {
+    return sameOriginJsonPost(req.headers, maxBytes, env, opts);
+  }
+  return false;
+}
+
 export function allowedWorkspace(
   req: Pick<IncomingMessage, "url" | "method" | "headers">,
   env: NodeJS.ProcessEnv = process.env,
@@ -717,6 +883,9 @@ export function parseAttachmentsHint(raw: unknown): WireAttachment[] | undefined
     const parsed = attachmentWireSchema.safeParse(item);
     if (!parsed.success) return undefined;
     if (parsed.data.excerpt && DATA_URL_RE.test(parsed.data.excerpt)) return undefined;
+    if (parsed.data.promptDigest && DATA_URL_RE.test(parsed.data.promptDigest)) {
+      return undefined;
+    }
     if (parsed.data.kind === "image" && parsed.data.excerpt !== undefined) return undefined;
     out.push(parsed.data);
   }
