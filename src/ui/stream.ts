@@ -185,6 +185,52 @@ export const streamErrorEventSchema = eventObj("error", {
   code: safeIdentifier(40),
   message: z.string().max(240).optional(),
 });
+export const streamTaskStepEventSchema = eventObj("task_step", {
+  taskId: safeIdentifier(80),
+  status: z.enum([
+    "running",
+    "waiting_approval",
+    "paused",
+    "completed",
+    "cancelled",
+    "failed",
+  ]),
+  step: z.object({
+    id: safeIdentifier(80),
+    label: z.string().max(200),
+    status: z.enum([
+      "pending",
+      "running",
+      "waiting_approval",
+      "done",
+      "skipped",
+      "error",
+    ]),
+    detail: z.string().max(500).optional(),
+    startedAt: z.string().max(64).optional(),
+    finishedAt: z.string().max(64).optional(),
+    durationMs: z.number().nonnegative().optional(),
+  }),
+});
+export const streamTaskApprovalRequiredEventSchema = eventObj(
+  "task_approval_required",
+  {
+    taskId: safeIdentifier(80),
+    proposal: z.unknown(),
+  },
+);
+export const streamTaskStatusEventSchema = eventObj("task_status", {
+  taskId: safeIdentifier(80),
+  status: z.enum([
+    "running",
+    "waiting_approval",
+    "paused",
+    "completed",
+    "cancelled",
+    "failed",
+  ]),
+  summary: z.string().max(300).optional(),
+});
 
 export const streamEventSchema = z.discriminatedUnion("type", [
   streamProgressEventSchema,
@@ -194,6 +240,9 @@ export const streamEventSchema = z.discriminatedUnion("type", [
   streamCommitEventSchema,
   streamAbortEventSchema,
   streamErrorEventSchema,
+  streamTaskStepEventSchema,
+  streamTaskApprovalRequiredEventSchema,
+  streamTaskStatusEventSchema,
 ]);
 export type StreamEvent = z.infer<typeof streamEventSchema>;
 
@@ -896,6 +945,16 @@ export function applyStreamEvent(
     case "progress":
       session.lastSeq = event.seq;
       session.progressLabel = event.label;
+      return { accepted: true, event };
+    case "task_step":
+      session.lastSeq = event.seq;
+      session.progressLabel = event.step.label;
+      return { accepted: true, event };
+    case "task_approval_required":
+      session.lastSeq = event.seq;
+      return { accepted: true, event };
+    case "task_status":
+      session.lastSeq = event.seq;
       return { accepted: true, event };
     case "start":
       if (session.status !== "idle")

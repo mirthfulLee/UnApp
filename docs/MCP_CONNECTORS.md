@@ -83,3 +83,18 @@ GITHUB_TOKEN=ghp_your_readonly_token npm run preview
 - **Multi-Folder Read-Only Local Access (`allowedLocalDirs` / `localDir`)**: Whitelist multiple local folders in **Settings → General** (same `realpath` containment and sensitive-directory denylist as `local-files`) and attach a specific folder per task directly from the composer so supported local agents inspect real project folders read-only.
 - **Google Workspace OAuth + PKCE & Offline Mock**: Fully preserved under **Settings → Service Market** (or via `#google` / `#google-mock` direct links, `/api/google` and `/api/mock-google`). See [GOOGLE.md](GOOGLE.md) and [GOOGLE-MOCK.md](GOOGLE-MOCK.md).
 - **External Read-Only HTTPS MCP Overrides**: Deployment owners can still override any managed service ID in `~/.config/unapp/services.json` (`chmod 600`) with a Streamable HTTP HTTPS endpoint and optional server-only Bearer token. See [MCP.md](MCP.md).
+
+---
+
+## 5. 3-Tier Personal Agent Execution Policy & Multi-Step Task Approvals
+
+Beyond classic two-phase MCP writes, UnApp provides a unified **3-Tier Execution Policy** (`bridge/executionPolicy.ts`) and **Multi-Step Task Runner** (`bridge/taskRunner.ts`) wired to OpenUI Layer 4 (`TaskProgress` + `ActionConfirmCard` + `Mutation(...)`) over `/api/tasks/*`:
+
+| Tier | Policy | Examples | Human Confirmation |
+| --- | --- | --- | --- |
+| **Tier 0 · Read & Research** | `auto` | `weather`, `web_search`, read-only `github`, reading files inside linked folders | Automatic |
+| **Tier 1 · Scoped New Drafts** | `scoped` | Non-overwriting `local_files.save_file` / `local_files.create_draft` inside a linked folder when **Settings → General → Execution & Safety → Allow creating new drafts directly in linked folders** is toggled ON (default OFF) | Automatic only when toggle is ON and target file does not yet exist |
+| **Tier 2 · High-Consequence / External** | `confirm` | Overwriting/appending/renaming existing local files, `github.comment_issue`, `github.create_issue`, `webhook_post`, and extensible `computer_use.*` actions | **Mandatory** inline `ActionConfirmCard` with editable fields & cryptographic one-time `proposalId` |
+| **Hard-Blocked Redlines** | `deny` | `.ssh`, `.gnupg`, `.aws`, `.env*`, `vault.key`, `vault.enc.json`, `companion-devices.json`, path traversal, symlink escapes, or unauthenticated remote origins | Always blocked (`403`) |
+
+All `/api/tasks/*` endpoints enforce loopback/same-origin and `accessAuth` / Mobile Companion authentication, release active `BridgeConcurrencyScheduler` slots while suspended in `waiting_approval` or `paused`, and keep one-time `proposalId` tokens strictly in memory.

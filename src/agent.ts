@@ -236,6 +236,12 @@ export class LocalAgent extends AbstractAgent {
   onWaiting?: () => void;
   onStreamPreview?: (preview: StreamPreviewState | null) => void;
   onStreamProgress?: (label: string | null, stage?: string) => void;
+  onTaskRunEvent?: (ev: {
+    type: "task_step" | "task_approval_required" | "task_status";
+    taskId: string;
+    runId: string;
+    status?: string;
+  }) => void;
   dirtyTracker?: DirtyStateTracker;
   streamMode?: StreamMode;
   attachments?: DraftAttachment[];
@@ -657,6 +663,25 @@ export class LocalAgent extends AbstractAgent {
               if (!applied.accepted) return;
               if (applied.event?.type === "progress") {
                 this.onStreamProgress?.(applied.event.label, applied.event.stage);
+                return;
+              }
+              if (
+                applied.event?.type === "task_step" ||
+                applied.event?.type === "task_approval_required" ||
+                applied.event?.type === "task_status"
+              ) {
+                if (applied.event.type === "task_step") {
+                  this.onStreamProgress?.(applied.event.step.label, "task_step");
+                }
+                this.onTaskRunEvent?.({
+                  type: applied.event.type,
+                  taskId: applied.event.taskId,
+                  runId: applied.event.runId,
+                  status:
+                    applied.event.type === "task_approval_required"
+                      ? "waiting_approval"
+                      : applied.event.status,
+                });
                 return;
               }
               if (applied.event?.type === "text_delta") {

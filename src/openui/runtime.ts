@@ -61,7 +61,7 @@ const META_PARTIAL_TRAILER_RE = /\n?<!--\s*unapp-meta[\s\S]*$/i;
 const OPENUI_FENCE_START_RE = /^```(?:openui-lang|openui)\s*\r?\n/i;
 const OPENUI_EMBEDDED_FENCE_RE = /```(?:openui-lang|openui)\s*\r?\n([\s\S]*?)(?:\r?\n```|$)/i;
 const OPENUI_STMT_START_RE =
-  /^(?:root|\$[a-zA-Z_][a-zA-Z0-9_]*|[a-z][a-zA-Z0-9_]*)\s*=\s*(?:Canvas|Stack|Grid|Split|Tabs|Tab|Section|Collapsible|Sources|SourceItem|Markdown|Callout|CodeBlock|ScenarioPicks|ScenarioPick|ComparisonArena|CompareItem|Spec|Rating|EntityCard|MetricBento|Metric|Chart|Series|DataTable|Timeline|TimelineStep|SpatialMap|MapPin|Checklist|CheckItem|DraftEditor|Form|FormControl|Input|Select|SelectItem|Slider|Switch|Button|Query|Mutation|Action|\[|\{|"|true\b|false\b|null\b|-?\d|@[A-Z]|\$[a-zA-Z_])/;
+  /^(?:root|\$[a-zA-Z_][a-zA-Z0-9_]*|[a-z][a-zA-Z0-9_]*)\s*=\s*(?:Canvas|Stack|Grid|Split|Tabs|Tab|Section|Collapsible|Sources|SourceItem|Markdown|Callout|CodeBlock|ScenarioPicks|ScenarioPick|ComparisonArena|CompareItem|Spec|Rating|EntityCard|MetricBento|Metric|Chart|Series|DataTable|Timeline|TimelineStep|SpatialMap|MapPin|Checklist|CheckItem|DraftEditor|Form|FormControl|Input|Select|SelectItem|Slider|Switch|Button|TaskProgress|TaskStep|ActionConfirmCard|ActionField|Query|Mutation|Action|\[|\{|"|true\b|false\b|null\b|-?\d|@[A-Z]|\$[a-zA-Z_])/;
 const OPENUI_FIRST_LINE_CANVAS_RE = /^\s*(?:root\s*=\s*Canvas\s*\(|\$[a-zA-Z_][a-zA-Z0-9_]*\s*=)/;
 
 function extractMetaTrailer(

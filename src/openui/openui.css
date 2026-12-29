@@ -1484,8 +1484,389 @@
   justify-items: center;
 }
 
+/* Layer 4 · Multi-Step TaskProgress & ActionConfirmCard */
+.ouiTaskProgress {
+  border: 1px solid var(--oui-line);
+  border-radius: 14px;
+  background: var(--oui-surface);
+  padding: 14px 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.ouiTaskProgress.status-waiting_approval {
+  border-color: color-mix(in srgb, #d97706 42%, var(--oui-line));
+}
+
+.ouiTaskProgressHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ouiTaskProgressTitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ouiTaskProgressTitle {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--oui-ink);
+}
+
+.ouiTaskStatusPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--oui-surface-alt);
+  color: var(--oui-sub);
+}
+
+.ouiTaskStatusPill.status-running {
+  background: var(--oui-accent-soft);
+  color: var(--oui-accent);
+}
+
+.ouiTaskStatusPill.status-waiting_approval {
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+}
+
+.ouiTaskStatusPill.status-completed {
+  background: rgba(22, 163, 74, 0.13);
+  color: #15803d;
+}
+
+.ouiTaskStatusPill.status-failed {
+  background: rgba(220, 38, 38, 0.12);
+  color: #b91c1c;
+}
+
+.ouiTaskProgressControls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ouiBtnSm {
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 7px;
+}
+
+.ouiTaskProgressSummary {
+  margin: 0;
+  font-size: 13px;
+  color: var(--oui-sub);
+  line-height: 1.5;
+}
+
+.ouiTaskCollapseBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  justify-self: start;
+  border: none;
+  background: transparent;
+  color: var(--oui-sub);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 2px 0;
+}
+
+.ouiTaskCollapseBtn:hover {
+  color: var(--oui-ink);
+}
+
+.ouiTaskStepList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.ouiTaskStepItem {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 9px;
+  align-items: start;
+  font-size: 13.5px;
+}
+
+.ouiStepIcon {
+  margin-top: 2px;
+  color: var(--oui-sub);
+}
+
+.ouiStepIcon.done {
+  color: #15803d;
+}
+
+.ouiStepIcon.running {
+  color: var(--oui-accent);
+}
+
+.ouiStepIcon.waiting {
+  color: #d97706;
+}
+
+.ouiStepIcon.error {
+  color: #dc2626;
+}
+
+.ouiTaskStepBody {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ouiTaskStepTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ouiTaskStepLabel {
+  color: var(--oui-ink);
+  font-weight: 500;
+  word-break: break-word;
+}
+
+.ouiTaskStepItem.status-done .ouiTaskStepLabel,
+.ouiTaskStepItem.status-skipped .ouiTaskStepLabel {
+  color: var(--oui-sub);
+}
+
+.ouiTaskStepDuration {
+  font-size: 11.5px;
+  color: var(--oui-sub);
+}
+
+.ouiTaskStepDetail {
+  font-size: 12px;
+  color: var(--oui-sub);
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.ouiMutationProposalStack {
+  margin-top: 14px;
+  display: grid;
+  gap: 12px;
+}
+
+.ouiActionCard {
+  border: 1px solid color-mix(in srgb, #d97706 42%, var(--oui-line));
+  border-radius: 14px;
+  background: color-mix(in srgb, #fffbeb 50%, var(--oui-surface));
+  padding: 15px 16px;
+  display: grid;
+  gap: 12px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.ouiActionCard.risk-high {
+  border-color: color-mix(in srgb, #dc2626 38%, var(--oui-line));
+}
+
+.ouiActionCard.settled {
+  padding: 12px 15px;
+  gap: 6px;
+}
+
+.ouiActionCard.settled.approved {
+  border-color: rgba(22, 163, 74, 0.35);
+  background: rgba(22, 163, 74, 0.06);
+}
+
+.ouiActionCard.settled.rejected {
+  border-color: var(--oui-line);
+  background: var(--oui-surface-alt);
+}
+
+.ouiActionHead {
+  display: grid;
+  gap: 6px;
+}
+
+.ouiActionBadges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ouiActionKindChip,
+.ouiActionRiskChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+.ouiActionKindChip {
+  background: var(--oui-surface);
+  border: 1px solid var(--oui-line);
+  color: var(--oui-ink);
+}
+
+.ouiActionRiskChip {
+  background: rgba(220, 38, 38, 0.12);
+  color: #b91c1c;
+}
+
+.ouiActionTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--oui-ink);
+}
+
+.ouiActionSummary {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--oui-sub);
+  line-height: 1.5;
+}
+
+.ouiActionFields {
+  display: grid;
+  gap: 10px;
+}
+
+.ouiActionFieldRow {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ouiActionFieldLabel {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--oui-ink);
+}
+
+.ouiActionFieldInput {
+  max-width: 100%;
+  background: var(--oui-surface);
+}
+
+.ouiActionFieldReadonly {
+  font-size: 13px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--oui-surface);
+  border: 1px solid var(--oui-line);
+  color: var(--oui-ink);
+  word-break: break-word;
+}
+
+.ouiActionButtons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.ouiActionError {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: #b91c1c;
+}
+
+.ouiActionReceiptRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ouiActionReceiptMain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ouiActionReceiptBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+.ouiActionReceiptBadge.approved {
+  background: rgba(22, 163, 74, 0.16);
+  color: #15803d;
+}
+
+.ouiActionReceiptBadge.rejected {
+  background: rgba(100, 116, 139, 0.16);
+  color: var(--oui-sub);
+}
+
+.ouiActionReceiptTitle {
+  font-size: 14px;
+  color: var(--oui-ink);
+}
+
+.ouiActionReceiptDetail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--oui-sub);
+  word-break: break-word;
+}
+
+.ouiActionReceiptCode {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--oui-surface);
+  border: 1px solid var(--oui-line);
+  color: var(--oui-ink);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
 /* Mobile Responsive (390x844 — zero horizontal overflow) */
 @media (max-width: 640px) {
+  .ouiActionButtons {
+    justify-content: stretch;
+  }
+
+  .ouiActionButtons .ouiBtn {
+    flex: 1 1 120px;
+  }
   .ouiGrid.cols-2,
   .ouiGrid.cols-3,
   .ouiGrid.cols-4,

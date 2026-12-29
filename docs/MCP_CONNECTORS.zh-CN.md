@@ -84,3 +84,18 @@ GITHUB_TOKEN=ghp_your_readonly_token npm run preview
 - **多目录本机只读授权（`allowedLocalDirs` / `localDir`）**：在 **设置 → 通用与外观** 管理多个白名单本机目录（沿用与 `local-files` 同等 `realpath` 边界与敏感目录黑名单），并在每项任务底部输入栏一键关联只读文件夹供本机 Agent 直接只读检索。
 - **Google Workspace OAuth + PKCE 与离线 Mock**：在 **设置 → 服务市场**（或直接访问 `#google` / `#google-mock` 锚点，对应 `/api/google` 与 `/api/mock-google`）中完整保留，见 [GOOGLE.zh-CN.md](GOOGLE.zh-CN.md) 与 [GOOGLE-MOCK.zh-CN.md](GOOGLE-MOCK.zh-CN.md)。
 - **外部只读 HTTPS MCP 覆盖**：部署者仍可通过 `~/.config/unapp/services.json`（权限 `0600`）为任意受管服务配置外部 Streamable HTTP HTTPS 端点与仅驻留服务端的 Bearer 凭据，见 [MCP.zh-CN.md](MCP.zh-CN.md)。
+
+---
+
+## 5. 三层分级执行安全策略与多步任务审批
+
+除经典两阶段 MCP 写入外，UnApp 提供统一的**三层执行策略引擎**（`bridge/executionPolicy.ts`）与**后台多步任务执行器**（`bridge/taskRunner.ts`），通过 `/api/tasks/*` 与 OpenUI 第四层组件（`TaskProgress`、`ActionConfirmCard` 及 `Mutation(...)`）原生衔接：
+
+| 层级 | 策略 | 典型动作 | 人工确认要求 |
+| --- | --- | --- | --- |
+| **Tier 0 · 只读检索** | `auto` | `weather`、`web_search`、只读 `github`、读取已关联文件夹内文件 | 自动执行 |
+| **Tier 1 · 限定范围新草稿** | `scoped` | 在已关联文件夹内创建不重名新草稿（`local_files.save_file` / `local_files.create_draft`），由 **设置 → 通用与外观 → 执行与安全 → 允许在已关联文件夹中直接创建新草稿** 控制（默认关闭） | 仅在开启开关且目标文件不存在时直接执行 |
+| **Tier 2 · 高影响 / 外部写入** | `confirm` | 覆盖/追加/重命名已有本地文件、`github.comment_issue`、`github.create_issue`、`webhook_post` 及可扩展 `computer_use.*` 动作 | **强制**经内联 `ActionConfirmCard`（支持确认前就地微调参数与一次性随机 `proposalId`）人工确认 |
+| **安全红线硬拦截** | `deny` | `.ssh`、`.gnupg`、`.aws`、`.env*`、`vault.key`、`vault.enc.json`、`companion-devices.json`、路径穿越、符号链接逃逸或未鉴权远端来源 | 一律拒绝（`403`） |
+
+全部 `/api/tasks/*` 接口均强制执行同源与 `accessAuth` / 移动端伴侣鉴权；任务进入 `waiting_approval` 或 `paused` 等待确认时立即释放 `BridgeConcurrencyScheduler` 执行槽位，且一次性 `proposalId` 仅驻留内存、绝不落盘。

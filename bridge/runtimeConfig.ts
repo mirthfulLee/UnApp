@@ -98,6 +98,15 @@ const storedMobileCompanionSchema = z.strictObject({
   externalUrl: z.string().trim().max(512).optional(),
 });
 
+const storedExecutionPolicySchema = z.strictObject({
+  allowScopedWorkspaceWrites: z.boolean().optional(),
+  enableBackgroundMultiStepTasks: z.boolean().optional(),
+});
+
+export type StoredExecutionPolicyConfig = z.infer<
+  typeof storedExecutionPolicySchema
+>;
+
 export type StoredMobileCompanionConfig = z.infer<
   typeof storedMobileCompanionSchema
 >;
@@ -118,6 +127,7 @@ const storedRuntimeConfigSchema = z.strictObject({
   allowedLocalDirs: z.array(z.string().trim().min(1).max(1024)).max(16).optional(),
   servicePlugins: storedServicePluginsConfigSchema.optional(),
   mobileCompanion: storedMobileCompanionSchema.optional(),
+  executionPolicy: storedExecutionPolicySchema.optional(),
 });
 
 export type StoredRuntimeConfig = z.infer<typeof storedRuntimeConfigSchema>;
@@ -195,6 +205,7 @@ export const runtimeSettingsUpdateSchema = z.strictObject({
     .optional(),
   localFilesRoot: z.string().trim().max(1024).nullable().optional(),
   allowedLocalDirs: z.array(z.string().trim().min(1).max(1024)).max(16).optional(),
+  executionPolicy: storedExecutionPolicySchema.optional(),
 });
 export type RuntimeSettingsUpdate = z.infer<typeof runtimeSettingsUpdateSchema>;
 
@@ -323,7 +334,8 @@ export function migrateRuntimeConfig(
 export function resolveRuntimeConfigPath(
   env: NodeJS.ProcessEnv = process.env,
 ): string {
-  const custom = env.UNAPP_RUNTIME_CONFIG?.trim();
+  const custom =
+    env.UNAPP_RUNTIME_CONFIG_PATH?.trim() || env.UNAPP_RUNTIME_CONFIG?.trim();
   return custom
     ? resolve(custom)
     : join(homedir(), ".config", "unapp", "runtime.json");
@@ -446,8 +458,27 @@ export function readRuntimeConfig(
 export function readRuntimeConfigForEnv(
   env: NodeJS.ProcessEnv = process.env,
 ): StoredRuntimeConfig {
-  if (env !== process.env && !env.UNAPP_RUNTIME_CONFIG) return {};
+  if (
+    env !== process.env &&
+    !env.UNAPP_RUNTIME_CONFIG &&
+    !env.UNAPP_RUNTIME_CONFIG_PATH
+  )
+    return {};
   return readRuntimeConfig(env);
+}
+
+export function readExecutionPolicyConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): {
+  allowScopedWorkspaceWrites: boolean;
+  enableBackgroundMultiStepTasks: boolean;
+} {
+  const cfg = readRuntimeConfigForEnv(env).executionPolicy;
+  return {
+    allowScopedWorkspaceWrites: cfg?.allowScopedWorkspaceWrites === true,
+    enableBackgroundMultiStepTasks:
+      cfg?.enableBackgroundMultiStepTasks !== false,
+  };
 }
 
 export function writeRuntimeConfig(
@@ -939,6 +970,21 @@ export function updateRuntimeSettings(
     }
   }
 
+  if (patch.executionPolicy !== undefined) {
+    const ep = { ...(next.executionPolicy ?? {}) };
+    if (patch.executionPolicy.allowScopedWorkspaceWrites !== undefined) {
+      ep.allowScopedWorkspaceWrites = Boolean(
+        patch.executionPolicy.allowScopedWorkspaceWrites,
+      );
+    }
+    if (patch.executionPolicy.enableBackgroundMultiStepTasks !== undefined) {
+      ep.enableBackgroundMultiStepTasks = Boolean(
+        patch.executionPolicy.enableBackgroundMultiStepTasks,
+      );
+    }
+    next.executionPolicy = ep;
+  }
+
   writeRuntimeConfig(next, env);
   return { config: next, localFilesRootChanged };
 }
@@ -1055,6 +1101,10 @@ export type PublicRuntimeSettings = {
     effectiveLabel: string;
     mode: "custom" | "sample";
     source: "env" | "config" | "sample";
+  };
+  executionPolicy?: {
+    allowScopedWorkspaceWrites: boolean;
+    enableBackgroundMultiStepTasks: boolean;
   };
   mcpConnectors: ExternalMcpSummary[];
 };

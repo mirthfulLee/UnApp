@@ -5,6 +5,7 @@ import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { local } from "../i18n.ts";
 import { SafeMarkdown } from "../SafeMarkdown.tsx";
 import type { PAppRouteHandle } from "../pappRouter.ts";
+import type { PendingApprovalProposalDto } from "../taskRunnerClient.ts";
 import { unappLibrary } from "./library.tsx";
 import {
   OpenUICanvasProvider,
@@ -12,8 +13,10 @@ import {
 } from "./context.tsx";
 import { createUnAppToolProvider } from "./toolProvider.ts";
 import { extractOpenUIMeta } from "./runtime.ts";
+import { ActionConfirmCardView } from "./components/Layer4ActionBlocks.tsx";
 
 export interface OpenUICanvasProps {
+  taskId?: string;
   mode: "openui" | "markdown";
   program?: string;
   markdown?: string;
@@ -24,18 +27,20 @@ export interface OpenUICanvasProps {
   onStateChange?: (nextState: OpenUICanvasPersistedState) => void;
   onAskPa?: (prompt: string, context?: Record<string, unknown>) => void;
   onRegisterRouteController?: (handle: PAppRouteHandle | null) => void;
+  onTaskRunsUpdated?: () => void;
   getScrollTop?: () => number;
   setScrollTop?: (top: number) => void;
 }
 
 /**
- * Unified Adaptive Canvas component (Phase 22):
+ * Unified Adaptive Canvas component (Phases 22–23):
  * - Layer 1 Direct Markdown mode: airy, clean typography with ZERO card box or green `.verdict` wrapper.
- * - OpenUI Lang 1.0 mode: live streaming `<Renderer>` over `unappLibrary` with `$var` reactive bindings,
- *   persisted Checklist/DraftEditor state, intra-canvas Secondary Screen navigation, safe read-only
- *   `Query(...)` tool provider, and `@ToAssistant` follow-up dispatch.
+ * - OpenUI Lang 1.0 mode: live streaming `<Renderer>` over `unappLibrary` (Layers 1–4) with `$var` reactive bindings,
+ *   persisted Checklist/DraftEditor/ApprovalReceipt state, intra-canvas Secondary Screen navigation,
+ *   `Query(...)` + policy-gated `Mutation(...)` tool provider, and `@ToAssistant` follow-up dispatch.
  */
 export function OpenUICanvas({
+  taskId,
   mode,
   program,
   markdown,
@@ -46,16 +51,40 @@ export function OpenUICanvas({
   onStateChange,
   onAskPa,
   onRegisterRouteController,
+  onTaskRunsUpdated,
   getScrollTop,
   setScrollTop,
 }: OpenUICanvasProps) {
   const [renderErrors, setRenderErrors] = useState<OpenUIError[]>([]);
+  const [mutationProposals, setMutationProposals] = useState<
+    PendingApprovalProposalDto[]
+  >([]);
   const stateRef = useRef<OpenUICanvasPersistedState>(
     initialState ? structuredClone(initialState) : {},
   );
   stateRef.current = initialState ? structuredClone(initialState) : stateRef.current;
 
-  const toolProvider = useMemo(() => createUnAppToolProvider(), []);
+  const onTaskRunsUpdatedRef = useRef(onTaskRunsUpdated);
+  onTaskRunsUpdatedRef.current = onTaskRunsUpdated;
+
+  const toolProvider = useMemo(
+    () =>
+      createUnAppToolProvider({
+        taskId,
+        onMutationProposal: (proposal) => {
+          setMutationProposals((prev) =>
+            prev.some((p) => p.proposalId === proposal.proposalId)
+              ? prev
+              : [...prev, proposal],
+          );
+          onTaskRunsUpdatedRef.current?.();
+        },
+        onMutationExecuted: () => {
+          onTaskRunsUpdatedRef.current?.();
+        },
+      }),
+    [taskId],
+  );
 
   const meta = useMemo(
     () => (mode === "openui" && program ? extractOpenUIMeta(program) : undefined),
@@ -83,6 +112,9 @@ export function OpenUICanvas({
           : {}),
         ...(stateRef.current.__drafts
           ? { __drafts: stateRef.current.__drafts }
+          : {}),
+        ...(stateRef.current.__approvals
+          ? { __approvals: stateRef.current.__approvals }
           : {}),
         ...(stateRef.current.__activeScenario !== undefined
           ? { __activeScenario: stateRef.current.__activeScenario }
@@ -164,12 +196,14 @@ export function OpenUICanvas({
   return (
     <ErrorBoundary scope="openui-canvas">
       <OpenUICanvasProvider
+        taskId={taskId}
         rootTitle={meta?.title || title || local("Overview", "总览")}
         initialMood={meta?.mood || "neutral"}
         persistedState={initialState}
         onPersistPatch={handlePersistPatch}
         onDispatchToAssistant={onAskPa}
         onRegisterRouteController={onRegisterRouteController}
+        onTaskRunsUpdated={onTaskRunsUpdated}
         getScrollTop={getScrollTop}
         setScrollTop={setScrollTop}
       >
@@ -189,6 +223,21 @@ export function OpenUICanvas({
             onError={setRenderErrors}
             publishObservability={false}
           />
+          {mutationProposals.length > 0 && (
+            <div className="ouiMutationProposalStack" data-mutation-proposals="">
+              {mutationProposals.map((proposal) => (
+                <ActionConfirmCardView
+                  key={proposal.proposalId}
+                  proposalId={proposal.proposalId}
+                  title={proposal.title}
+                  summary={proposal.summary}
+                  fields={proposal.fields}
+                  actionKind={proposal.actionKind}
+                  riskLevel={proposal.riskLevel}
+                />
+              ))}
+            </div>
+          )}
         </div>
       </OpenUICanvasProvider>
     </ErrorBoundary>

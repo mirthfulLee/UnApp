@@ -814,6 +814,15 @@ nav button[aria-current] {
   flex: none;
   margin-left: auto;
 }
+.paApprovalDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #d97706;
+  box-shadow: 0 0 0 2.5px rgba(245, 158, 11, 0.22);
+  flex: none;
+  margin-left: auto;
+}
 .recents [data-current="true"] {
   color: var(--ink);
   font-weight: 600;

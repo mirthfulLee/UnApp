@@ -22,6 +22,8 @@ import {
 import { local } from "../i18n.ts";
 import { SafeMarkdown } from "../SafeMarkdown.tsx";
 import {
+  ActionConfirmCardSchema,
+  ActionFieldSchema,
   ButtonSchema,
   CalloutSchema,
   CanvasSchema,
@@ -60,6 +62,8 @@ import {
   SwitchSchema,
   TabSchema,
   TabsSchema,
+  TaskProgressSchema,
+  TaskStepSchema,
   TimelineSchema,
   TimelineStepSchema,
   UNAPP_CANVAS_MOODS,
@@ -86,6 +90,11 @@ import {
   OpenUIRouteBar,
   OpenUISecondaryScreenView,
 } from "./components/SecondaryScreens.tsx";
+import {
+  ActionConfirmCardView,
+  TaskProgressView,
+  type TaskStepItemData,
+} from "./components/Layer4ActionBlocks.tsx";
 
 // Helper to unwrap OpenUI sub-component element nodes into their typed props
 function unwrapProps<T extends Record<string, unknown>>(item: unknown): T | null {
@@ -241,6 +250,20 @@ const SelectItemComp = defineComponent({
   name: "SelectItem",
   props: SelectItemSchema,
   description: "Option inside Select.",
+  component: () => null,
+});
+
+const TaskStepComp = defineComponent({
+  name: "TaskStep",
+  props: TaskStepSchema,
+  description: "Single milestone step inside TaskProgress.",
+  component: () => null,
+});
+
+const ActionFieldComp = defineComponent({
+  name: "ActionField",
+  props: ActionFieldSchema,
+  description: "Field inside ActionConfirmCard.",
   component: () => null,
 });
 
@@ -1253,6 +1276,88 @@ const ButtonComp = defineComponent({
   },
 });
 
+// --- Layer 4 · Action, Execution & Human Approval ---
+
+const TaskProgressComp = defineComponent({
+  name: "TaskProgress",
+  props: TaskProgressSchema,
+  description: "Collapsible multi-step milestone progress card with pause/resume/cancel.",
+  component: ({ props }) => {
+    const steps: TaskStepItemData[] = unwrapArray<{
+      id?: string;
+      label?: string;
+      status?: TaskStepItemData["status"];
+      detail?: string;
+      duration?: string;
+    }>(props.steps)
+      .filter((s) => typeof s.label === "string" && s.label.trim())
+      .map((s, idx) => ({
+        id: typeof s.id === "string" && s.id.trim() ? s.id.trim() : `step-${idx + 1}`,
+        label: String(s.label).trim(),
+        status:
+          s.status === "running" ||
+          s.status === "waiting_approval" ||
+          s.status === "done" ||
+          s.status === "skipped" ||
+          s.status === "error"
+            ? s.status
+            : "pending",
+        ...(typeof s.detail === "string" && s.detail.trim()
+          ? { detail: s.detail.trim() }
+          : {}),
+        ...(typeof s.duration === "string" && s.duration.trim()
+          ? { duration: s.duration.trim() }
+          : {}),
+      }));
+    return (
+      <TaskProgressView
+        title={props.title}
+        steps={steps}
+        status={props.status}
+        runId={props.runId}
+        summary={props.summary}
+      />
+    );
+  },
+});
+
+const ActionConfirmCardComp = defineComponent({
+  name: "ActionConfirmCard",
+  props: ActionConfirmCardSchema,
+  description: "Human-in-the-loop approval card with inline editable fields.",
+  component: ({ props }) => {
+    const fields = unwrapArray<{
+      key?: string;
+      label?: string;
+      value?: unknown;
+      editable?: boolean;
+      multiline?: boolean;
+    }>(props.fields)
+      .filter((f) => typeof f.key === "string" && f.key.trim())
+      .map((f) => ({
+        key: String(f.key).trim(),
+        label:
+          typeof f.label === "string" && f.label.trim()
+            ? f.label.trim()
+            : String(f.key).trim(),
+        value: f.value === undefined || f.value === null ? "" : String(f.value),
+        editable: Boolean(f.editable),
+        multiline: Boolean(f.multiline),
+      }));
+    return (
+      <ActionConfirmCardView
+        proposalId={props.proposalId}
+        title={props.title}
+        summary={props.summary}
+        fields={fields}
+        actionKind={props.actionKind}
+        riskLevel={props.riskLevel}
+        confirmLabel={props.confirmLabel}
+      />
+    );
+  },
+});
+
 /**
  * Full React OpenUI Lang 1.0 component library for UnApp (`unappLibrary`).
  */
@@ -1304,6 +1409,11 @@ export const unappLibrary = createLibrary({
     SliderComp,
     SwitchComp,
     ButtonComp,
+    // Layer 4 · Action, Execution & Human Approval
+    TaskProgressComp,
+    TaskStepComp,
+    ActionConfirmCardComp,
+    ActionFieldComp,
   ],
   componentGroups: unappComponentGroups,
   functions: unappFunctions,

@@ -72,6 +72,34 @@ export const isPluginsUrl = (url?: string): boolean =>
 export const isRuntimeSettingsUrl = (url?: string): boolean =>
   url === "/api/runtime/settings";
 
+const TASK_RUN_CONTROL_RE = /^\/api\/tasks\/runs\/([a-zA-Z0-9_.:-]{2,80})\/control$/;
+const TASK_APPROVAL_DECIDE_RE =
+  /^\/api\/tasks\/approvals\/([a-zA-Z0-9_.:-]{4,96})\/decide$/;
+
+export function isTasksApiUrl(url?: string): boolean {
+  if (!url || url.length > 512) return false;
+  const [path, query] = url.split("?");
+  if (path === "/api/tasks/runs") {
+    return !query || /^[a-zA-Z0-9_=%&.:-]+$/.test(query);
+  }
+  if (path === "/api/tasks/mutations") return !query;
+  if (TASK_RUN_CONTROL_RE.test(path)) return !query;
+  if (TASK_APPROVAL_DECIDE_RE.test(path)) return !query;
+  return false;
+}
+
+export function extractTaskRunControlId(url?: string): string | null {
+  if (!url) return null;
+  const m = url.split("?")[0].match(TASK_RUN_CONTROL_RE);
+  return m ? m[1] : null;
+}
+
+export function extractTaskApprovalProposalId(url?: string): string | null {
+  if (!url) return null;
+  const m = url.split("?")[0].match(TASK_APPROVAL_DECIDE_RE);
+  return m ? m[1] : null;
+}
+
 export const isAgentModelsUrl = (url?: string): boolean => {
   if (!url || url.length > 256) return false;
   const [path, query] = url.split("?");
@@ -427,6 +455,32 @@ export function allowedRuntimeSettings(
   }
   if (req.method === "POST") {
     return sameOriginJsonPost(req.headers, maxBytes, env, opts);
+  }
+  return false;
+}
+
+export function allowedTasksApi(
+  req: Pick<IncomingMessage, "url" | "method" | "headers">,
+  env: NodeJS.ProcessEnv = process.env,
+  opts?: HttpGuardOptions,
+): boolean {
+  if (
+    !isTasksApiUrl(req.url) ||
+    !isAllowedRequestHost(req.headers.host, env, opts)
+  ) {
+    return false;
+  }
+  const path = req.url!.split("?")[0];
+  if (path === "/api/tasks/runs" && req.method === "GET") {
+    return sameOriginReadGuard(req.headers, env, opts);
+  }
+  if (
+    req.method === "POST" &&
+    (path === "/api/tasks/mutations" ||
+      TASK_RUN_CONTROL_RE.test(path) ||
+      TASK_APPROVAL_DECIDE_RE.test(path))
+  ) {
+    return sameOriginJsonPost(req.headers, maxWorkspaceBytes, env, opts);
   }
   return false;
 }

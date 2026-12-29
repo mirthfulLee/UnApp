@@ -41,6 +41,7 @@ import type { Proposal } from "./team";
 import { extensions } from "./extensions/index";
 import { Composer } from "./Composer";
 import { useRequests, type PersistOptions } from "./useRequests";
+import { fetchTaskRuns } from "./taskRunnerClient";
 import { Hotkeys, hint, type Action } from "./Commands";
 import {
   archive,
@@ -517,6 +518,35 @@ export function App() {
       ...(localDir ? { localDir } : {}),
     };
   };
+  const [pendingApprovalsByTask, setPendingApprovalsByTask] = useState<
+    Record<string, number>
+  >({});
+  const [backgroundRunningByTask, setBackgroundRunningByTask] = useState<
+    Record<string, boolean>
+  >({});
+
+  const refreshTaskRunBadges = useCallback(() => {
+    void fetchTaskRuns()
+      .then(({ runs, pendingApprovalsByTask: byTask }) => {
+        const counts: Record<string, number> = {};
+        for (const [tid, list] of Object.entries(byTask)) {
+          if (Array.isArray(list) && list.length > 0) counts[tid] = list.length;
+        }
+        const runningMap: Record<string, boolean> = {};
+        for (const r of runs) {
+          if (r.status === "running") runningMap[r.taskId] = true;
+          if (r.status === "waiting_approval" && !(counts[r.taskId] > 0)) {
+            counts[r.taskId] = Math.max(1, r.pendingProposals.length);
+          }
+        }
+        setPendingApprovalsByTask(counts);
+        setBackgroundRunningByTask(runningMap);
+      })
+      .catch(() => {
+        /* ignore offline/unauth badge fetch */
+      });
+  }, []);
+
   const queue = useRequests(
     agent,
     !!(isReady && s.tasks),
@@ -525,7 +555,21 @@ export function App() {
     streamMode,
     resolveWindowSelectionForSource,
     enableSnapshots,
+    (ev) => {
+      if (ev.type === "task_approval_required") {
+        setPendingApprovalsByTask((prev) => ({
+          ...prev,
+          [ev.taskId]: Math.max(1, (prev[ev.taskId] ?? 0) + 1),
+        }));
+      }
+      refreshTaskRunBadges();
+    },
   );
+
+  useEffect(() => {
+    if (!isReady || authLocked) return;
+    refreshTaskRunBadges();
+  }, [isReady, authLocked, s.tasks.length, refreshTaskRunBadges]);
   const busy = queue.jobs.length > 0;
   const review = queue.review;
   const isPaPaused = Boolean(team.me.paused);
@@ -1572,6 +1616,7 @@ export function App() {
   const railProfiles = hasMultiPa ? team.directory.profiles : [team.me];
   const meHasPendingQuestions = opened.some(hasPendingPaQuestions);
   const pendingQLabel = local("Pending question", "有待确认问题");
+  const pendingApprovalLabel = local("Needs approval", "待确认");
   const paHasPendingQuestions = (paId: string) =>
     paId === team.me.id ? meHasPendingQuestions : otherPaHasPendingQuestions(paId);
   const meIndex = Math.max(
@@ -1879,11 +1924,13 @@ export function App() {
     const rowTitle = lastRefreshed
       ? `${displayName(t)} · ${local("Last refreshed", "最近刷新")}: ${new Date(lastRefreshed).toLocaleTimeString()}`
       : displayName(t);
-    const isRowRunning = queue.isTaskRunning(t.id);
+    const isRowRunning =
+      queue.isTaskRunning(t.id) || Boolean(backgroundRunningByTask[t.id]);
     const isRowBuilding = Boolean(
       t.building?.status === "building" && isRowRunning,
     );
-    const hasPendingQ = !isRowRunning && hasPendingPaQuestions(t);
+    const hasPendingApproval = Boolean(pendingApprovalsByTask[t.id] > 0);
+    const hasPendingQ = !isRowRunning && !hasPendingApproval && hasPendingPaQuestions(t);
     const mainButton = (
       <button
         key={t.archived && !isPin ? t.id : undefined}
@@ -1892,6 +1939,7 @@ export function App() {
         data-pinned-item={isPin ? t.id : undefined}
         data-papp-running={isRowRunning ? "true" : undefined}
         data-papp-building={isRowBuilding ? "true" : undefined}
+        data-task-waiting-approval={hasPendingApproval ? "true" : undefined}
         onClick={t.archived && !t.pin ? () => go(t.id) : command(t.id).run}
       >
         {isRowRunning ? <LoaderCircle className="spin" /> : <Icon />}
@@ -1902,6 +1950,15 @@ export function App() {
             className="sidebarPinIcon"
             data-pinned-badge={t.id}
             aria-label={local("Pinned", "已置顶")}
+          />
+        )}
+        {hasPendingApproval && (
+          <span
+            className="paApprovalDot"
+            data-task-approval-dot={t.id}
+            role="status"
+            aria-label={pendingApprovalLabel}
+            title={pendingApprovalLabel}
           />
         )}
         {hasPendingQ && (
@@ -2200,6 +2257,7 @@ export function App() {
         <Lazy>
           <OpenUICanvas
             key={panePrefix + surfaceTask.id}
+            taskId={surfaceTask.id}
             mode={liveCanvas.mode}
             program={liveCanvas.openuiProgram}
             markdown={liveCanvas.markdown}
@@ -2207,6 +2265,7 @@ export function App() {
             initialState={liveCanvas.openuiState}
             isStreaming={true}
             onRegisterRouteController={registerPaneRoute}
+            onTaskRunsUpdated={refreshTaskRunBadges}
             getScrollTop={() => paneScrollerRef.current?.scrollTop ?? 0}
             setScrollTop={(top) => {
               if (paneScrollerRef.current) paneScrollerRef.current.scrollTop = top;
@@ -2234,6 +2293,7 @@ export function App() {
       <Lazy>
         <OpenUICanvas
           key={panePrefix + surfaceTask.id}
+          taskId={surfaceTask.id}
           mode={surfaceTask.mode}
           program={surfaceTask.openuiProgram}
           markdown={surfaceTask.markdown}
@@ -2255,6 +2315,7 @@ export function App() {
               : undefined
           }
           onRegisterRouteController={registerPaneRoute}
+          onTaskRunsUpdated={refreshTaskRunBadges}
           getScrollTop={() => paneScrollerRef.current?.scrollTop ?? 0}
           setScrollTop={(top) => {
             if (paneScrollerRef.current) paneScrollerRef.current.scrollTop = top;

@@ -1,14 +1,39 @@
 import { invokeZeroTokenPlugin } from "../pluginClient.ts";
+import {
+  submitTaskMutation,
+  type PendingApprovalProposalDto,
+} from "../taskRunnerClient.ts";
 
 export type OpenUIToolFn = (args: Record<string, unknown>) => Promise<unknown>;
 
+export interface UnAppToolProviderOptions {
+  taskId?: string;
+  onMutationProposal?: (proposal: PendingApprovalProposalDto) => void;
+  onMutationExecuted?: (toolName: string, result: Record<string, unknown>) => void;
+}
+
+const MUTATION_TOOL_NAMES = [
+  "local_files.save_file",
+  "local_files.create_draft",
+  "local_files.append_file",
+  "local_files.organize_rename",
+  "github.comment_issue",
+  "github.create_issue",
+  "clipboard_or_export",
+  "webhook_post",
+] as const;
+
 /**
- * Builds the safe, strictly read-only `toolProvider` passed to OpenUI `<Renderer>`
- * so `Query(...)` programs (including pinned tasks on reopen) can fetch/refresh live
- * plugin data with zero LLM tokens.
+ * Builds the policy-aware `toolProvider` passed to OpenUI `<Renderer>`:
+ * - Safe read-only `Query(...)` tools (`weather`, `web_search`, `github`, `local_files`) execute directly with 0 LLM tokens.
+ * - Action `Mutation(toolName, args)` tools route through `/api/tasks/mutations`:
+ *   Tier 1 allowed actions run immediately; Tier 2 gated actions return a pending proposal
+ *   which renders an inline `ActionConfirmCard` for explicit human approval.
  */
-export function createUnAppToolProvider(): Record<string, OpenUIToolFn> {
-  return {
+export function createUnAppToolProvider(
+  opts: UnAppToolProviderOptions = {},
+): Record<string, OpenUIToolFn> {
+  const provider: Record<string, OpenUIToolFn> = {
     async weather(args) {
       const location = String(args.location ?? args.city ?? "").trim();
       if (!location) return { location: "", summary: "", days: [] };
@@ -78,4 +103,26 @@ export function createUnAppToolProvider(): Record<string, OpenUIToolFn> {
       return res.data;
     },
   };
+
+  for (const toolName of MUTATION_TOOL_NAMES) {
+    provider[toolName] = async (args) => {
+      const res = await submitTaskMutation({
+        taskId: opts.taskId || "default",
+        toolName,
+        args: args ?? {},
+      });
+      if (res.status === "executed") {
+        opts.onMutationExecuted?.(toolName, res.result);
+        return res.result;
+      }
+      opts.onMutationProposal?.(res.proposal);
+      return {
+        status: "requires_approval",
+        proposalId: res.proposal.proposalId,
+        title: res.proposal.title,
+      };
+    };
+  }
+
+  return provider;
 }

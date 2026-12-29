@@ -125,6 +125,58 @@ export const SelectItemSchema = z.object({
   label: z.string(),
 });
 
+// --- Layer 4 · Action, Execution & Human Approval Schemas ---
+
+export const TaskStepSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  status: z.enum([
+    "pending",
+    "running",
+    "waiting_approval",
+    "done",
+    "skipped",
+    "error",
+  ]),
+  detail: z.string().optional(),
+  duration: z.string().optional(),
+});
+
+export const TaskProgressSchema = z.object({
+  title: z.string(),
+  steps: z.array(z.any()),
+  status: z
+    .enum([
+      "running",
+      "waiting_approval",
+      "paused",
+      "completed",
+      "cancelled",
+      "failed",
+    ])
+    .optional(),
+  runId: z.string().optional(),
+  summary: z.string().optional(),
+});
+
+export const ActionFieldSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+  value: z.string(),
+  editable: z.boolean().optional(),
+  multiline: z.boolean().optional(),
+});
+
+export const ActionConfirmCardSchema = z.object({
+  proposalId: z.string(),
+  title: z.string(),
+  summary: z.string(),
+  fields: z.array(z.any()).optional(),
+  actionKind: z.string().optional(),
+  riskLevel: z.enum(["normal", "high"]).optional(),
+  confirmLabel: z.string().optional(),
+});
+
 // --- Primary Block & Container Schemas ---
 
 export const CanvasSchema = z.object({
@@ -455,6 +507,143 @@ export const UNAPP_QUERY_TOOLS: ToolSpec[] = [
   },
 ];
 
+// --- Policy-Gated Personal Agent Action / Mutation Tools ---
+
+export const UNAPP_MUTATION_TOOLS: ToolSpec[] = [
+  {
+    name: "local_files.save_file",
+    description:
+      "Save or create a text/Markdown file inside a user-linked authorized folder (Tier 1 if new draft enabled, otherwise Tier 2 confirmation).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "Relative path inside linked folder, e.g. report.md" },
+        content: { type: "string", description: "UTF-8 text or Markdown content" },
+        overwrite: { type: "boolean" },
+      },
+      required: ["path", "content"],
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string" },
+        path: { type: "string" },
+        bytes: { type: "number" },
+      },
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  {
+    name: "local_files.append_file",
+    description: "Append text to an existing file inside a user-linked folder (Tier 2 confirmation).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string" },
+        content: { type: "string" },
+      },
+      required: ["path", "content"],
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string" },
+        path: { type: "string" },
+      },
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  {
+    name: "local_files.organize_rename",
+    description: "Rename or move a file inside the same user-linked folder (Tier 2 confirmation).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        fromPath: { type: "string" },
+        toPath: { type: "string" },
+      },
+      required: ["fromPath", "toPath"],
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string" },
+        fromPath: { type: "string" },
+        toPath: { type: "string" },
+      },
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true },
+  },
+  {
+    name: "github.comment_issue",
+    description: "Post a comment on a GitHub issue or PR (Tier 2 mandatory human confirmation).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        repo: { type: "string", description: "owner/name" },
+        issueNumber: { type: "number" },
+        body: { type: "string" },
+      },
+      required: ["repo", "issueNumber", "body"],
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string" },
+        url: { type: "string" },
+      },
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true },
+  },
+  {
+    name: "github.create_issue",
+    description: "Create a new GitHub issue (Tier 2 mandatory human confirmation).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        repo: { type: "string", description: "owner/name" },
+        title: { type: "string" },
+        body: { type: "string" },
+      },
+      required: ["repo", "title", "body"],
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string" },
+        issueNumber: { type: "number" },
+        url: { type: "string" },
+      },
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true },
+  },
+  {
+    name: "clipboard_or_export",
+    description: "Export formatted report or content artifact (Tier 2 confirmation).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        content: { type: "string" },
+        path: { type: "string" },
+        format: { type: "string" },
+      },
+      required: ["content"],
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string" },
+      },
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+];
+
+export const UNAPP_ALL_TOOLS: ToolSpec[] = [
+  ...UNAPP_QUERY_TOOLS,
+  ...UNAPP_MUTATION_TOOLS,
+];
+
 // --- Component Metadata Registry (Single Source of Truth) ---
 
 export interface UnAppComponentMeta {
@@ -676,6 +865,32 @@ export const UNAPP_COMPONENT_SPECS: readonly UnAppComponentMeta[] = [
     props: ButtonSchema,
     description: "Action button supporting @ToAssistant, @Set, @Reset, @Run, @OpenUrl.",
   },
+
+  // Layer 4 · Action, Execution & Human Approval
+  {
+    name: "TaskProgress",
+    props: TaskProgressSchema,
+    description:
+      'Collapsible multi-step milestone progress card (status: "running"|"waiting_approval"|"paused"|"completed"|"cancelled"|"failed") taking TaskStep(...) items and optional live runId.',
+  },
+  {
+    name: "TaskStep",
+    props: TaskStepSchema,
+    description:
+      'Single milestone step inside TaskProgress (status: "pending"|"running"|"waiting_approval"|"done"|"skipped"|"error").',
+  },
+  {
+    name: "ActionConfirmCard",
+    props: ActionConfirmCardSchema,
+    description:
+      'Human-in-the-loop approval card for gated actions (saving/modifying files, posting GitHub comments/issues, exports). Takes ActionField(...) items where editable=true allows inline user edits before Confirm & Run.',
+  },
+  {
+    name: "ActionField",
+    props: ActionFieldSchema,
+    description:
+      "Key-value field inside ActionConfirmCard; set editable=true (and multiline=true for Markdown/messages) so the user can tweak values before confirming.",
+  },
 ];
 
 export const unappComponentGroups: ComponentGroup[] = [
@@ -733,6 +948,15 @@ export const unappComponentGroups: ComponentGroup[] = [
       "Slider",
       "Switch",
       "Button",
+    ],
+  },
+  {
+    name: "Layer 4 · Action & Approval",
+    components: [
+      "TaskProgress",
+      "TaskStep",
+      "ActionConfirmCard",
+      "ActionField",
     ],
   },
 ];

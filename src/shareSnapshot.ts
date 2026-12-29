@@ -81,7 +81,7 @@ const SENSITIVE_PATH_RE =
   /(?:file:\/\/[^\s"'<>|;,)}\]]+|\/(?:Users|home|private\/var|var\/folders|Volumes|root|etc|tmp)\/[^\s"'<>|;,)}\]]+|[A-Za-z]:\\[^\s"'<>|;,)}\]]+)/gi;
 const LOCAL_MEDIA_PROXY_RE = /\/api\/media\/image\?[^\s"'<>|;,)}\]]+/gi;
 const SENSITIVE_TOKEN_RE =
-  /(?:\bBearer\s+[A-Za-z0-9._~+/=-]{8,}|\b(?:sk|pk|rk|ghp|gho|ghu|ghs|glpat|xox[baprs])-[A-Za-z0-9_-]{8,}|\bghp_[A-Za-z0-9]{10,}|\b(?:api[_-]?key|access[_-]?token|secret|cookie|authorization)\s*[:=]\s*\S+|\b(?:javascript|vbscript):[^\s"'<>|;,)}\]]+)/gi;
+  /(?:\bBearer\s+[A-Za-z0-9._~+/=-]{8,}|\b(?:sk|pk|rk|ghp|gho|ghu|ghs|glpat|xox[baprs])-[A-Za-z0-9_-]{8,}|\bghp_[A-Za-z0-9]{10,}|\bprop_[A-Za-z0-9_-]{8,}|\b(?:api[_-]?key|access[_-]?token|secret|cookie|authorization)\s*[:=]\s*\S+|\b(?:javascript|vbscript):[^\s"'<>|;,)}\]]+)/gi;
 
 /**
  * Strips any local filesystem paths, local media proxy paths, auth tokens, cookies, or secrets from
@@ -781,6 +781,18 @@ function buildCanvasPayload(
     (task.openuiState?.__checklists as Record<string, Record<string, boolean>> | undefined) ?? {};
   const draftsState =
     (task.openuiState?.__drafts as Record<string, string> | undefined) ?? {};
+  const approvalsState =
+    (task.openuiState?.__approvals as
+      | Record<
+          string,
+          {
+            status?: string;
+            summary?: string;
+            title?: string;
+            fields?: Array<{ key?: string; label?: string; value?: string }>;
+          }
+        >
+      | undefined) ?? {};
 
   if (task.mode === "openui" && task.openuiProgram?.trim()) {
     const parsed = getUnAppOpenUIParser().parse(task.openuiProgram);
@@ -968,6 +980,74 @@ function buildCanvasPayload(
               fields: [],
             });
           }
+        } else if (el.typeName === "TaskProgress") {
+          const progTitle =
+            scrubSensitiveText(p.title) ||
+            (lang === "zh" ? "任务进度" : "Task Progress");
+          const stepFields: ShareFieldEntry[] = [];
+          if (Array.isArray(p.steps)) {
+            for (const rawStep of p.steps) {
+              const st = unwrapOpenUINodeProps(rawStep);
+              if (!st?.label) continue;
+              const statusStr = scrubSensitiveText(st.status || "pending");
+              stepFields.push({
+                label: scrubSensitiveText(st.label),
+                value: st.detail
+                  ? `${statusStr} · ${scrubSensitiveText(st.detail)}`
+                  : statusStr,
+              });
+            }
+          }
+          items.push({
+            id: `progress-${items.length + 1}`,
+            title: progTitle,
+            badge: scrubSensitiveText(p.status || "running"),
+            category: lang === "zh" ? "执行进度" : "Progress",
+            ...(typeof p.summary === "string" && p.summary.trim()
+              ? { summary: scrubSensitiveText(p.summary) }
+              : {}),
+            fields: stepFields,
+          });
+        } else if (el.typeName === "ActionConfirmCard") {
+          // Strip live proposalId tokens completely; render safe receipt status & scrubbed fields
+          const rawPid = typeof p.proposalId === "string" ? p.proposalId : "";
+          const receipt = rawPid ? approvalsState[rawPid] : undefined;
+          const statusLabel =
+            receipt?.status === "approved"
+              ? lang === "zh"
+                ? "已确认并执行 ✓"
+                : "Executed ✓"
+              : receipt?.status === "rejected"
+                ? lang === "zh"
+                  ? "已取消"
+                  : "Cancelled"
+                : lang === "zh"
+                  ? "待确认"
+                  : "Pending approval";
+          const rawFields = Array.isArray(receipt?.fields)
+            ? receipt.fields
+            : Array.isArray(p.fields)
+              ? p.fields
+                  .map((f) => unwrapOpenUINodeProps(f))
+                  .filter((f): f is Record<string, unknown> => Boolean(f))
+              : [];
+          const cleanFields: ShareFieldEntry[] = rawFields
+            .map((f) => ({
+              label: scrubSensitiveText(f.label || f.key || ""),
+              value: scrubSensitiveText(f.value || ""),
+            }))
+            .filter((f) => f.label && f.value);
+          items.push({
+            id: `action-receipt-${items.length + 1}`,
+            title:
+              scrubSensitiveText(p.title) ||
+              (lang === "zh" ? "操作回执" : "Action Receipt"),
+            badge: statusLabel,
+            category: statusLabel,
+            done: receipt?.status === "approved",
+            summary: scrubSensitiveText(receipt?.summary || p.summary || ""),
+            fields: cleanFields,
+          });
         } else if (el.typeName === "Markdown" || el.typeName === "Callout") {
           const txt = scrubSensitiveText(p.text);
           if (txt && items.length === 0) {

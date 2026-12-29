@@ -26,6 +26,10 @@ import { classifyMultiTurnEvolution } from "../src/pappEvolution.ts";
 import { reflectionInput } from "../src/reflection.ts";
 import { BridgeError } from "./codex.ts";
 import { BridgeConcurrencyScheduler } from "./concurrencyScheduler.ts";
+import {
+  TaskExecutionRegistry,
+  TaskRunnerError,
+} from "./taskRunner.ts";
 import { disposeAllCodexSessions, evictCodexSession } from "./codexAppServer.ts";
 import { disposeAllAcpSessions, evictAcpSession } from "./acp.ts";
 import { smartTruncate } from "../src/smartTruncate.ts";
@@ -68,10 +72,13 @@ import {
   allowedCompanion,
   allowedPlugins,
   allowedRuntimeSettings,
+  allowedTasksApi,
   allowedWorkspace,
   applyCompanionCorsHeaders,
   beginSse,
   extractCompanionDeviceIdFromUrl,
+  extractTaskApprovalProposalId,
+  extractTaskRunControlId,
   isAgentModelsUrl,
   isAgentUsageUrl,
   isAuthUrl,
@@ -83,6 +90,7 @@ import {
   isPublicCompanionHandshakeUrl,
   isRuntimeSettingsUrl,
   isStreamIntentUrl,
+  isTasksApiUrl,
   isWorkspaceUrl,
   maxWorkspaceBytes,
   parseValidCorsOrigin,
@@ -100,6 +108,7 @@ import {
   RuntimeConfigError,
   effectiveAllowedLocalDirs,
   effectiveLocalFilesRoot,
+  readExecutionPolicyConfig,
   readMobileCompanionConfig,
   readRuntimeConfig,
   resolveAuthorizedLocalDir,
@@ -565,6 +574,7 @@ async function buildRuntimeSettingsResponse(
       mode,
       source: effRoot.source,
     },
+    executionPolicy: readExecutionPolicyConfig(env),
     isRemoteCompanion: Boolean(opts?.isRemoteCompanion),
     accessSecurity: {
       mode: isAccessAuthRequired(env) ? ("token" as const) : ("loopback" as const),
@@ -780,6 +790,7 @@ export const privateBridge: Plugin = {
     assertAccessPolicy(process.env, server.config.preview.host);
     const activeControllers = new Set<AbortController>();
     const scheduler = new BridgeConcurrencyScheduler();
+    const taskRegistry = new TaskExecutionRegistry({ scheduler });
     const distIndexPath = resolve(
       server.config.root,
       server.config.build.outDir,
@@ -789,9 +800,167 @@ export const privateBridge: Plugin = {
     server.httpServer?.once("close", () => {
       for (const c of activeControllers) c.abort();
       activeControllers.clear();
+      taskRegistry.dispose();
       void disposeAllCodexSessions();
       void disposeAllAcpSessions();
     });
+
+    async function handleTasksApiRoute(
+      req: IncomingMessage,
+      res: ServerResponse,
+      opts?: { isRemoteCompanion?: boolean; httpOpts?: HttpGuardOptions },
+    ) {
+      if (
+        !remoteAllowed(req, opts?.isRemoteCompanion) ||
+        !allowedTasksApi(req, process.env, opts?.httpOpts)
+      ) {
+        return send(res, { error: "input" }, 403);
+      }
+      if (
+        !opts?.isRemoteCompanion &&
+        isAccessAuthRequired() &&
+        !accessAuth.isAuthenticated(req)
+      ) {
+        return send(res, { error: "unauthorized", authRequired: true }, 401);
+      }
+      res.setHeader("X-Unapp-Usage", "none");
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 20_000);
+      timeout.unref?.();
+      res.once("close", () => controller.abort());
+      try {
+        const parsedUrl = new URL(req.url!, "http://127.0.0.1:4217");
+        const pathname = parsedUrl.pathname;
+
+        if (pathname === "/api/tasks/runs" && req.method === "GET") {
+          const taskId = parsedUrl.searchParams.get("taskId")?.trim() || undefined;
+          const runs = taskRegistry.listRuns(taskId ? { taskId } : undefined);
+          return send(res, {
+            ok: true,
+            runs,
+            pendingApprovalsByTask: taskRegistry.listPendingApprovalsByTask(),
+          });
+        }
+
+        const raw = await readBody(req, maxWorkspaceBytes);
+        const body = raw.trim() ? (JSON.parse(raw) as Record<string, unknown>) : {};
+
+        const controlRunId = extractTaskRunControlId(req.url);
+        if (controlRunId && req.method === "POST") {
+          const action = body.action;
+          if (action !== "pause" && action !== "resume" && action !== "cancel") {
+            return send(
+              res,
+              { ok: false, error: "invalid_input", detail: "Action must be pause, resume, or cancel." },
+              400,
+            );
+          }
+          const run = await taskRegistry.controlRun(controlRunId, action);
+          return send(res, { ok: true, run });
+        }
+
+        const proposalId = extractTaskApprovalProposalId(req.url);
+        if (proposalId && req.method === "POST") {
+          const decision = body.decision;
+          if (decision !== "approve" && decision !== "reject") {
+            return send(
+              res,
+              { ok: false, error: "invalid_input", detail: "Decision must be approve or reject." },
+              400,
+            );
+          }
+          let editedFields: Record<string, string> | undefined;
+          if (
+            body.editedFields &&
+            typeof body.editedFields === "object" &&
+            !Array.isArray(body.editedFields)
+          ) {
+            editedFields = {};
+            for (const [k, v] of Object.entries(
+              body.editedFields as Record<string, unknown>,
+            )) {
+              if (typeof v === "string") editedFields[k] = v;
+            }
+          }
+          const outcome = await taskRegistry.decideApproval(proposalId, {
+            decision,
+            editedFields,
+            env: process.env,
+            signal: controller.signal,
+          });
+          return send(res, {
+            ok: true,
+            proposal: outcome.proposal,
+            run: outcome.run,
+            ...(outcome.result ? { result: outcome.result } : {}),
+          });
+        }
+
+        if (pathname === "/api/tasks/mutations" && req.method === "POST") {
+          const toolName =
+            typeof body.toolName === "string" ? body.toolName.trim() : "";
+          const taskId =
+            typeof body.taskId === "string" && body.taskId.trim()
+              ? body.taskId.trim()
+              : "default";
+          const runId =
+            typeof body.runId === "string" && body.runId.trim()
+              ? body.runId.trim()
+              : undefined;
+          const args =
+            body.args && typeof body.args === "object" && !Array.isArray(body.args)
+              ? (body.args as Record<string, unknown>)
+              : {};
+          const title =
+            typeof body.title === "string" ? body.title.trim() : undefined;
+          const summary =
+            typeof body.summary === "string" ? body.summary.trim() : undefined;
+
+          const mutationResult = await taskRegistry.submitMutation({
+            taskId,
+            runId,
+            toolName,
+            args,
+            title,
+            summary,
+            originContext: {
+              authenticated: true,
+              isRemoteCompanion: Boolean(opts?.isRemoteCompanion),
+            },
+            env: process.env,
+            signal: controller.signal,
+          });
+          return send(res, { ok: true, ...mutationResult });
+        }
+
+        return send(res, { ok: false, error: "not_found" }, 404);
+      } catch (err) {
+        if ((err as { status?: number })?.status === 413) {
+          return send(res, { ok: false, error: "payload_too_large" }, 413);
+        }
+        if (err instanceof TaskRunnerError) {
+          return send(
+            res,
+            { ok: false, error: err.code, detail: err.message },
+            err.status,
+          );
+        }
+        return send(
+          res,
+          {
+            ok: false,
+            error: "invalid_input",
+            detail:
+              err instanceof SyntaxError
+                ? "Invalid JSON body."
+                : "Invalid task runner request.",
+          },
+          400,
+        );
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
 
     const companionManager = new MobileCompanionManager({ env: process.env });
     const initialCompanionCfg = readMobileCompanionConfig(process.env);
@@ -1563,6 +1732,8 @@ export const privateBridge: Plugin = {
           return handlePluginsRoute(req, res, routeCtx);
         if (isRuntimeSettingsUrl(req.url))
           return handleRuntimeSettingsRoute(req, res, routeCtx);
+        if (isTasksApiUrl(req.url))
+          return handleTasksApiRoute(req, res, routeCtx);
         if (
           !remoteAllowed(req, companionRequired) ||
           !allowed(req, process.env, httpOpts)
@@ -2097,6 +2268,75 @@ export const privateBridge: Plugin = {
                     ev.type === "commit" &&
                     (typeof ev.openuiProgram === "string" ||
                       typeof ev.markdown === "string");
+                  let boundOpenUIProgram: string | undefined;
+                  if (
+                    ev.type === "commit" &&
+                    typeof ev.openuiProgram === "string" &&
+                    (ev.openuiProgram.includes("ActionConfirmCard") ||
+                      ev.openuiProgram.includes("TaskProgress"))
+                  ) {
+                    const bound = taskRegistry.bindOpenUIProgramProposals({
+                      taskId: cmd.pappId || surfaceId,
+                      runId,
+                      title: ev.title || streamedTitle || smartTruncate(cmd.text, 40) || "Task",
+                      openuiProgram: ev.openuiProgram,
+                      env: process.env,
+                    });
+                    boundOpenUIProgram = bound.openuiProgram;
+                    if (bound.run) {
+                      for (const st of bound.run.steps) {
+                        const stSeq = ++lastSeq;
+                        writeSse(
+                          res,
+                          "task_step",
+                          {
+                            type: "task_step",
+                            runId,
+                            surfaceId,
+                            baseRevision,
+                            seq: stSeq,
+                            taskId: bound.run.taskId,
+                            status: bound.run.status,
+                            step: st,
+                          },
+                          stSeq,
+                        );
+                      }
+                      for (const prop of bound.proposals) {
+                        const propSeq = ++lastSeq;
+                        writeSse(
+                          res,
+                          "task_approval_required",
+                          {
+                            type: "task_approval_required",
+                            runId,
+                            surfaceId,
+                            baseRevision,
+                            seq: propSeq,
+                            taskId: prop.taskId,
+                            proposal: prop,
+                          },
+                          propSeq,
+                        );
+                      }
+                      const statusSeq = ++lastSeq;
+                      writeSse(
+                        res,
+                        "task_status",
+                        {
+                          type: "task_status",
+                          runId,
+                          surfaceId,
+                          baseRevision,
+                          seq: statusSeq,
+                          taskId: bound.run.taskId,
+                          status: bound.run.status,
+                          ...(bound.run.summary ? { summary: bound.run.summary } : {}),
+                        },
+                        statusSeq,
+                      );
+                    }
+                  }
                   const finalCommitIntent =
                     ev.type === "commit" && !isOpenUIOrMarkdown
                       ? ((commitOverrides.intent ?? ev.intent) as
@@ -2113,6 +2353,9 @@ export const privateBridge: Plugin = {
                   const commitExtras =
                     ev.type === "commit"
                       ? {
+                          ...(boundOpenUIProgram !== undefined
+                            ? { openuiProgram: boundOpenUIProgram }
+                            : {}),
                           ...(canAttachResearch
                             ? { research: research!.prefetched }
                             : {}),
@@ -2137,8 +2380,10 @@ export const privateBridge: Plugin = {
                   ) {
                     delete (commitExtras as Record<string, unknown>).research;
                   }
-                  const outEv = { ...ev, seq: nextSeq, ...commitExtras };
-                  writeSse(res, outEv.type, outEv, nextSeq);
+                  const outSeq =
+                    boundOpenUIProgram !== undefined ? ++lastSeq : nextSeq;
+                  const outEv = { ...ev, seq: outSeq, ...commitExtras };
+                  writeSse(res, outEv.type, outEv, outSeq);
                 },
                 controller.signal,
                 (h) => {

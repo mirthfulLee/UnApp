@@ -25,6 +25,11 @@ import {
   type PAppRouteHistory,
   type PAppRouteTravelMode,
 } from "../pappRouter.ts";
+import {
+  fetchTaskRuns,
+  type ApprovalReceipt,
+  type TaskRunSnapshotDto,
+} from "../taskRunnerClient.ts";
 import type { UnAppCanvasMood } from "./spec.ts";
 
 export interface OpenUIDrilldownSpec {
@@ -61,6 +66,7 @@ export interface OpenUICanvasPersistedState {
   [key: string]: unknown;
   __checklists?: Record<string, Record<string, boolean>>;
   __drafts?: Record<string, string>;
+  __approvals?: Record<string, ApprovalReceipt>;
   __activeScenario?: { scenario: string; targetId?: string; winnerName?: string } | null;
 }
 
@@ -96,6 +102,13 @@ export interface OpenUICanvasContextValue {
   toggleChecklistItem: (checklistId: string, itemId: string, nextChecked: boolean) => void;
   getDraftText: (draftId: string) => string | undefined;
   setDraftText: (draftId: string, text: string) => void;
+  // Layer 4 · Action receipts & live task runs
+  taskId?: string;
+  getApprovalReceipt: (proposalId: string) => ApprovalReceipt | undefined;
+  recordApprovalReceipt: (proposalId: string, receipt: ApprovalReceipt) => void;
+  liveRuns: TaskRunSnapshotDto[];
+  refreshLiveRuns: () => Promise<void>;
+  notifyTaskRunsUpdated: () => void;
   // Follow-up assistant dispatch
   dispatchToAssistant: (prompt: string, context?: Record<string, unknown>) => void;
 }
@@ -111,22 +124,26 @@ export function useOpenUICanvas(): OpenUICanvasContextValue {
 }
 
 export function OpenUICanvasProvider({
+  taskId,
   rootTitle,
   initialMood = "neutral",
   persistedState,
   onPersistPatch,
   onDispatchToAssistant,
   onRegisterRouteController,
+  onTaskRunsUpdated,
   getScrollTop,
   setScrollTop,
   children,
 }: {
+  taskId?: string;
   rootTitle: string;
   initialMood?: UnAppCanvasMood;
   persistedState?: OpenUICanvasPersistedState;
   onPersistPatch?: (patch: Partial<OpenUICanvasPersistedState>) => void;
   onDispatchToAssistant?: (prompt: string, context?: Record<string, unknown>) => void;
   onRegisterRouteController?: (handle: PAppRouteHandle | null) => void;
+  onTaskRunsUpdated?: () => void;
   getScrollTop?: () => number;
   setScrollTop?: (top: number) => void;
   children: ReactNode;
@@ -147,6 +164,10 @@ export function OpenUICanvasProvider({
   const [drafts, setDrafts] = useState<Record<string, string>>(
     () => (persistedState?.__drafts ? { ...persistedState.__drafts } : {}),
   );
+  const [approvals, setApprovals] = useState<Record<string, ApprovalReceipt>>(
+    () => (persistedState?.__approvals ? structuredClone(persistedState.__approvals) : {}),
+  );
+  const [liveRuns, setLiveRuns] = useState<TaskRunSnapshotDto[]>([]);
 
   // Sync external persistedState changes (e.g. switching tasks or history checkpoint preview)
   useEffect(() => {
@@ -154,8 +175,32 @@ export function OpenUICanvasProvider({
       persistedState?.__checklists ? structuredClone(persistedState.__checklists) : {},
     );
     setDrafts(persistedState?.__drafts ? { ...persistedState.__drafts } : {});
+    setApprovals(
+      persistedState?.__approvals ? structuredClone(persistedState.__approvals) : {},
+    );
     setFocusedScenario(persistedState?.__activeScenario ?? null);
   }, [persistedState]);
+
+  const onTaskRunsUpdatedRef = useRef(onTaskRunsUpdated);
+  onTaskRunsUpdatedRef.current = onTaskRunsUpdated;
+
+  const refreshLiveRuns = useCallback(async () => {
+    if (!taskId) return;
+    try {
+      const res = await fetchTaskRuns(taskId);
+      setLiveRuns(res.runs);
+    } catch {
+      /* ignore hydration error on offline / preview */
+    }
+  }, [taskId]);
+
+  useEffect(() => {
+    void refreshLiveRuns();
+  }, [refreshLiveRuns]);
+
+  const notifyTaskRunsUpdated = useCallback(() => {
+    onTaskRunsUpdatedRef.current?.();
+  }, []);
 
   const itemsMapRef = useRef<Map<string, OpenUIDrilldownItem>>(new Map());
   const routeRef = useRef(routeHistory);
@@ -365,6 +410,22 @@ export function OpenUICanvasProvider({
     });
   }, []);
 
+  const getApprovalReceipt = useCallback(
+    (proposalId: string) => approvals[proposalId],
+    [approvals],
+  );
+
+  const recordApprovalReceipt = useCallback(
+    (proposalId: string, receipt: ApprovalReceipt) => {
+      setApprovals((prev) => {
+        const next = { ...prev, [proposalId]: receipt };
+        persistRef.current?.({ __approvals: next });
+        return next;
+      });
+    },
+    [],
+  );
+
   const dispatchToAssistant = useCallback(
     (prompt: string, context?: Record<string, unknown>) => {
       const clean = prompt.trim();
@@ -402,6 +463,12 @@ export function OpenUICanvasProvider({
       toggleChecklistItem,
       getDraftText,
       setDraftText,
+      taskId,
+      getApprovalReceipt,
+      recordApprovalReceipt,
+      liveRuns,
+      refreshLiveRuns,
+      notifyTaskRunsUpdated,
       dispatchToAssistant,
     }),
     [
@@ -429,6 +496,12 @@ export function OpenUICanvasProvider({
       toggleChecklistItem,
       getDraftText,
       setDraftText,
+      taskId,
+      getApprovalReceipt,
+      recordApprovalReceipt,
+      liveRuns,
+      refreshLiveRuns,
+      notifyTaskRunsUpdated,
       dispatchToAssistant,
     ],
   );

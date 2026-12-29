@@ -78,9 +78,17 @@ export function useRequests(
     sourceTaskId: string,
   ) => WindowModelSelection | string | undefined,
   enableSnapshots = false,
+  onTaskRunEvent?: (ev: {
+    type: "task_step" | "task_approval_required" | "task_status";
+    taskId: string;
+    runId: string;
+    status?: string;
+  }) => void,
 ) {
   const enableSnapshotsRef = useRef(enableSnapshots);
   enableSnapshotsRef.current = enableSnapshots;
+  const onTaskRunEventRef = useRef(onTaskRunEvent);
+  onTaskRunEventRef.current = onTaskRunEvent;
   const early = usePreparations();
   const [progressiveId, stage] = useState("");
   const [streamingByTarget, setStreamingByTarget] = useState<
@@ -931,6 +939,9 @@ export function useRequests(
             ),
           }));
         }
+      };
+      client.onTaskRunEvent = (ev) => {
+        onTaskRunEventRef.current?.(ev);
       };
       let startedDirectory: string | undefined;
       client.onWaiting = () => {

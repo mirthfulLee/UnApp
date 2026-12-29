@@ -18,6 +18,7 @@ import {
   RefreshCw,
   RotateCcw,
   Settings,
+  ShieldCheck,
   SlidersHorizontal,
   Smartphone,
   Sparkles,
@@ -149,6 +150,10 @@ export type RuntimeSettingsSnapshot = {
     effectiveLabel: string;
     mode: "custom" | "sample";
     source: "env" | "config" | "sample";
+  };
+  executionPolicy?: {
+    allowScopedWorkspaceWrites: boolean;
+    enableBackgroundMultiStepTasks: boolean;
   };
   isRemoteCompanion?: boolean;
   accessSecurity?: {
@@ -881,6 +886,112 @@ export function RuntimeSettingsPanel({
               <div className="rtSection">
                 <ChoiceSettings />
               </div>
+
+              {!(isRemoteCompanion || data?.isRemoteCompanion) && (
+              <div className="rtSection" data-execution-safety-section="">
+                <div className="rtSectionHead">
+                  <h3>
+                    <ShieldCheck size={15} />
+                    {local("Execution & Safety", "执行与安全")}
+                  </h3>
+                </div>
+                <label className="settingsPrefRow settingsToggleRow">
+                  <span className="settingsPrefLabelBlock">
+                    <span>
+                      {local(
+                        "Allow creating new drafts directly in linked folders",
+                        "允许在已关联文件夹中直接创建新草稿",
+                      )}
+                    </span>
+                    <small className="rtHint">
+                      {local(
+                        "Only applies to brand-new files inside your linked folders. Modifying or overwriting existing files and all external actions always ask for confirmation first.",
+                        "仅允许在已关联文件夹中新建不重名的草稿文件；修改或覆盖已有文件以及所有外部操作始终会先弹窗向你确认。",
+                      )}
+                    </small>
+                  </span>
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    disabled={saving || loading}
+                    aria-label={local(
+                      "Allow creating new drafts directly in linked folders",
+                      "允许在已关联文件夹中直接创建新草稿",
+                    )}
+                    data-settings-scoped-writes=""
+                    checked={Boolean(
+                      data?.executionPolicy?.allowScopedWorkspaceWrites,
+                    )}
+                    onChange={(e) =>
+                      void submitPatch(
+                        {
+                          executionPolicy: {
+                            allowScopedWorkspaceWrites: e.target.checked,
+                          },
+                        },
+                        e.target.checked
+                          ? local(
+                              "Direct new draft creation enabled for linked folders.",
+                              "已开启已关联文件夹直接创建新草稿。",
+                            )
+                          : local(
+                              "All local file creations will now ask for confirmation.",
+                              "已恢复所有本地文件写入前均需确认。",
+                            ),
+                      )
+                    }
+                  />
+                </label>
+                <label className="settingsPrefRow settingsToggleRow">
+                  <span className="settingsPrefLabelBlock">
+                    <span>
+                      {local(
+                        "Enable multi-step background tasks",
+                        "支持后台多步任务",
+                      )}
+                    </span>
+                    <small className="rtHint">
+                      {local(
+                        "Allow long-horizon research and action tasks to run across milestones in the background and pause smoothly when human confirmation is needed.",
+                        "允许研究与执行类任务在后台分步推进，遇到需要确认的操作时自动暂停等待，不阻塞其他任务。",
+                      )}
+                    </small>
+                  </span>
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    disabled={saving || loading}
+                    aria-label={local(
+                      "Enable multi-step background tasks",
+                      "支持后台多步任务",
+                    )}
+                    data-settings-background-tasks=""
+                    checked={
+                      data?.executionPolicy?.enableBackgroundMultiStepTasks !==
+                      false
+                    }
+                    onChange={(e) =>
+                      void submitPatch(
+                        {
+                          executionPolicy: {
+                            enableBackgroundMultiStepTasks: e.target.checked,
+                          },
+                        },
+                        e.target.checked
+                          ? local(
+                              "Multi-step background tasks enabled.",
+                              "已开启后台多步任务支持。",
+                            )
+                          : local(
+                              "Multi-step background tasks disabled.",
+                              "已关闭后台多步任务支持。",
+                            ),
+                      )
+                    }
+                  />
+                </label>
+              </div>
+              )}
 
               {!(isRemoteCompanion || data?.isRemoteCompanion) && (
               <div className="rtSection" data-allowed-local-dirs="">
