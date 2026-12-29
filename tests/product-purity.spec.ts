@@ -42,6 +42,9 @@ const FORBIDDEN_PATTERNS = [
   /\bEXAMINE\s+INBOX\b/i,
   /\bJXA\b/,
   /\b0600\b/,
+  // Retired PApp / 轻应用 terminology (R76)
+  /\bPApps?\b/,
+  /轻应用/,
 ];
 
 async function waitForServer(url: string, timeoutMs = 20_000): Promise<void> {
@@ -155,13 +158,13 @@ test.describe("Phase 3B Product Purity, Three-Tier Headerless Shell (R5-R12), 3-
     await expect(page.locator("[data-settings-trigger]")).toHaveCount(1);
     await expect(paRail.locator("[data-settings-trigger]")).toBeVisible();
 
-    // 3. Layer 2: Inner PA Sidebar shows current PA avatar+name, + New PApp, Pinned, Recent (zero Workspace)
+    // 3. Layer 2: Inner PA Sidebar shows current PA name, + New, and single unified list (zero Pinned/Recent split headers, zero Workspace)
     const sidebar = page.locator("[data-pa-sidebar]");
     await expect(sidebar).toBeVisible();
     await expect(sidebar.locator("[data-pa-edit-trigger]")).toContainText("Personal");
-    await expect(sidebar.locator("[data-new-view]")).toHaveText("New PApp");
-    await expect(sidebar).toContainText("Pinned");
-    await expect(sidebar).toContainText("Recent");
+    await expect(sidebar.locator("[data-new-view]")).toHaveText("New");
+    await expect(sidebar).not.toContainText(/\bPinned\b|\bRecent\b/);
+    await expect(sidebar.locator("[data-sidebar-empty]")).toHaveText("No tasks yet");
     await expect(sidebar).not.toContainText(/Workspace|Personal Agent/);
 
     // Collapse & expand sidebar via floating frameless icon button
@@ -265,14 +268,12 @@ test.describe("Phase 3B Product Purity, Three-Tier Headerless Shell (R5-R12), 3-
     await expect(page.locator("[data-settings-trigger-mobile]")).toBeVisible();
     await page.keyboard.press("Escape");
 
-    // Back to desktop -> verify ZH sidebar Everyday labels (常用 / 最近 / 新建轻应用)
+    // Back to desktop -> verify ZH sidebar verb-first labels (+ 新建, single list with 暂无记录, zero 常用/最近 headers, zero 轻应用/PApp)
     await page.setViewportSize({ width: 1440, height: 920 });
-    await expect(sidebar).toContainText("常用");
-    await expect(sidebar).toContainText("最近");
-    await expect(sidebar.locator("[data-new-view]")).toHaveText("新建轻应用");
-    await expect(sidebar).toContainText("还没有固定的轻应用");
-    await expect(sidebar).toContainText("还没有打开的轻应用");
-    await expect(sidebar).not.toContainText(/新建 PApp|此 PApp|的 PApp/);
+    await expect(sidebar).not.toContainText(/常用|最近/);
+    await expect(sidebar.locator("[data-new-view]")).toHaveText("新建");
+    await expect(sidebar.locator("[data-sidebar-empty]")).toHaveText("暂无记录");
+    await expect(sidebar).not.toContainText(/PApp|轻应用/);
     await assertClean("ZH main screen");
 
     // Open Explore examples (ShowcasePanel) in ZH -> verify clean
@@ -334,7 +335,7 @@ test.describe("Phase 3B Product Purity, Three-Tier Headerless Shell (R5-R12), 3-
       return route.continue();
     });
 
-    await page.goto(`${PROD_PURITY_ORIGIN}/?scope=purity-r10-${Date.now()}`);
+    await page.goto(`${PROD_PURITY_ORIGIN}/?scope=purity-r10-${Date.now()}&stream=off`);
     await page
       .locator("[data-pa]")
       .fill("Create a travel list: PA1-SecretPassport, BoardingPass");
@@ -628,7 +629,7 @@ test.describe("Phase 3B Product Purity, Three-Tier Headerless Shell (R5-R12), 3-
       return route.continue();
     });
 
-    await page.goto(`${PROD_PURITY_ORIGIN}/?scope=purity-r7-${Date.now()}`);
+    await page.goto(`${PROD_PURITY_ORIGIN}/?scope=purity-r7-${Date.now()}&stream=off`);
     await expect(page.locator("[data-pa]")).toBeVisible();
 
     const pickerTrigger = page.locator("[data-agent-model-trigger]");
@@ -783,7 +784,7 @@ test.describe("Phase 3B Product Purity, Three-Tier Headerless Shell (R5-R12), 3-
         }
       };
 
-      await page.goto(`${PROD_PURITY_ORIGIN}/?scope=phase4b-${Date.now()}`);
+      await page.goto(`${PROD_PURITY_ORIGIN}/?scope=phase4b-${Date.now()}&stream=off`);
       await expect(page.locator("[data-pa]")).toBeVisible();
 
       // 1. Entry A: PA Rail Service Market button directly above Settings
@@ -1121,7 +1122,7 @@ test.describe("Phase 3B Product Purity, Three-Tier Headerless Shell (R5-R12), 3-
       window.localStorage.setItem("personal-agent.enable-fork.1", "1");
     });
     await page.setViewportSize({ width: 1440, height: 920 });
-    await page.goto(`${PROD_PURITY_ORIGIN}/?scope=batch5-${Date.now()}`);
+    await page.goto(`${PROD_PURITY_ORIGIN}/?scope=batch5-${Date.now()}&stream=off`);
     await expect(page.locator("[data-pa]")).toBeVisible();
 
     // R25: Zero "New line" / "换行" buttons exist in the composer

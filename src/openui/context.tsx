@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -295,8 +296,8 @@ export function OpenUICanvasProvider({
   const canGoForward = canGoForwardRoute(routeHistory);
   const breadcrumbs = useMemo(() => routeBreadcrumbs(routeHistory), [routeHistory]);
 
-  // Register route controller with App shell (only active when secondary nav exists)
-  useEffect(() => {
+  // Register route controller with App shell synchronously on commit so Cmd-[ / Cmd-] works immediately
+  useLayoutEffect(() => {
     if (!onRegisterRouteController) return;
     onRegisterRouteController({
       canGoBack,

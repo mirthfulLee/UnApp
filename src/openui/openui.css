@@ -83,10 +83,49 @@
   --oui-accent-border: rgba(14, 116, 144, 0.28);
 }
 
+/* Neutralize app-shell global header/nav rules inside OpenUI canvas */
+.ouiCanvas header,
+.ouiCanvasHost header {
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border-bottom: none;
+  font-size: inherit;
+}
+
+.ouiCanvas nav.ouiRouteBar,
+.ouiCanvasHost nav.ouiRouteBar {
+  height: auto;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 6px 10px;
+}
+
+.ouiCanvas nav.ouiRouteBar button,
+.ouiCanvasHost nav.ouiRouteBar button {
+  height: auto;
+  width: auto;
+  padding: 3px 6px;
+  justify-content: center;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.ouiCanvas nav.ouiRouteBar .ouiRouteNavBtn,
+.ouiCanvasHost nav.ouiRouteBar .ouiRouteNavBtn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+}
+
 /* Header & PA Note */
 .ouiCanvasHeader {
   display: grid;
-  gap: 4px;
+  gap: 6px;
+  align-items: start;
 }
 
 .ouiCanvasTitle {

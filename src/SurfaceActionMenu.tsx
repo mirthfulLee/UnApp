@@ -218,7 +218,7 @@ export function SurfaceActionMenu({
                   onClick={() => runAndClose(onFork)}
                 >
                   <GitBranch size={15} />
-                  <span>{local("Fork PApp", "分叉此轻应用")}</span>
+                  <span>{local("Fork", "分叉")}</span>
                 </button>
               )}
               <button
@@ -229,7 +229,7 @@ export function SurfaceActionMenu({
                 onClick={() => setSplitView(true)}
               >
                 <Columns2 size={15} />
-                <span>{local("Split view", "分屏对比")}</span>
+                <span>{local("Open in split view", "在分屏中打开")}</span>
                 <ChevronRight size={14} className="surfaceMenuChevron" />
               </button>
 
@@ -243,7 +243,7 @@ export function SurfaceActionMenu({
                 onClick={() => runAndClose(onShare)}
               >
                 <Share2 size={15} />
-                <span>{local("Share PApp", "分享此轻应用")}</span>
+                <span>{local("Share", "分享")}</span>
               </button>
               <button
                 type="button"
@@ -277,7 +277,7 @@ export function SurfaceActionMenu({
                 onClick={() => runAndClose(onDelete)}
               >
                 <Trash2 size={15} />
-                <span>{local("Delete PApp", "删除此轻应用")}</span>
+                <span>{local("Delete", "删除")}</span>
               </button>
             </>
           ) : (
@@ -368,8 +368,8 @@ export function SurfaceActionMenu({
                 otherSplitCandidates.length === 0 && (
                   <div className="surfaceMenuHead">
                     {local(
-                      "Open another PApp to compare side by side",
-                      "再打开一个轻应用即可并排分屏对比",
+                      "Open another item to compare side by side",
+                      "再打开一项即可并排分屏对比",
                     )}
                   </div>
                 )}

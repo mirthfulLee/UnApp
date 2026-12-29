@@ -1,7 +1,6 @@
 import "./openui.css";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Renderer, type ActionEvent, type OpenUIError } from "@openuidev/react-lang";
-import { Sparkles } from "lucide-react";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { local } from "../i18n.ts";
 import { SafeMarkdown } from "../SafeMarkdown.tsx";
@@ -41,7 +40,7 @@ export function OpenUICanvas({
   program,
   markdown,
   title,
-  paNote,
+  paNote: _paNote,
   initialState,
   isStreaming = false,
   onStateChange,
@@ -142,12 +141,6 @@ export function OpenUICanvas({
             {local("Thinking…", "正在思考…")}
           </div>
         ) : null}
-        {!isStreaming && paNote && (
-          <div className="ouiPaNoteStrip" data-openui-pa-note="true">
-            <Sparkles size={14} className="ouiPaNoteIcon" />
-            <span>{paNote}</span>
-          </div>
-        )}
       </article>
     );
   }

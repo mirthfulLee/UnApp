@@ -206,16 +206,16 @@ test("R71: Command Palette filtering, search placeholder, and history entry labe
     chooseLanguage("zh");
     assert.equal(getHistoryEntryLabel(false), "历史会话");
     assert.equal(getHistoryEntryLabel(true), "快照与历史");
-    assert.equal(getCommandPaletteSearchPlaceholder(false), "搜索命令和轻应用");
-    assert.equal(getCommandPaletteSearchPlaceholder(true), "搜索命令、轻应用和快照");
+    assert.equal(getCommandPaletteSearchPlaceholder(false), "搜索命令和记录");
+    assert.equal(getCommandPaletteSearchPlaceholder(true), "搜索命令、记录和快照");
 
     chooseLanguage("en");
     assert.equal(getHistoryEntryLabel(false), "Session history");
     assert.equal(getHistoryEntryLabel(true), "Snapshots & history");
-    assert.equal(getCommandPaletteSearchPlaceholder(false), "Search commands and PApps");
+    assert.equal(getCommandPaletteSearchPlaceholder(false), "Search commands and items");
     assert.equal(
       getCommandPaletteSearchPlaceholder(true),
-      "Search commands, PApps, and snapshots",
+      "Search commands, items, and snapshots",
     );
   } finally {
     (globalThis as { localStorage?: unknown }).localStorage = prevStorage;

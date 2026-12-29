@@ -112,7 +112,7 @@ test.describe("Phase 13A Mobile Companion: Dynamic Port Exposure, QR/6-Digit Pai
       return route.continue();
     });
 
-    await desktopPage.goto(DESKTOP_ORIGIN + "/");
+    await desktopPage.goto(DESKTOP_ORIGIN + "/?stream=off");
     await expect(desktopPage.locator("[data-pa]")).toBeVisible();
 
     // 1. Create a PApp on Desktop so we can verify real-time sync to mobile
@@ -334,17 +334,18 @@ test.describe("Phase 13A Mobile Companion: Dynamic Port Exposure, QR/6-Digit Pai
       mobilePage1.locator("[data-mobile-pairing-gate]"),
     ).toBeVisible({ timeout: 10_000 });
 
-    // Switch Desktop to Chinese and verify Mobile settings tab stays 100% pure (zero jargon, uses 轻应用)
+    // Switch Desktop to Chinese and verify Mobile settings tab stays 100% pure (zero jargon, zero PApp/轻应用)
     await settingsPanel.locator('[data-settings-tab-btn="general"]').click();
     await settingsPanel.locator('[data-runtime-lang="zh"]').click();
     await settingsPanel.locator('[data-settings-tab-btn="mobile"]').click();
     await expect(
       settingsPanel.locator('[data-companion-settings="desktop"]'),
     ).toBeVisible();
-    await expect(settingsPanel).toContainText("轻应用");
+    await expect(settingsPanel).toContainText("个人助手与任务");
     const zhSettingsText = await settingsPanel.innerText();
-    expect(zhSettingsText).toContain("轻应用");
+    expect(zhSettingsText).toContain("个人助手与任务");
     expect(zhSettingsText).not.toContain("PApp");
+    expect(zhSettingsText).not.toContain("轻应用");
     for (const re of FORBIDDEN_JARGON) {
       expect(zhSettingsText, `Forbidden jargon ${re} in ZH Mobile settings`).not.toMatch(re);
     }

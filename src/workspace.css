@@ -439,6 +439,42 @@ nav .findCmd {
 .uiStats summary::marker {
   color: var(--accent);
 }
+.sidebarListTools {
+  display: flex;
+  justify-content: flex-end;
+  padding: 2px 4px 6px;
+}
+.sidebarListTools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  font-size: 11.5px;
+  color: var(--sub);
+  border-radius: 6px;
+}
+.sidebarListTools button:hover {
+  background: #e3ece7;
+  color: var(--ink);
+}
+.sidebarPinIcon {
+  margin-left: auto;
+  flex: none;
+  color: var(--accent);
+  opacity: 0.78;
+}
+.sidebarRow:hover .sidebarPinIcon,
+.sidebarRow:focus-within .sidebarPinIcon,
+.sidebarRow.menuOpen .sidebarPinIcon,
+.sidebarRow:has(> button[data-current="true"]) .sidebarPinIcon {
+  opacity: 0.55;
+}
+.sidebarEmptyHint {
+  display: block;
+  padding: 12px 10px;
+  color: var(--muted, var(--sub));
+  font-size: 12.5px;
+}
 .pinTitle {
   margin-top: 20px;
 }
@@ -825,6 +861,31 @@ nav .findCmd {
   font-size: 12.5px;
   font-weight: 500;
   flex: none;
+}
+.undoToast {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 8px 16px;
+  background: #1f2d28;
+  color: #f4f8f6;
+  font-size: 13px;
+  font-weight: 500;
+  flex: none;
+}
+.undoToastBtn {
+  padding: 3px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.undoToastBtn:hover {
+  background: rgba(255, 255, 255, 0.24);
 }
 
 .splitMenu {

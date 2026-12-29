@@ -117,8 +117,8 @@ export function ChoiceSettings() {
       </div>
       <p>
         {local(
-          "Saved separately per device tier (Desktop, Tablet, Mobile) for new PApps. Existing PApps keep their view.",
-          "按设备档位（桌面端、平板端、手机端）独立保存，仅作用于新建轻应用，互不覆盖。已有轻应用保留原视图。",
+          "Saved separately per device tier (Desktop, Tablet, Mobile) for new views. Existing views keep their layout.",
+          "按设备档位（桌面端、平板端、手机端）独立保存，仅作用于新建视图，互不覆盖。已有视图保留原布局。",
         )}
       </p>
       <div className="habitBar">

@@ -2,16 +2,16 @@
 
 [Back to README](../README.md) · [Docs Index](README.md) · [简体中文](SEMANTIC-CACHE.zh-CN.md)
 
-English is the default. Both English and Chinese requests work in either interface language. Built-in templates run instantaneously at L0 with zero external model calls — use **+ New PApp** for each step:
+English is the default. Both English and Chinese requests work in either interface language. Built-in templates run instantaneously at L0 with zero external model calls — use **+ New** for each step:
 
 1. Submit **Create a reading tracker**. Add a fictional record.
-2. Submit **Help me track my reading progress**. The new PApp starts empty; switch back to the first PApp in **Recent** to find its record. **帮我追踪课程进度** uses the progress structure with course fields.
+2. Submit **Help me track my reading progress**. The new task starts empty; switch back to the first task in the sidebar to find its record. **帮我追踪课程进度** uses the progress structure with course fields.
 3. Submit **Create a home budget**, then **Monitor my travel expenses capped at 2345 in table view**. The new travel budget uses the requested CNY limit and layout. **帮我建一个旅游花费看板，预算是3300元，带图表** is another example.
 4. **Settings → Clear interface cache** clears both structural indexes for this PA. Records, pins, preferences and drafts stay in the workspace. After clearing, create a standard tracker or budget to enable semantic lookup for that family again.
 
 ## Matching and privacy
 
-The [router](../src/templates.ts) handles named PApps, standard templates and exact reuse first. On a miss in an eligible mode, [semanticLookup](../src/semanticCache.ts) checks the current PA's structural index. A successful built-in template save seeds a family. An empty or stale index, a missing decoder, a blocked storage API or a cancelled lookup produces no semantic result. Existing installations need no data migration. A new successful template save may be needed before the first semantic hit.
+The [router](../src/templates.ts) handles named views, standard templates and exact reuse first. On a miss in an eligible mode, [semanticLookup](../src/semanticCache.ts) checks the current PA's structural index. A successful built-in template save seeds a family. An empty or stale index, a missing decoder, a blocked storage API or a cancelled lookup produces no semantic result. Existing installations need no data migration. A new successful template save may be needed before the first semantic hit.
 
 The [offline trainer](../tests/semanticCacheTrain.ts) learns 16-dimensional word and Chinese character-pair embeddings with a shared softmax objective on synthetic bilingual phrases. Six Studio subjects share two structures. A seventh class represents nearby unsupported tasks. The bundled [int8 weights](../src/semanticCache/model.ts) are decoded in memory at first eligible lookup. No remote model, model download, account, user training data or network request is involved in lookup. A miss returns to the normal app path and routes to your configured AI assistant.
 

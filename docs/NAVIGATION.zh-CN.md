@@ -2,21 +2,21 @@
 
 [返回 README](../README.zh-CN.md) · [文档索引](README.zh-CN.md) · [English](NAVIGATION.md)
 
-UnApp 生成的轻应用（PApp）不再局限于单页静态画布。统一的轻应用内部多页路由与声明式导航体系为其提供**每个轻应用独立的浏览器式后退 / 前进路由历史栈**、**独立全画布多页面流转**（`首页 → 详情页 → 路线页 / 阅读页 / 对比页`）、**零重挂载 `ViewState` 与滚动位置保留**、**受控覆盖层（`modal` / `drawer` / `confirm`）**、**跨应用带参跳转与一键返回条**，以及**按需局部动态子内容流式加载**。
+UnApp 的交互画布不再局限于单页静态展示。统一的画布内部多页路由与声明式导航体系为其提供**每项任务独立的浏览器式后退 / 前进路由历史栈**、**独立全画布多页面流转**（`首页 → 详情页 → 路线页 / 阅读页 / 对比页`）、**零重挂载 `ViewState` 与滚动位置保留**、**受控覆盖层（`modal` / `drawer` / `confirm`）**、**跨任务带参跳转与一键返回条**，以及**按需局部动态子内容流式加载**。
 
-## 1. 统一轻应用内部多页路由与协议层（`src/pappRouter.ts`、`src/PAppRouteBar.tsx`、`src/ui/navigation.ts`）
+## 1. 统一画布内部多页路由与协议层（`src/pappRouter.ts`、`src/PAppRouteBar.tsx`、`src/ui/navigation.ts`）
 
 核心路由与协议层零 React、DOM、浏览器存储或 i18n 副作用：
 
-- **每轻应用独立后退 / 前进历史栈（`routeHistory` + `index`）**：每个轻应用（以及左右分屏中的每个窗格）维护独立的内部路由历史栈。进入子界面时自动记录离场滚动位置与筛选状态并截断过期的向前分支；点击 **返回（`←`）** 或使用快捷键 **`Cmd+[` / `Alt+←`**（以及鼠标侧键后退）时保留前进历史，随后即可通过 **`→` / `Cmd+]` / `Alt+→`** 立即前进；点击任意面包屑层级可直接跳回对应页面。
-- **自适应内部路由栏（`src/PAppRouteBar.tsx`）**：处于根首页且无前进历史时自动隐藏，保持单页视图极简无干扰；一旦在轻应用内部发生页面跳转，顶部自动出现 `←` 后退、`→` 前进与多级可点击面包屑导航条。
-- **交互式轻应用真正多页面路由（`src/CrossAppBriefing.tsx`、`src/CrossAppBriefingScreens.tsx`）**：
+- **每任务独立后退 / 前进历史栈（`routeHistory` + `index`）**：每项任务（以及左右分屏中的每个窗格）维护独立的内部路由历史栈。进入子界面时自动记录离场滚动位置与筛选状态并截断过期的向前分支；点击 **返回（`←`）** 或使用快捷键 **`Cmd+[` / `Alt+←`**（以及鼠标侧键后退）时保留前进历史，随后即可通过 **`→` / `Cmd+]` / `Alt+→`** 立即前进；点击任意面包屑层级可直接跳回对应页面。
+- **自适应内部路由栏（`src/PAppRouteBar.tsx`）**：处于根首页且无前进历史时自动隐藏，保持单页视图极简无干扰；一旦在画布内部发生页面跳转，顶部自动出现 `←` 后退、`→` 前进与多级可点击面包屑导航条。
+- **OpenUI 交互画布真正多页面路由（`src/openui/components/SecondaryScreens.tsx`）**：
   - **首页（`home`）**：紧凑天气/上下文摘要、`精选卡片 ⇄ 地图联动 ⇄ 已选候选` 视图切换、筛选排序与双行可扫读卡片，彻底移除页面底部追加的行内详情盒与路线盒。
   - **独立详情页（`detail`）**：整页呈现完整亮点、实用贴士、收藏切换、上下项快速切换器，以及二级路由入口 **查看地图与路线 →** 与 **阅读攻略原文 →**。
   - **独立路线规划页（`route`）**：全宽交互式 Leaflet 地图（`isolation: isolate; z-index: 0`）、零 Token 驾车/骑行/步行路线轨迹、距离与耗时统计卡片，以及高德/Google 地图外部跳转链接。
   - **独立攻略正文阅读页（`reader`）**：干净排版的应用内正文精读视图，支持瞬时摘要回退与原网页外链图标。
   - **独立方案对比页（`compare`）**：横向并排对比已选候选的距离、室内外场景、适配度、标签与亮点，支持一键进入任意项目的详情页或路线页。
-- **双主体路由联动（`pappState.activeRoute` 与 `pappActions`）**：PA 可实时感知用户当前所处的内部页面（`screen`、`title`、`itemId`、`breadcrumbs`、`canGoBack`、`canGoForward`），并通过声明式动作（`open_detail`、`plan_route`、`open_compare`、`navigate_route`、`go_back`、`go_forward`）直接推动轻应用内部页面跳转，并自动入栈供用户随时一键返回。
+- **上下文感知路由联动**：PA 可实时感知当前画布状态并在多轮追问中保持后退/前进历史栈完整。
 - **具名子视图（`ViewDefinition` / `views`）**：单个应用可声明多个具名子视图（`main`、`detail`、`compare`、`editor`、`custom`），声明受控组件槽位（`detailCard`、`compareGrid`、`triageBar`、`dynamicSlot`、`actionBar` 等）、`DataBinding` 与白名单动作。
 - **白名单 `UiAction` 动作联合类型**：
   - `navigate`：`{ type: "navigate", viewId, label?, params?, dynamicPrompt? }` — 压入应用内 `navStack` 历史栈，自动保存当前层的 `ViewState`（搜索词、筛选、月份、排序、选中项与滚动位置 `scrollTop`），清空过期前进分支并生成可点击面包屑。

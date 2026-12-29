@@ -10,6 +10,7 @@ import {
   Pin,
   PinOff,
   Play,
+  Share2,
   SquarePen,
   Trash2,
 } from "lucide-react";
@@ -145,6 +146,7 @@ export type PAppContextMenuProps = {
   onSnapshots: () => void;
   onTranscript: () => void;
   onFork: () => void;
+  onShare?: () => void;
   onOpenInSplit: () => void;
   onDelete: () => void;
   onClose: () => void;
@@ -164,6 +166,7 @@ export function PAppContextMenu({
   onSnapshots,
   onTranscript,
   onFork,
+  onShare,
   onOpenInSplit,
   onDelete,
   onClose,
@@ -179,7 +182,7 @@ export function PAppContextMenu({
       ref={menuRef}
       className="ctxMenuPopover"
       role="menu"
-      aria-label={local("PApp actions", "轻应用操作") + " · " + taskTitle}
+      aria-label={local("More actions", "更多操作") + " · " + taskTitle}
       data-papp-context-menu={taskId}
       style={style}
       onContextMenu={(e) => e.preventDefault()}
@@ -194,8 +197,8 @@ export function PAppContextMenu({
         {isPinned ? <PinOff size={15} /> : <Pin size={15} />}
         <span>
           {isPinned
-            ? local("Unpin PApp", "取消固定此轻应用")
-            : local("Pin PApp", "固定此轻应用")}
+            ? local("Unpin", "取消置顶")
+            : local("Pin", "置顶")}
         </span>
       </button>
       <button
@@ -206,7 +209,7 @@ export function PAppContextMenu({
         onClick={() => run(onRename)}
       >
         <SquarePen size={15} />
-        <span>{local("Rename…", "重命名…")}</span>
+        <span>{local("Rename", "重命名")}</span>
       </button>
       <button
         type="button"
@@ -218,8 +221,8 @@ export function PAppContextMenu({
         {enableSnapshots ? <Camera size={15} /> : <History size={15} />}
         <span>
           {enableSnapshots
-            ? local("Snapshots…", "快照…")
-            : local("Session history…", "历史会话…")}
+            ? local("Snapshots & history", "快照与历史")
+            : local("Session history", "历史会话")}
         </span>
         {enableSnapshots && snapshotCount > 0 && (
           <b className="surfaceMenuCount">{snapshotCount}</b>
@@ -233,7 +236,7 @@ export function PAppContextMenu({
         onClick={() => run(onTranscript)}
       >
         <MessagesSquare size={15} />
-        <span>{local("Conversation log…", "对话记录…")}</span>
+        <span>{local("Conversation log", "对话记录")}</span>
       </button>
       {enableFork && (
         <button
@@ -244,7 +247,19 @@ export function PAppContextMenu({
           onClick={() => run(onFork)}
         >
           <GitBranch size={15} />
-          <span>{local("Fork PApp", "分叉此轻应用")}</span>
+          <span>{local("Fork", "分叉")}</span>
+        </button>
+      )}
+      {onShare && (
+        <button
+          type="button"
+          role="menuitem"
+          className="ctxMenuItem"
+          data-papp-menu-share={taskId}
+          onClick={() => run(onShare)}
+        >
+          <Share2 size={15} />
+          <span>{local("Share", "分享")}</span>
         </button>
       )}
       {canOpenInSplit && (
@@ -268,7 +283,7 @@ export function PAppContextMenu({
         onClick={() => run(onDelete)}
       >
         <Trash2 size={15} />
-        <span>{local("Delete PApp…", "删除此轻应用…")}</span>
+        <span>{local("Delete", "删除")}</span>
       </button>
     </div>,
     document.body,

@@ -12,6 +12,20 @@ export { parseRichMarkdownBlocks, tokenizeRichInlineMarkdown };
  * Supports inline code, **bold** (including CJK punctuation adjacency and stray
  * whitespace before closing `**`), *italic*, ==highlight==, and safe http(s) links.
  */
+function renderCodeInside(text: string): ReactNode {
+  if (!text.includes("`")) return text;
+  const parts = text.split(/(`[^`\n]{1,320}`)/g);
+  return parts.map((part, idx) =>
+    part.startsWith("`") && part.endsWith("`") && part.length >= 2 ? (
+      <code key={idx} className="safeMdCode">
+        {part.slice(1, -1)}
+      </code>
+    ) : (
+      part
+    ),
+  );
+}
+
 export function renderRichInlineMarkdown(text: string): ReactNode[] {
   return tokenizeRichInlineMarkdown(text).map((tok, i) => {
     switch (tok.type) {
@@ -34,15 +48,15 @@ export function renderRichInlineMarkdown(text: string): ReactNode[] {
           </a>
         );
       case "bold":
-        return <strong key={i}>{tok.value}</strong>;
+        return <strong key={i}>{renderCodeInside(tok.value)}</strong>;
       case "mark":
         return (
           <mark key={i} className="safeMdMark">
-            {tok.value}
+            {renderCodeInside(tok.value)}
           </mark>
         );
       case "italic":
-        return <em key={i}>{tok.value}</em>;
+        return <em key={i}>{renderCodeInside(tok.value)}</em>;
       default:
         return tok.value;
     }

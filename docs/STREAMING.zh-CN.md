@@ -2,7 +2,7 @@
 
 [返回 README](../README.zh-CN.md) · [文档索引](README.zh-CN.md) · [English](STREAMING.md)
 
-UnApp 实现了统一的 **流式 UI Op Patch 协议**、带 `dirty` 状态保护的 **隔离临时树渐进渲染引擎**，以及位于 `/api/intent/stream` 之后去重收口的 **统一 Agent 注册表与分层传输桥接**。
+UnApp 实现了统一的 **OpenUI Lang 1.0 + 流式 UI Op Patch 协议**、实时 **`text_delta` 令牌流**与多轮 `mergeStatements` 增量演进、带 `dirty` 状态保护的**隔离临时树渐进渲染引擎**，以及位于 `/api/intent/stream` 之后去重收口的 **统一 Agent 注册表与分层传输桥接**。
 
 ## 1. 纯流式 Op 协议（`src/ui/stream.ts`）
 
@@ -12,13 +12,19 @@ UnApp 实现了统一的 **流式 UI Op Patch 协议**、带 `dirty` 状态保�
 
 ```json
 {
-  "type": "start | op | commit | abort | error",
+  "type": "start | op | text_delta | progress | commit | abort | error",
   "runId": "run-123",
   "surfaceId": "uuid",
   "baseRevision": 0,
   "seq": 1
 }
 ```
+
+### 实时 `text_delta` OpenUI Lang 与 Markdown 流式渲染
+
+全部流式后端（`codex`、`acp`、`antigravity`、`openai-compatible`、`ag-ui`）均直接输出实时 `text_delta` 片段并由前端 OpenUI 分类器（`src/openui/runtime.ts`）渐进渲染：
+- **第一层（直出 Markdown）**：概念问答与代码解析通过 `SafeMarkdown` 逐字流式呈现，无多余仪表盘外壳。
+- **第二 / 三层（OpenUI Lang 1.0）**：`root = ...` / `$var = ...` 或 `openui-lang` 语句直接流式送入 `@openuidev/react-lang` 的 `<Renderer publishObservability={false} />`，在 `commit` 时原子落盘并在后续追问中通过 `mergeStatements` 增量更新。
 
 ### 支持的纯 UI `op` 帧
 
@@ -148,7 +154,7 @@ export UNAPP_ACP_MODEL=optional-model
 ### `/api/intent/stream` 安全边界与双层并发调度（`bridge/concurrencyScheduler.ts`）
 
 - 与 `/api/intent` 保持一致的回环同源校验（`127.0.0.1`、`host`、`origin`、`sec-fetch-site: same-origin`、`x-personal-agent: 1`），非回环部署启用 fail-closed 口令鉴权。
-- 严格保留 24 KiB 请求体限额（`maxBytes`）、**双层同后端并发调度**（第一层按单轻应用/单会话 FIFO 互斥确保同一持久化后端线程不竞态；第二层跨轻应用按 `UNAPP_MAX_CONCURRENT_PER_AGENT`（默认 `4`）并行执行，溢出请求进入可中止 FIFO 队列并发送 SSE `queue` 进度事件而非返回 `409 busy`）、单请求独立 `AbortSignal` 即时清理及空闲额外子进程回收。
+- 严格保留 24 KiB 请求体限额（`maxBytes`）、**双层同后端并发调度**（第一层按单任务/单会话 FIFO 互斥确保同一持久化后端线程不竞态；第二层跨任务按 `UNAPP_MAX_CONCURRENT_PER_AGENT`（默认 `4`）并行执行，溢出请求进入可中止 FIFO 队列并发送 SSE `queue` 进度事件而非返回 `409 busy`）、单请求独立 `AbortSignal` 即时清理及空闲额外子进程回收。
 - 前端在遇到 `404` / `405` / `501` 时平滑回退到 `/api/intent`。
 
 ## 6. 分段性能指标（`src/uiMetrics.ts`）

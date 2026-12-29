@@ -154,7 +154,7 @@ export const english: Record<string, string> = {
   "例如：添加待办，整理会议纪要": "For example: Add todo: Prepare notes",
   停止生成: "Stop generating",
   发送指令: "Send request",
-  新任务: "New PApp",
+  新任务: "New",
   日程重排: "Schedule",
   待办清单: "To-do lists",
   手动: "Manual",
@@ -689,8 +689,8 @@ export const english: Record<string, string> = {
   服务返回异常: "Invalid response",
   "请描述要调整的界面或字段，记录可直接编辑。":
     "Describe a layout or field change. Edit records directly.",
-  "可以再补充一点具体要求，我来继续帮你完善当前轻应用。":
-    "Could you add a bit more detail so I can update this PApp?",
+  "可以再补充一点具体要求，我来继续帮你完善当前内容。":
+    "Could you add a bit more detail so I can update this?",
   "请说明日期、开始时间和时长。": "Specify a date, start time and duration.",
   "暂时无法直接执行该操作，可以换个说法或继续追问。":
     "I couldn't apply that directly—try rephrasing or asking a follow-up question.",

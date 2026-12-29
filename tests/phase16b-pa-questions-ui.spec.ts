@@ -251,7 +251,7 @@ test.describe("Phase 16B (R58): Non-blocking PA Question Pill, Sidebar Dots, Laz
       return route.continue();
     });
 
-    await page.goto(`${ORIGIN}/?scope=phase16b-main-${Date.now()}`);
+    await page.goto(`${ORIGIN}/?scope=phase16b-main-${Date.now()}&stream=off`);
     await expect(page.locator("[data-pa]")).toBeVisible();
 
     // Switch to Simplified Chinese via Settings -> General

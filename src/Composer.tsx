@@ -491,8 +491,8 @@ export function Composer({
         >
           <span>
             {local(
-              `${paPaused.name} is paused. Existing PApps stay interactive; resume to send new prompts.`,
-              `「${paPaused.name}」已暂停。现有轻应用仍可交互；恢复后即可继续发送新指令。`,
+              `${paPaused.name} is paused. Existing items stay interactive; resume to send new prompts.`,
+              `「${paPaused.name}」已暂停。现有内容仍可交互；恢复后即可继续发送新指令。`,
             )}
           </span>
           <div className="composerReadOnlyActions">

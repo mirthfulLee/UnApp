@@ -33,8 +33,8 @@ export function PreparePanel({
           <p role="status">
             {d.kind === "mini"
               ? local(
-                  "Building the PApp. You can edit now and review before saving.",
-                  "正在生成轻应用。可先编辑，完成后核对再保存。",
+                  "Generating your view. You can edit now and review before saving.",
+                  "正在生成视图。可先编辑，完成后核对再保存。",
                 )
               : local(
                   "Waiting for results. Changing inputs discards the pending results without sending another query.",

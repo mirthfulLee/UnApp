@@ -1,19 +1,13 @@
 import "./decision.css";
-import { lazy, Suspense } from "react";
 import { Check, SlidersHorizontal, GitBranch } from "lucide-react";
 import { local as l } from "./i18n";
 import { skills } from "./identity";
 import { active } from "./model";
 import { SafeMarkdown } from "./SafeMarkdown";
 import type { Decision, Report } from "./collaboration";
-import type { PAppInteractionState } from "./crossAppResearchTypes";
 import type { LiveSurfaceState } from "./surfaceContext";
 import type { PAppRouteHandle } from "./pappRouter";
 import type { Update } from "./ui";
-
-const CrossAppBriefing = lazy(() =>
-  import("./CrossAppBriefing").then((m) => ({ default: m.CrossAppBriefing })),
-);
 
 export { Progress } from "./CoordinationProgress";
 function cell(report: Report, ref: number) {
@@ -53,46 +47,20 @@ export function DecisionBoard({
       if (task?.kind === "decision" && task.id === t.id) fn(task);
     });
   }
-  const handlePAppInteractionChange = (next: PAppInteractionState) => {
-    edit((x) => {
-      if (x.research) x.research = { ...x.research, interactionState: next };
-    });
-    onSurfaceStateChange?.({
-      taskId: t.id,
-      pappInteraction: next,
-    });
-  };
+  void onSurfaceStateChange;
+  void onAskPa;
+  void onRegisterRouteController;
+  void getScrollTop;
+  void setScrollTop;
   const visible = matching(t);
-  const hasRichInteractiveResearch = Boolean(
-    t.research &&
-      (t.research.recommendations.length > 0 ||
-        Boolean(t.research.weather) ||
-        Boolean(t.research.anchor)),
-  );
-  // R73: Never double-render a long Markdown essay wall above a rich interactive CrossAppBriefing!
-  const showVerdictSection = Boolean(summary || !hasRichInteractiveResearch);
   return (
     <article className="decision">
       <h1>{t.title}</h1>
       {t.routingNote && <p className="routingNote">{t.routingNote}</p>}
-      {showVerdictSection && (
-        <section className="verdict">
-          {summary && <b>{l("Summary", "综合建议")}</b>}
-          <SafeMarkdown text={summary?.answer ?? p.answer} />
-        </section>
-      )}
-      {hasRichInteractiveResearch && t.research && (
-        <Suspense fallback={null}>
-          <CrossAppBriefing
-            research={t.research}
-            onInteractionStateChange={handlePAppInteractionChange}
-            onAskPa={onAskPa}
-            onRegisterRouteController={onRegisterRouteController}
-            getScrollTop={getScrollTop}
-            setScrollTop={setScrollTop}
-          />
-        </Suspense>
-      )}
+      <section className="verdict">
+        {summary && <b>{l("Summary", "综合建议")}</b>}
+        <SafeMarkdown text={summary?.answer ?? p.answer} />
+      </section>
       {summary && (
         <>
           <div className="limits">

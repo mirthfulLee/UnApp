@@ -136,7 +136,7 @@ test.describe("Phase 14 Cross-Origin Mobile Link & 3-Layer Connection Matching V
       return route.continue();
     });
 
-    await desktopPage.goto(DESKTOP_ORIGIN + "/");
+    await desktopPage.goto(DESKTOP_ORIGIN + "/?stream=off");
     await expect(desktopPage.locator("[data-pa]")).toBeVisible();
 
     // Create a real PApp on the Remote Desktop host
@@ -378,17 +378,18 @@ test.describe("Phase 14 Cross-Origin Mobile Link & 3-Layer Connection Matching V
       mobilePage1.locator("[data-mobile-pairing-gate]"),
     ).toBeVisible({ timeout: 10_000 });
 
-    // Switch Desktop to Chinese and confirm 轻应用 terminology + zero technical jargon
+    // Switch Desktop to Chinese and confirm verb-first task terminology + zero PApp/轻应用/technical jargon
     await settingsPanel.locator('[data-settings-tab-btn="general"]').click();
     await settingsPanel.locator('[data-runtime-lang="zh"]').click();
     await settingsPanel.locator('[data-settings-tab-btn="mobile"]').click();
     await expect(
       settingsPanel.locator('[data-companion-settings="desktop"]'),
     ).toBeVisible();
-    await expect(settingsPanel).toContainText("轻应用");
+    await expect(settingsPanel).toContainText("个人助手与任务");
     const desktopZhText = await settingsPanel.innerText();
-    expect(desktopZhText).toContain("轻应用");
+    expect(desktopZhText).toContain("个人助手与任务");
     expect(desktopZhText).not.toContain("PApp");
+    expect(desktopZhText).not.toContain("轻应用");
     for (const re of FORBIDDEN_JARGON) {
       expect(desktopZhText, `Forbidden jargon ${re} in ZH settings`).not.toMatch(
         re,

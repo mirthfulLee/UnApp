@@ -271,14 +271,14 @@ export const InputSchema = z.object({
   placeholder: z.string().optional(),
   type: z.enum(["text", "number", "email", "url", "date", "textarea"]).optional(),
   rules: z.record(z.string(), z.unknown()).optional(),
-  value: reactive(z.string()).optional(),
+  value: reactive(z.string().optional()),
 });
 
 export const SelectSchema = z.object({
   name: z.string(),
   items: z.array(z.any()),
   placeholder: z.string().optional(),
-  value: reactive(z.string()).optional(),
+  value: reactive(z.string().optional()),
 });
 
 export const SliderSchema = z.object({
@@ -287,13 +287,13 @@ export const SliderSchema = z.object({
   max: z.number(),
   step: z.number().optional(),
   unit: z.string().optional(),
-  value: reactive(z.number()).optional(),
+  value: reactive(z.number().optional()),
 });
 
 export const SwitchSchema = z.object({
   name: z.string(),
   label: z.string(),
-  value: reactive(z.boolean()).optional(),
+  value: reactive(z.boolean().optional()),
 });
 
 export const ButtonSchema = z.object({

@@ -44,10 +44,13 @@ import { useRequests, type PersistOptions } from "./useRequests";
 import { Hotkeys, hint, type Action } from "./Commands";
 import {
   archive,
+  defaultPin,
   deleteTasks,
   displayName,
   historyOf,
   openHome,
+  restoreDeletedTasks,
+  type DeletedPAppBatch,
 } from "./workspace";
 import {
   getCheckpointSnapshotName,
@@ -375,6 +378,16 @@ export function App() {
   } | null>(null);
   const [deleteConfirm, setDeleteConfirm] =
     useState<DeleteConfirmTarget | null>(null);
+  const [deletedUndo, setDeletedUndo] = useState<DeletedPAppBatch | null>(null);
+  const deletedUndoTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (deletedUndoTimerRef.current !== null) {
+        window.clearTimeout(deletedUndoTimerRef.current);
+      }
+    },
+    [],
+  );
   const scroller = useRef<HTMLDivElement>(null);
   const rightScroller = useRef<HTMLDivElement>(null);
   const splitContainerRef = useRef<HTMLDivElement>(null);
@@ -1197,15 +1210,39 @@ export function App() {
       }
     }
 
-    // 4. Delete from workspace & force-persist even when deleting the very last PApp
+    // 4. Delete from workspace & force-persist even when deleting the very last item
+    let batch: DeletedPAppBatch | null = null;
     queue.editAndForcePersist((next) => {
-      deleteTasks(next, [taskId]);
+      batch = deleteTasks(next, [taskId]);
       if (
         promoteSplitTaskId &&
         next.tasks.some((t) => t.id === promoteSplitTaskId && !t.archived)
       ) {
         openTask(next, promoteSplitTaskId);
       }
+    });
+    if (batch) {
+      if (deletedUndoTimerRef.current !== null) {
+        window.clearTimeout(deletedUndoTimerRef.current);
+      }
+      setDeletedUndo(batch);
+      deletedUndoTimerRef.current = window.setTimeout(() => {
+        deletedUndoTimerRef.current = null;
+        setDeletedUndo(null);
+      }, 5000);
+    }
+  }
+
+  function handleUndoDelete() {
+    if (!deletedUndo) return;
+    const batch = deletedUndo;
+    if (deletedUndoTimerRef.current !== null) {
+      window.clearTimeout(deletedUndoTimerRef.current);
+      deletedUndoTimerRef.current = null;
+    }
+    setDeletedUndo(null);
+    queue.editAndForcePersist((next) => {
+      restoreDeletedTasks(next, batch);
     });
   }
 
@@ -1512,12 +1549,22 @@ export function App() {
     />
   );
 
-  const recentLabel = local("Recent", "最近");
-  const pinned = local("Pinned", "常用");
-  const newLabel = local("New PApp", "新建轻应用");
+  const newLabel = local("New", "新建");
   const history = local("History", "历史记录");
   const opened = s.tasks.filter((t) => !t.archived);
-  const ordered = [...opened].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+  const sidebarTasks = s.tasks.filter((t) => !t.archived || Boolean(t.pin));
+  const ordered = [...sidebarTasks].sort((a, b) => {
+    const aPin = Boolean(a.pin);
+    const bPin = Boolean(b.pin);
+    if (aPin !== bPin) return aPin ? -1 : 1;
+    if (aPin && bPin) {
+      return (
+        (b.pin?.pinnedAt ?? b.position ?? 0) -
+        (a.pin?.pinnedAt ?? a.position ?? 0)
+      );
+    }
+    return (b.position ?? 0) - (a.position ?? 0);
+  });
   const archived = historyOf(s);
   const pins = s.tasks.filter((t) => t.pin);
   const hasRefreshablePins = pins.some(isRefreshablePin);
@@ -1550,8 +1597,8 @@ export function App() {
   const pinnedScene = scenes.find((x) => x.original === task?.id);
   const pinLabel =
     task?.pin || pinnedScene
-      ? local("Unpin PApp", "取消固定此轻应用")
-      : local("Pin PApp", "固定此轻应用");
+      ? local("Unpin", "取消置顶")
+      : local("Pin", "置顶");
   const settings = local("Settings", "设置");
   const closeTask = local("Close to history", "关闭并归档");
 
@@ -1594,14 +1641,25 @@ export function App() {
       label: pinLabel,
       key: "P",
       disabled: !task,
-      run: () =>
-        task.pin || pinnedScene
-          ? update((n) => {
-              if (task.pin) delete active(n).pin;
-              else if (pinnedScene)
-                n.personal.scenes.find((x) => x.id === pinnedScene.id)!.pinned = false;
-            })
-          : show("pin"),
+      run: () => {
+        if (!task) return;
+        if (task.pin || pinnedScene) {
+          update((n) => {
+            if (task.pin) delete active(n).pin;
+            else if (pinnedScene)
+              n.personal.scenes.find((x) => x.id === pinnedScene.id)!.pinned = false;
+          });
+        } else if (task.kind === "mini" && task.mcpConnector) {
+          setModalTaskId(task.id);
+          show("pin");
+        } else {
+          update((n) => {
+            const cur = active(n);
+            if (!cur) return;
+            cur.pin = { ...defaultPin(cur), pinnedAt: Date.now() };
+          });
+        }
+      },
     },
     {
       id: "sidebar",
@@ -1628,7 +1686,7 @@ export function App() {
     },
     {
       id: "deletePApp",
-      label: local("Delete PApp", "删除此轻应用"),
+      label: local("Delete", "删除"),
       disabled: !task,
       run: () => {
         if (task) requestDeletePApp(task);
@@ -1644,7 +1702,7 @@ export function App() {
       ? [
           {
             id: "fork",
-            label: local("Fork PApp", "分叉此轻应用"),
+            label: local("Fork", "分叉"),
             disabled: !task,
             run: () =>
               task &&
@@ -1654,7 +1712,7 @@ export function App() {
           },
           {
             id: "forkSplit",
-            label: local("Fork PApp in split view", "分叉此轻应用并在分屏中打开"),
+            label: local("Fork in split view", "分叉并在分屏中打开"),
             disabled: !task,
             run: () =>
               task &&
@@ -1667,7 +1725,7 @@ export function App() {
       : []),
     {
       id: "share",
-      label: local("Share PApp (.html)", "分享此轻应用 (.html)"),
+      label: local("Share", "分享"),
       disabled: !leftRenderedTask,
       run: () => {
         if (leftRenderedTask) {
@@ -1751,13 +1809,13 @@ export function App() {
       .map((t) => ({
         id: t.id,
         label: displayName(t),
-        group: t.pin ? pinned : recentLabel,
+        group: t.pin ? local("Pinned", "已置顶") : local("Items", "记录"),
         run: () => go(t.id),
       })),
     ...scenes.map((x) => ({
       id: x.id,
       label: x.name,
-      group: pinned,
+      group: local("Pinned", "已置顶"),
       disabled: !s.tasks.some((t) => t.id === x.original),
       run: () => go(x.original),
     })),
@@ -1803,10 +1861,9 @@ export function App() {
     };
   };
 
-  function row(t: Task, isPin = false) {
-    const Icon = isPin
-      ? Pin
-      : t.kind === "canvas"
+  function row(t: Task, isPin = Boolean(t.pin)) {
+    const Icon =
+      t.kind === "canvas"
         ? Sparkles
         : t.kind === "mini"
           ? PanelsTopLeft
@@ -1839,6 +1896,14 @@ export function App() {
       >
         {isRowRunning ? <LoaderCircle className="spin" /> : <Icon />}
         <span>{displayName(t)}</span>
+        {isPin && (
+          <Pin
+            size={12}
+            className="sidebarPinIcon"
+            data-pinned-badge={t.id}
+            aria-label={local("Pinned", "已置顶")}
+          />
+        )}
         {hasPendingQ && (
           <span
             className="paQuestionDot"
@@ -1867,10 +1932,14 @@ export function App() {
     const isMenuOpen = pappMenu?.taskId === t.id;
     return (
       <div
-        key={(isPin ? "pin:" : "rec:") + t.id}
-        className={"sidebarRow" + (isMenuOpen ? " menuOpen" : "")}
+        key={t.id}
+        className={
+          "sidebarRow" +
+          (isPin ? " pinned" : "") +
+          (isMenuOpen ? " menuOpen" : "")
+        }
         data-sidebar-row={t.id}
-        data-sidebar-section={isPin ? "pinned" : "recent"}
+        data-sidebar-pinned={isPin ? "true" : "false"}
         onContextMenu={(e) => {
           e.preventDefault();
           setPaMenu(null);
@@ -2069,38 +2138,33 @@ export function App() {
         {local("Search", "搜索")}
         <kbd>{hint("K")}</kbd>
       </button>
-      <div className="recents">
-        <div className="spaceTitle pinTitle">
-          <h2>{pinned}</h2>
-          {hasRefreshablePins && (
+      <div className="recents" data-sidebar-list="">
+        {hasRefreshablePins && (
+          <div className="sidebarListTools">
             <button
               type="button"
               disabled={refreshingPins || isPaPaused}
               data-pinned-refresh-all=""
-              aria-label={local("Refresh all pinned", "全部刷新常用界面")}
-              title={local("Refresh all pinned", "全部刷新常用界面")}
+              aria-label={local("Refresh pinned items", "刷新已置顶项")}
+              title={local("Refresh pinned items", "刷新已置顶项")}
               onClick={() => void handleRefreshAllPinned()}
             >
-              <RefreshCw className={refreshingPins ? "spin" : ""} />
+              <RefreshCw className={refreshingPins ? "spin" : ""} size={13} />
+              <span>{local("Refresh", "刷新")}</span>
             </button>
-          )}
-        </div>
-        {pins.map((t) => row(t, true))}
+          </div>
+        )}
+        {ordered.map((t) => row(t, Boolean(t.pin)))}
         {scenes.map((x) => (
           <button key={x.id} {...bind(x.id)}>
             <Library />
             <span>{x.name}</span>
           </button>
         ))}
-        {!pins.length && !scenes.length && (
-          <small>{local("No pinned PApps yet", "还没有固定的轻应用")}</small>
-        )}
-        <div className="spaceTitle">
-          <h2>{recentLabel}</h2>
-        </div>
-        {ordered.map((t) => row(t))}
-        {!opened.length && (
-          <small>{local("No recent PApps", "还没有打开的轻应用")}</small>
+        {!ordered.length && !scenes.length && (
+          <small className="sidebarEmptyHint" data-sidebar-empty="">
+            {local("No tasks yet", "暂无记录")}
+          </small>
         )}
       </div>
     </nav>
@@ -2467,6 +2531,24 @@ export function App() {
             <span>{shareNotice}</span>
           </div>
         )}
+        {deletedUndo && (
+          <div className="undoToast" role="status" data-undo-toast="">
+            <span>
+              {local(
+                `Deleted "${deletedUndo.label}"`,
+                `已删除「${deletedUndo.label}」`,
+              )}
+            </span>
+            <button
+              type="button"
+              className="undoToastBtn"
+              data-undo-delete-btn=""
+              onClick={handleUndoDelete}
+            >
+              {local("Undo", "撤销")}
+            </button>
+          </div>
+        )}
         <div className="columns">
           <section className="board" aria-label={tr("当前任务")}>
             {isSplitOpen && leftRenderedTask && rightRenderedTask && (
@@ -2572,7 +2654,7 @@ export function App() {
                             [
                               local(
                                 "Build an interactive project & schedule tracker",
-                                "做一个交互式项目进度与日程轻应用",
+                                "做一个交互式项目进度与日程看板",
                               ),
                               PanelsTopLeft,
                             ],
@@ -3219,6 +3301,7 @@ export function App() {
             handleCloseSplit={handleCloseSplit}
             handleOpenBookmark={handleOpenBookmark}
             handleForkTask={handleForkTask}
+            handleShareTask={handleShareTask}
             handleOpenInSplit={handleOpenInSplit}
             onRuntimeUpdated={(snap: RuntimeSettingsSnapshot) => {
               setStatusTick((n) => n + 1);

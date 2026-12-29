@@ -809,7 +809,7 @@ export function RuntimeSettingsPanel({
                       <small className="rtHint">
                         {local(
                           "Display a compact ring gauge for the current assistant session context usage",
-                          "在轻应用输入栏以圆环展示当前助手会话的上下文已用比例",
+                          "在输入栏以圆环展示当前助手会话的上下文已用比例",
                         )}
                       </small>
                     </span>
@@ -861,8 +861,8 @@ export function RuntimeSettingsPanel({
                       </span>
                       <small className="rtHint">
                         {local(
-                          "Branch the current PApp or any historical turn into a new independent PApp",
-                          "允许从当前轻应用或任意历史轮次分叉出独立的新轻应用",
+                          "Branch the current session or any historical turn into a new independent copy",
+                          "允许从当前内容或任意历史轮次分叉出独立的新副本",
                         )}
                       </small>
                     </span>
@@ -1107,8 +1107,8 @@ export function RuntimeSettingsPanel({
                 </div>
                 <p className="rtHint">
                   {local(
-                    "Choose which AI assistants can be picked in each PApp. Switching in one PApp won't affect others.",
-                    "选择在每个轻应用中启用哪些 AI 助手；每个轻应用均可独立切换，互不影响。",
+                    "Choose which AI assistants can be picked in each session. Switching in one won't affect others.",
+                    "选择可切换的 AI 助手；每项任务均可独立切换，互不影响。",
                   )}
                 </p>
 
@@ -1126,14 +1126,14 @@ export function RuntimeSettingsPanel({
                     <label className="settingsPrefRow">
                       <span>
                         {local(
-                          "Default assistant for new PApps",
-                          "新建轻应用的默认助手",
+                          "Default assistant for new tasks",
+                          "新建时的默认助手",
                         )}
                       </span>
                       <select
                         aria-label={local(
-                          "Default assistant for new PApps",
-                          "新建轻应用的默认助手",
+                          "Default assistant for new tasks",
+                          "新建时的默认助手",
                         )}
                         data-default-agent-select=""
                         disabled={

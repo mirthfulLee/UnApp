@@ -4,7 +4,6 @@ import { lang, tr, locale, local } from "./i18n.ts";
 import {
   lazy,
   Suspense,
-  useCallback,
   useDeferredValue,
   useEffect,
   useLayoutEffect,
@@ -107,9 +106,6 @@ const DocSurface = lazy(() =>
 const ChartSurface = lazy(() =>
   import("./StudioDailyViews").then((m) => ({ default: m.ChartSurface })),
 );
-const CrossAppBriefing = lazy(() =>
-  import("./CrossAppBriefing").then((m) => ({ default: m.CrossAppBriefing })),
-);
 
 const tones = ["#11816a", "#4872bd", "#d38b2a", "#a06786", "#50888d"];
 const navTitle = (raw: string | undefined, fallback: string) =>
@@ -173,31 +169,6 @@ export function Studio({
   const [navState, setNavState] = useState<NavigationState>(() =>
     createNavigationState(t.navigation, t.title),
   );
-  const briefingHandleRef = useRef<PAppRouteHandle | null>(null);
-  const [briefingNavRev, setBriefingNavRev] = useState(0);
-  const handleBriefingRouteController = useCallback(
-    (handle: PAppRouteHandle | null) => {
-      const prev = briefingHandleRef.current;
-      briefingHandleRef.current = handle;
-      if (
-        Boolean(prev?.canGoBack) !== Boolean(handle?.canGoBack) ||
-        Boolean(prev?.canGoForward) !== Boolean(handle?.canGoForward) ||
-        prev?.activeScreen !== handle?.activeScreen ||
-        prev?.activeTitle !== handle?.activeTitle
-      ) {
-        setBriefingNavRev((n) => n + 1);
-      }
-    },
-    [],
-  );
-  const hasResearch = Boolean(t.research);
-  const prevHasResearchRef = useRef(hasResearch);
-  useEffect(() => {
-    if (prevHasResearchRef.current !== hasResearch) {
-      prevHasResearchRef.current = hasResearch;
-      setNavState(createNavigationState(t.navigation, t.title));
-    }
-  }, [hasResearch, t.navigation, t.title]);
   const detectedViewport = useViewport();
   const viewport = viewportProp ?? detectedViewport;
   const [boardLane, setBoardLane] = useState("");
@@ -279,22 +250,6 @@ export function Studio({
     s.fields,
   ]);
 
-  const handlePAppInteractionChange = (next: PAppInteractionState) => {
-    update((state) => {
-      const app = active(state);
-      if (app.kind === "mini" && app.id === t.id && app.research) {
-        app.research = { ...app.research, interactionState: next };
-      }
-    });
-    onSurfaceStateChange?.({
-      taskId: t.id,
-      viewId: activeNav.viewId,
-      overlayKind: navState.overlay?.kind ?? null,
-      overlayViewId: navState.overlay?.viewId,
-      selectedFieldNames: s.fields.map((f) => f.id).slice(0, 6),
-      pappInteraction: next,
-    });
-  };
   const presentation = resolveAdaptivePresentation(
     viewport,
     archetypeId,
@@ -438,10 +393,6 @@ export function Studio({
 
   useLayoutEffect(() => {
     if (!onRegisterRouteController) return;
-    if (hasResearch && isMainView && briefingHandleRef.current) {
-      onRegisterRouteController(briefingHandleRef.current);
-      return;
-    }
     onRegisterRouteController({
       canGoBack: studioCanBack,
       canGoForward: studioCanForward,
@@ -460,9 +411,7 @@ export function Studio({
     });
   }, [
     onRegisterRouteController,
-    hasResearch,
     isMainView,
-    briefingNavRev,
     studioCanBack,
     studioCanForward,
     activeNav.viewId,
@@ -1585,7 +1534,7 @@ export function Studio({
       data-overlay-open={navState.overlay ? navState.overlay.kind : "none"}
     >
       <div className="stMainSurface" hidden={!isMainView}>
-        {!t.research && isMainView && studioCanForward && (
+        {isMainView && studioCanForward && (
           <PAppRouteBar
             breadcrumbs={navState.stack.map((entry, idx) => ({
               title: entry.title,
@@ -1616,66 +1565,6 @@ export function Studio({
             )}
           </div>
         )}
-        {t.research && (
-          <Suspense fallback={null}>
-            <CrossAppBriefing
-              research={t.research}
-              density={(t as ChoiceApp).density}
-              onInteractionStateChange={handlePAppInteractionChange}
-              onAskPa={onAskPa}
-              onRegisterRouteController={handleBriefingRouteController}
-              getScrollTop={getScrollTop}
-              setScrollTop={setScrollTop}
-            />
-          </Suspense>
-        )}
-        {t.research ? (
-          <details className="stRawRecordsToggle">
-            <summary
-              style={{
-                cursor: "pointer",
-                fontSize: 12.5,
-                color: "var(--sub)",
-                padding: "6px 2px",
-                userSelect: "none",
-              }}
-            >
-              {local(
-                `Raw data records (${allRows.length})`,
-                `展开结构化记录表（${allRows.length} 条）`,
-              )}
-            </summary>
-            <div style={{ marginTop: 10 }}>
-              <div className="stTop">
-                <div>
-                  <h1>{(t as Mini & { alias?: string }).alias || s.title}</h1>
-                  <small>
-                    {tr(t.source)} · {allRows.length} {tr("条记录")}{" "}
-                  </small>
-                </div>
-                {t.previous && (
-                  <IconButton label={tr("撤销上次调整")} onClick={() => open("undo")}>
-                    <Undo2 />
-                  </IconButton>
-                )}
-              </div>
-              {nodes.map((n) => {
-                if (!reports && ["metrics", "limit", "chart"].includes(n.component))
-                  return null;
-                if (isHidden(t, n.component)) return null;
-                const block = renderNode(n.component, blocks);
-                return (
-                  block && (
-                    <div key={n.id} className={"stBlock st-" + n.id} data-node-id={n.id}>
-                      {block}
-                    </div>
-                  )
-                );
-              })}
-            </div>
-          </details>
-        ) : (
-        <>
         <div className="stTop">
           <div>
             <h1>{(t as Mini & { alias?: string }).alias || s.title}</h1>
@@ -1855,8 +1744,6 @@ export function Studio({
             )
           );
         })}
-        </>
-        )}
       </div>
       {!isMainView && (
         <Suspense fallback={null}>

@@ -258,26 +258,29 @@ test("Deleting the last PApp persists empty state to SQLite and never resurrects
   }
 });
 
-test("shareSnapshot standalone HTML footer carries official PApp / 轻应用 attribution in EN and ZH", () => {
+test("shareSnapshot standalone HTML footer carries clean UnApp attribution with zero PApp/轻应用 jargon", () => {
   const ws = blankWorkspace();
   const list = createList(ws, "Weekend Plan", ["Museum"]);
   const enHtml = generateShareSnapshotHtml(list, { language: "en" });
   const zhHtml = generateShareSnapshotHtml(list, { language: "zh" });
-  assert.match(enHtml, /Shared PApp · Built with UnApp/);
-  assert.match(zhHtml, /分享的轻应用 · 由 UnApp 生成/);
-  assert.doesNotMatch(zhHtml, /分享的 PApp/);
+  assert.match(enHtml, /Generated with UnApp/);
+  assert.match(zhHtml, /由 UnApp 生成/);
+  assert.doesNotMatch(enHtml, /\bPApps?\b/);
+  assert.doesNotMatch(zhHtml, /轻应用|\bPApps?\b/);
 });
 
-test("Simplified Chinese UI & bridge copy uses official name「轻应用」with zero untranslated PApp leaks", () => {
+test("User-visible UI & bridge copy contains zero PApp / 轻应用 terminology in EN and ZH", () => {
   const filesToAudit = [
     "src/App.tsx",
     "src/AppSecondaryDialogs.tsx",
     "src/BookmarkHistoryModal.tsx",
     "src/CommandsPalette.tsx",
     "src/Composer.tsx",
-    "src/CrossAppBriefing.tsx",
     "src/DeleteConfirmModal.tsx",
+    "src/MobileCompanionSettings.tsx",
+    "src/MobilePairingGate.tsx",
     "src/PAppBuildingStage.tsx",
+    "src/PaQuestionPopover.tsx",
     "src/PreparePanelView.tsx",
     "src/RuntimeSettingsPanel.tsx",
     "src/SidebarContextMenus.tsx",
@@ -286,19 +289,25 @@ test("Simplified Chinese UI & bridge copy uses official name「轻应用」with 
     "src/UiChoices.tsx",
     "src/optimisticPApp.ts",
     "src/pappContract.ts",
+    "src/powerPrefs.ts",
     "src/shareSnapshot.ts",
     "bridge/preview.ts",
     "bridge/crossAppResearch.ts",
   ];
-  const forbiddenZhPApp =
-    /(?:新建|固定此|取消固定此|分叉此|分享此|删除此|此|所有|每个|已有|现有|固定的|打开的|已归档的|互动|分享的|正在构建|正在生成|搜索命令、)\s*PApps?/;
+  const forbiddenZh = /轻应用/;
+  const forbiddenUiString = /local\(\s*["'`][^"'`]*\bPApps?\b[^"'`]*["'`]/;
 
   for (const rel of filesToAudit) {
     const content = readFileSync(rel, "utf8");
     assert.doesNotMatch(
       content,
-      forbiddenZhPApp,
-      `Found untranslated Chinese PApp string in ${rel}; use 「轻应用」 instead`,
+      forbiddenZh,
+      `Found retired term「轻应用」in ${rel}; use plain verb-first copy instead`,
+    );
+    assert.doesNotMatch(
+      content,
+      forbiddenUiString,
+      `Found retired term "PApp" in user-visible local() call in ${rel}`,
     );
   }
 });

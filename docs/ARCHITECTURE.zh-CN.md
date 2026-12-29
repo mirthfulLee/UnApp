@@ -2,19 +2,19 @@
 
 [返回 README](../README.zh-CN.md) · [文档索引](README.zh-CN.md) · [English](ARCHITECTURE.md)
 
-UnApp 围绕 **`UnApp → PA → 轻应用（PApp）`** 三层核心概念模型设计——**UnApp**（统一宿主运行时）承载多位隔离的 **PA**（个人助手），每位 PA 与用户共同生成并操作**轻应用（PApp，*Personal Agent App*）**。底层采用**骨相干净、零遥测的 MIT 开源 Core 运行时**架构，配合可插拔 **Extensions 扩展层**、轻量 MIT **AG-UI React 运行时**、多模型流式桥接层、宿主强制门禁的 **MCP Host**、AES-256-GCM **加密授权库**，以及支持浏览器回退与 Node 24 内置 **SQLite** 持久化的异步 `StorageAdapter`。
+UnApp 是一个意图驱动的**个人助手（Personal Agent, `PA`）**工作台，搭载基于 **OpenUI Lang 1.0**（`thesysdev/openui`，MIT）与**「最小充分界面（Minimum Sufficient UI）」**理念构建的人性化自适应交互画布。底层采用**骨相干净、零遥测的 MIT 开源 Core 运行时**架构，配合可插拔 **Extensions 扩展层**、轻量 MIT **AG-UI React 运行时**、多模型流式桥接层、宿主强制门禁的 **MCP Host**、AES-256-GCM **加密授权库**，以及支持浏览器回退与 Node 24 内置 **SQLite** 持久化的异步 `StorageAdapter`（Schema v3）。
 
 ---
 
-## 0. `UnApp → PA → 轻应用（PApp）` 双主体交互范式
+## 0. 个人助手（`PA`）与 OpenUI 自适应交互画布
 
 | 层级 | 职责定位 | 生命周期与隔离边界 |
 | --- | --- | --- |
-| **`UnApp`** | 统一宿主运行时与本地优先个人工作台 | 托管不可变安全内核、服务插件宿主、受管 MCP Host 与分区 SQLite 存储 |
-| **`PA`** | 最外侧导航轨中的个人助手（Personal Agent） | 按 `paId` 严格隔离各自的轻应用、记忆、头像、暂停/恢复状态与偏好 |
-| **轻应用（`PApp`）** | 由用户与 PA 共同操作的个人助手轻应用（Personal Agent App） | 支持 0ms 乐观实时构建舞台、同后端双层并发隔离、场景速选 Bento 与可视化参数/多维评分卡、沉浸式详情/路线/正文/对比二级页面、双向 `pappState` + 声明式 `pappActions`、跨阶段形态演进、永久快照与 PA 自动快照、分叉、左右分屏、独立 `.html` 分享及右键菜单 + 强制删除确认 |
+| **`UnApp`** | 统一宿主运行时与本地优先个人工作台 | 托管不可变安全内核、服务插件宿主、受管 MCP Host 与分区 SQLite 存储（Schema v3） |
+| **`PA`** | 最外侧导航轨中的个人助手（Personal Agent） | 按 `paId` 严格隔离各自的任务记录、记忆、头像、暂停/恢复状态与偏好 |
+| **自适应画布（`CanvasTask`）** | 基于 OpenUI Lang 1.0 或直出 Markdown 的交互画布 | 遵循**最小充分界面**：纯文本足够时直出清爽 Markdown；需要决策或操作时流式生长 **叙事层 / 视觉决策层**（`ScenarioPicks`、`ComparisonArena`、`SpatialMap`、`Chart`、`DataTable`、`Timeline`）与 **可编辑状态层**（`Checklist`、`DraftEditor`、响应式 `$var` 控件），支持多轮 `mergeStatements` 增量演进、独立详情/对比/路线/阅读子页、同后端双层并发、单列表置顶、历史会话回看、可选快照/分叉、左右分屏、独立 `.html` 分享及带 5 秒撤销的安全删除 |
 
-在**双主体交互式轻应用**闭环中，用户以零 Token 延迟直接完成筛选、排序、收藏、地图路线与详情抽屉浏览；`surfaceContext` 则将有界脱敏的 `pappState` 同步给 PA，使后续自然语言指令可通过声明式 `pappActions` 直接联动操纵活的轻应用界面而不冲掉用户已有选择。
+在每项任务中，用户以零 Token 延迟直接操作维度排序、地图标点、待办勾选、响应式滑块与二级详情/对比页；多轮追问自动携带精简的 `openuiContext` / `surfaceContext`，让 PA 通过 `mergeStatements` 就地增量更新画布而不冲掉用户已有交互状态。
 
 ---
 
@@ -112,22 +112,22 @@ UnApp 通过四级渐进阶梯响应用户意图——能本地瞬时完成绝�
 | `BrowserStorageAdapter` | `src/storage/browser.ts` | 同步 `localStorage` 离线/回退适配器，100% 兼容纯浏览器模式与单元测试。 |
 | `ServerStorageAdapter` | `src/storage/server.ts` | 回环 `/api/workspace/*` 客户端，具备写入序列化与乐观锁校验（`expectedVersion`），遇到 `404` 或网络异常平滑回退浏览器存储。 |
 
-### 服务端 SQLite 工作区库与 Schema v2 同步（`bridge/workspaceDb.ts`、`src/storage/index.ts`）
+### 服务端 SQLite 工作区库与 Schema v3 同步（`bridge/workspaceDb.ts`、`src/storage/index.ts`）
 - **驱动**：Node.js 24 内置 `node:sqlite`（`DatabaseSync`），与示例日历 SQLite 库完全独立。
 - **默认路径**：`~/.local/share/unapp/workspace.sqlite`（测试或独立部署可通过 `UNAPP_WORKSPACE_DB=/path/to/file.sqlite` 隔离；macOS LaunchAgent 默认固定至 `~/.config/unapp/workspace.sqlite`）。
-- **分区主键**：**`(scope_id, pa_id, workspace_key)`** — 严格按作用域、PA 与工作区键隔离轻应用、Pinned 视图、快照、记录、场景、`uiChoices`、`datasets` 与 `harness_json`。
-- **Workspace Schema v2（`UNAPP_WORKSPACE_SCHEMA_VERSION = 2`）**：全新配置与重置工作区均从零样板任务的纯净欢迎页启动（`blankWorkspace()`）；`boot()` 与 `WorkspaceDatabase.readState()` 会自动识别不兼容的旧版数据并干净重置为 v2 空态。
+- **分区主键**：**`(scope_id, pa_id, workspace_key)`** — 严格按作用域、PA 与工作区键隔离任务、置顶项、快照、记录、场景、`uiChoices`、`datasets` 与 `harness_json`。
+- **Workspace Schema v3（`UNAPP_WORKSPACE_SCHEMA_VERSION = 3`）**：全新配置与重置工作区均从零样板任务的纯净欢迎页启动（`blankWorkspace()`）；`boot()` 与 `WorkspaceDatabase.readState()` 会自动识别不兼容的旧版数据并干净重置为 v3 空态。
 - **服务端权威水合与脏检查去重自动保存**：启动时（`StorageController.connectAndHydrate()`），若服务端 SQLite 已存在有效分区快照（`exists === true && version > 0`），新打开的浏览器上下文以服务端数据为权威来源，绝不反向覆盖已有记录；写入前通过规范摘要（`computeSaveDigest`）比对，内容无变化时自动跳过冗余的 `PUT /api/workspace/state` 写入。
 - **乐观并发控制**：`PUT /api/workspace/state` 在 `BEGIN IMMEDIATE` 事务中校验 `expectedVersion`，版本冲突返回 HTTP `409 Conflict` 与 `{ error: "conflict", currentVersion, updatedAt, state }`。
 - **HTTP 接口**：
   - `GET /api/workspace/status` — 健康与启用状态检查（`200 OK`）
-  - `GET /api/workspace/state` — 读取分区 v2 快照、`uiChoices`、`datasets`、`harness` 与 `version`
+  - `GET /api/workspace/state` — 读取分区 v3 快照、`uiChoices`、`datasets`、`harness` 与 `version`
   - `PUT /api/workspace/state` — 乐观锁写入（`200 OK` 或 `409 Conflict`）
   - `DELETE /api/workspace/state` — 彻底清理已删除 PA 的分区工作区状态
   - `POST /api/workspace/mode` — 切换当前作用域的 SQLite 持久化模式
 
 ### 持久化范围与密钥红线
-- **写入 SQLite**：PA 分区下的 v2 工作区状态（轻应用、Pinned 视图、快照、记录、场景、数据集）、`uiChoices` 与可选 `harness` 账本。
+- **写入 SQLite**：PA 分区下的 v3 工作区状态（任务、置顶项、快照、记录、场景、数据集）、`uiChoices` 与可选 `harness` 账本。
 - **本地按需重建**：易失缓存（`templates.2`、`semantic.1`）仅保留在本地并按需重建。
 - **严禁写入 SQLite**：OAuth 令牌、Cookie、API Key、MCP 临时授权状态、写预览一次性 token、纯内存附件以及 `sessionStorage` 临时发送队列（`outbox.1`、`preparing.1`）。
 
@@ -144,14 +144,14 @@ UnApp 通过四级渐进阶梯响应用户意图——能本地瞬时完成绝�
 | `src/extensions/` | `ExtensionRegistry` 与三大内置扩展（`soul`、`multi-pa`、`harness-evolution`）。 |
 | `src/harness/` | 声明式 L1/L2 `HarnessSurfaceSpec`、不可变安全内核、结构轨迹缓冲与离线 Shadow Replay 账本。 |
 | `src/StudioView.tsx`、`src/StudioDailyViews.tsx`、`src/StudioOverlays.tsx`、`src/AppDrilldownViews.tsx` | 核心可塑性微应用渲染器、懒加载高频骨架（`schedule`/`doc`/`chart`）、Radix 受控覆盖层与 0-Token 多级页面下钻视图（商品/资讯/邮件）。 |
-| `src/CrossAppBriefing.tsx`、`src/PAppComponentBlocks.tsx`、`src/pappMedia.ts`、`src/CrossAppMapCanvas.tsx`、`src/mapLabelLayout.ts`、`src/CrossAppBriefingScreens.tsx`、`src/pappRouter.ts`、`src/PAppRouteBar.tsx`、`src/leafletMap.ts` | 「问题回答优先」双主体交互式轻应用简报画布、懒加载 8 类视觉组件模板库（每次聚焦 1–3 块，零门户筛选控制台与卡片按钮排）+ 5 套场景色彩主题 + 5 种布局拓扑、宁缺毋滥的同源/跨源签名图片解析器（无图或弱图 `0px` 收起，零占位插画）、四向地图标签碰撞避让与触控板/移动端双指放缩地图 Hook、独立全画布子页（`detail`/`route`/`reader`/`compare`）以及统一轻应用内部后退/前进路由器。 |
-| `src/PAppBuildingStage.tsx`、`src/PAppTimelineRail.tsx`、`src/pappEvolution.ts`、`src/evolutionGate.ts`、`src/SidebarContextMenus.tsx` | 0ms 乐观实时构建舞台、桌面端右侧交互与彩色快照时间轴、跨阶段形态重构、三门控使用频次自演化策略与统一轻应用/`PA` 右键快捷菜单。 |
+| `src/openui/*`、`src/pappMedia.ts`、`src/mapLabelLayout.ts`、`src/pappRouter.ts`、`src/PAppRouteBar.tsx`、`src/leafletMap.ts` | 统一 OpenUI Lang 1.0 自适应交互画布（`OpenUICanvas.tsx`、同构 `spec.ts`、流式 `runtime.ts` 与 `mergeStatements`、三层 `library.tsx`、纯 SVG `ChartSvg.tsx`、`ComparisonArenaView.tsx`、四向防重叠标签与双指捏合放缩 `SpatialMapView.tsx` 及独立 `detail`/`compare`/`route`/`reader` 子页）、安全 `/api/media/image` 解析器以及统一画布内部后退/前进路由器。 |
+| `src/PAppBuildingStage.tsx`、`src/PAppTimelineRail.tsx`、`src/pappEvolution.ts`、`src/evolutionGate.ts`、`src/SidebarContextMenus.tsx` | 0ms 乐观实时构建舞台、桌面端右侧交互与彩色快照时间轴、跨阶段形态演进、三门控使用频次自演化策略与统一侧栏及 `PA` 右键快捷菜单。 |
 | `src/checkpoints.ts`、`src/BookmarkHistoryModal.tsx`、`src/shareSnapshot.ts`、`src/ServiceStorePanel.tsx`、`src/AgentUsagePanel.tsx`、`src/ErrorBoundary.tsx` | 有界检查点、纯快照与 PA 自动快照管理、多粒度分叉（Fork）、懒加载独立可交互 `.html` 分享导出、7 大类服务市场界面、实时订阅用量与额度看板及双语错误边界（配合 `src/main.tsx` 中的 `vite:preloadError` 热更新分块恢复）。 |
-| `src/attachments.ts`、`src/surfaceContext.ts`、`src/pinnedRefresh.ts` | 纯内存多模态附件、有界活跃界面上下文（`pappState`）与可见性门控 Pinned 后台刷新。 |
-| `bridge/servicePlugins.ts`、`bridge/pluginDrivers/`、`bridge/crossAppResearch.ts`、`bridge/agentUsage.ts`、`bridge/promptOptimizer.ts` | 7 大类 26+ 服务插件宿主与驱动（检索、购物、出行、纯 TLS 只读 IMAP、正文阅读）、多跳跨应用调研策展引擎、只读订阅额度探测与 `0600` 用量账本、Prefix-Stable 省 Token 引擎。 |
-| `bridge/providers/`、`bridge/sandboxRunner.ts`、`bridge/codexAppServer.ts`、`bridge/acp*.ts`、`bridge/sessionContext.ts` | 统一 Agent 注册表（`catalog.ts`）、共享只读子进程沙箱（`sandboxRunner.ts`）、轻应用级热会话复用与无感重水合（`codexAppServer.ts`、`acp.ts`、`sessionContext.ts`）、`AcpLaunchSpec` + `AcpDialect`（`acpDialect.ts`、`acpRegistry.ts`）、独立 `ag-ui`（`agUi.ts`）、`openaiCompatible.ts`、`demoStream.ts` 与高韧性 Markdown/JSON 解析（`streamOps.ts`）。 |
+| `src/attachments.ts`、`src/surfaceContext.ts`、`src/pinnedRefresh.ts` | 纯内存多模态附件、有界活跃界面上下文与可见性门控 Pinned 后台刷新。 |
+| `bridge/openuiPrompt.ts`、`bridge/servicePlugins.ts`、`bridge/pluginDrivers/`、`bridge/crossAppResearch.ts`、`bridge/agentUsage.ts`、`bridge/promptOptimizer.ts` | 前缀缓存稳定的 OpenUI Lang 1.0 系统提示与续写构造器、7 大类 26+ 服务插件宿主与驱动、高速纯证据跨应用检索资料汇总及只读订阅额度探测与 `0600` 用量账本。 |
+| `bridge/providers/`、`bridge/sandboxRunner.ts`、`bridge/codexAppServer.ts`、`bridge/acp*.ts`、`bridge/sessionContext.ts` | 统一 Agent 注册表（`catalog.ts`）、共享只读子进程沙箱（`sandboxRunner.ts`）、任务级热会话复用与无感重水合（`codexAppServer.ts`、`acp.ts`、`sessionContext.ts`）、`AcpLaunchSpec` + `AcpDialect`（`acpDialect.ts`、`acpRegistry.ts`）、独立 `ag-ui`（`agUi.ts`）、`openaiCompatible.ts`、`demoStream.ts` 与实时 `text_delta` / Op 流式解析（`streamOps.ts`）。 |
 | `bridge/host.ts`、`bridge/localFiles.ts`、`bridge/githubMcp.ts` | 受管 MCP Host、两阶段写确认门禁与 `local-files` / `github` 连接器。 |
-| `bridge/workspaceDb.ts`、`bridge/sessionVault.ts`、`bridge/accessAuth.ts`、`bridge/runtimeConfig.ts` | Schema v2 SQLite 持久化、AES-256-GCM 加密库、Fail-Closed 多端鉴权与 `0600` 运行时配置。 |
+| `bridge/workspaceDb.ts`、`bridge/sessionVault.ts`、`bridge/accessAuth.ts`、`bridge/runtimeConfig.ts` | Schema v3 SQLite 持久化、AES-256-GCM 加密库、Fail-Closed 多端鉴权与 `0600` 运行时配置。 |
 | `bridge/crossPlatformEnv.ts`、`bridge/mobileCompanion.ts`、`bridge/qrSvg.ts`、`bridge/desktopServer.ts` | 跨平台桌面 CLI `PATH` 补齐与局域网/Tailscale 地址发现、动态按需移动端伴侣服务与 SHA-256 设备会话、纯离线 SVG 二维码生成器以及独立桌面 HTTP 服务入口。 |
 | `desktop/`、`scripts/bundle-desktop-server.mjs`、`scripts/generate-desktop-icons.mjs` | 独立隔离的 Electron 桌面壳（`ai.unapp.desktop`）、`Attach-or-Spawn` 协调器、双端图标（`icon.icns`、`icon.ico`、托盘模板）以及 `esbuild` 桌面服务端预打包脚本。 |
 | `scripts/macos-service.mjs`、`deploy/` | 零硬编码路径 macOS LaunchAgent CLI 与模板，以及 Linux/WSL systemd 配置。 |

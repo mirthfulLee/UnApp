@@ -656,8 +656,8 @@ export function MobilePairingGate({
           </h1>
           <p>
             {local(
-              "Verify with your computer to sync all your assistants and PApps in real time.",
-              "验证并匹配你的电脑，即可实时同步全部个人助手与轻应用。",
+              "Verify with your computer to sync all your assistants and tasks in real time.",
+              "验证并匹配你的电脑，即可实时同步全部个人助手与任务。",
             )}
           </p>
         </div>

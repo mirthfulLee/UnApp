@@ -2,7 +2,7 @@
 
 [Back to README](../README.md) · [Docs Index](README.md) · [简体中文](DEPLOYMENT.zh-CN.md)
 
-This guide covers packaging and installing UnApp as a standalone desktop app on **macOS and Windows**, pairing mobile devices over LAN or Tailscale via **Mobile Companion**, persisting MCP & Google OAuth authorizations safely across restarts, enabling optional multi-device personal authentication, and configuring macOS LaunchAgent and live background refresh for Pinned PApps.
+This guide covers packaging and installing UnApp as a standalone desktop app on **macOS and Windows**, pairing mobile devices over LAN or Tailscale via **Mobile Companion**, persisting MCP & Google OAuth authorizations safely across restarts, enabling optional multi-device personal authentication, and configuring macOS LaunchAgent and live background refresh for pinned views.
 
 ---
 
@@ -34,13 +34,13 @@ npm run desktop:win
 - **Cross-Platform Data Directory**:
   - **macOS / Linux**: `~/.config/unapp/` (`workspace.sqlite`, `runtime.json`, `vault.enc.json`, `companion-devices.json`).
   - **Windows**: reuses `%USERPROFILE%\.config\unapp\` if it already exists; otherwise stores cleanly under `%APPDATA%\UnApp\`.
-- **Menu Bar / System Tray & Security**: Closing the window hides UnApp to the macOS Menu Bar / Dock or Windows System Tray so paired mobile devices stay connected; choose **Quit UnApp** (`⌘Q` / tray menu) to exit completely. The renderer enforces `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, native `.html` PApp snapshot download dialogs, and a strict `http:` / `https:` external-link whitelist.
+- **Menu Bar / System Tray & Security**: Closing the window hides UnApp to the macOS Menu Bar / Dock or Windows System Tray so paired mobile devices stay connected; choose **Quit UnApp** (`⌘Q` / tray menu) to exit completely. The renderer enforces `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, native `.html` snapshot download dialogs, and a strict `http:` / `https:` external-link whitelist.
 
 ---
 
 ## 2. Desktop Host + Mobile Companion Pairing & Sync
 
-UnApp supports using your Mac or Windows desktop app as the authoritative host while connecting your phone as a verified **Mobile Companion** over LAN Wi-Fi, Tailscale (`100.64.0.0/10`), or a custom reverse-proxy HTTPS domain — sharing the same PApps, SQLite state, and AI assistants in real time.
+UnApp supports using your Mac or Windows desktop app as the authoritative host while connecting your phone as a verified **Mobile Companion** over LAN Wi-Fi, Tailscale (`100.64.0.0/10`), or a custom reverse-proxy HTTPS domain — sharing the same tasks, SQLite state, and AI assistants in real time.
 
 ### How to Connect Your Phone
 1. Keep UnApp running on your Mac or Windows desktop.

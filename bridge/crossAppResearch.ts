@@ -1096,8 +1096,8 @@ export function formatCrossAppDossier(
   const lines: string[] = [];
   lines.push(
     lang === "zh"
-      ? "=== 跨应用实时检索资料（仅供后端综合提炼，请基于以下已验证事实直接生成高质感互动轻应用，切勿原样堆砌网页抓取文本或广告） ==="
-      : "=== Verified Cross-App Research Dossier (backend evidence only; synthesize crisp interactive PApp cards directly and NEVER paste raw web scrapes) ===",
+      ? "=== 跨应用实时检索资料（仅供后端综合提炼，请基于以下已验证事实直接生成高质感互动视图，切勿原样堆砌网页抓取文本或广告） ==="
+      : "=== Verified Cross-App Research Dossier (backend evidence only; synthesize crisp interactive cards directly and NEVER paste raw web scrapes) ===",
   );
 
   if (prefetched.anchor) {
@@ -2223,8 +2223,8 @@ export async function curatePAppWithProvider(
 
   opts.onProgress?.({
     stage: "synthesize",
-    label: "Synthesizing interactive PApp…",
-    labelZh: "正在生成结构化互动轻应用…",
+    label: "Synthesizing interactive view…",
+    labelZh: "正在生成结构化互动视图…",
     plugins: [provider.id],
   });
 

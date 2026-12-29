@@ -328,12 +328,12 @@ export function BookmarkHistoryModal({
             <p className="bmEmpty">
               {enableSnapshots
                 ? local(
-                    "Automatic history steps will appear here as this PApp evolves.",
-                    "随着轻应用演化，这里会自动记录最近 12 步轻量历史节点。",
+                    "Automatic history steps will appear here as this session evolves.",
+                    "随着多轮交互演进，这里会自动记录最近 12 步轻量历史节点。",
                   )
                 : local(
-                    "Historical turns will appear here as this PApp evolves.",
-                    "随着轻应用多轮对话演进，这里会自动记录各轮历史会话供随时预览。",
+                    "Historical turns will appear here as this session evolves.",
+                    "随着多轮对话演进，这里会自动记录各轮历史会话供随时预览。",
                   )}
             </p>
           ) : (

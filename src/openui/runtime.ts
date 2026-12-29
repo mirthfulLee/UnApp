@@ -430,7 +430,10 @@ export function commitCanvasToWorkspace(opts: {
   if (!opts.fresh && current?.kind === "canvas") {
     current.mode = opts.canvasCommit.mode;
     if (opts.canvasCommit.mode === "openui") {
-      current.openuiProgram = opts.canvasCommit.openuiProgram ?? "";
+      const incomingProgram = opts.canvasCommit.openuiProgram ?? "";
+      current.openuiProgram = current.openuiProgram
+        ? applyOpenUIPatch(current.openuiProgram, incomingProgram).program
+        : incomingProgram;
       delete current.markdown;
     } else {
       current.markdown = opts.canvasCommit.markdown ?? "";

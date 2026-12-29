@@ -9,7 +9,7 @@ import {
 } from "./checkpoints";
 import { canDeleteProfile } from "./identity";
 import { local, tr } from "./i18n";
-import { displayName, openHome } from "./workspace";
+import { defaultPin, displayName, openHome } from "./workspace";
 import { extensions } from "./extensions/index";
 import { storageController, type StorageControllerState } from "./storage/index";
 import {
@@ -243,6 +243,7 @@ export type AppOverlaysProps = {
     sourceTaskId: string,
     opts?: { checkpointId?: string; openInSplit?: boolean },
   ) => void;
+  handleShareTask: (targetTask: Task, snapshotName?: string) => Promise<void>;
   handleOpenInSplit: (
     target:
       | { kind: "task"; taskId: string }
@@ -342,6 +343,7 @@ export function AppOverlays({
   handleCloseSplit,
   handleOpenBookmark,
   handleForkTask,
+  handleShareTask,
   handleOpenInSplit,
   onRuntimeUpdated,
   readConversation,
@@ -805,9 +807,15 @@ export function AppOverlays({
                         if (sc) sc.pinned = false;
                       }
                     });
-                  } else {
+                  } else if (menuTask.kind === "mini" && menuTask.mcpConnector) {
                     setModalTaskId(menuTask.id);
                     show("pin");
+                  } else {
+                    update((n) => {
+                      const cur = n.tasks.find((x) => x.id === menuTask.id);
+                      if (cur)
+                        cur.pin = { ...defaultPin(cur), pinnedAt: Date.now() };
+                    });
                   }
                 }}
                 onRename={() => {
@@ -821,6 +829,7 @@ export function AppOverlays({
                 }}
                 onTranscript={() => readConversation(menuTask)}
                 onFork={() => handleForkTask(menuTask.id)}
+                onShare={() => void handleShareTask(menuTask)}
                 onOpenInSplit={() =>
                   handleOpenInSplit({ kind: "task", taskId: menuTask.id })
                 }

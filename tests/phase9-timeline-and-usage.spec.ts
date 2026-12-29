@@ -154,7 +154,7 @@ let scopeSeq = 0;
 async function openIsolatedHome(page: Page, prefix: string) {
   scopeSeq += 1;
   const scope = `${prefix}-${Date.now()}-${scopeSeq}`;
-  await page.goto(`${TEST_ORIGIN}/?storage=sqlite&scope=${scope}`);
+  await page.goto(`${TEST_ORIGIN}/?storage=sqlite&scope=${scope}&stream=off`);
   await expect(page.locator("[data-pa]")).toBeVisible({ timeout: 10_000 });
   return scope;
 }

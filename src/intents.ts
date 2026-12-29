@@ -211,7 +211,7 @@ export function context(
 }
 
 const CLARIFY_MSG = {
-  ambiguous: "可以再补充一点具体要求，我来继续帮你完善当前轻应用。",
+  ambiguous: "可以再补充一点具体要求，我来继续帮你完善当前内容。",
   time: "请说明日期、开始时间和时长。",
   unsupported: "暂时无法直接执行该操作，可以换个说法或继续追问。",
   confirm: "请在日程预览中确认或取消改动。",

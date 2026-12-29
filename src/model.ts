@@ -107,7 +107,12 @@ export type Task = (
   effort?: ReasoningEffort;
   localDir?: string;
   backendSession?: BackendSessionRef;
-  pin?: { kind: "app" | "task" | "view"; read?: string; refresh?: PinRefreshMeta };
+  pin?: {
+    kind: "app" | "task" | "view";
+    read?: string;
+    refresh?: PinRefreshMeta;
+    pinnedAt?: number;
+  };
   turns?: import("./transcript.ts").Turn[];
   intentKey?: string;
   intentSignature?: string;

@@ -213,7 +213,7 @@ test.describe("Phase 15 (R53+R54+R55+R56): Answer Markdown rendering, internal t
       return route.continue();
     });
 
-    await page.goto(`${ORIGIN}/?scope=phase15-${Date.now()}`);
+    await page.goto(`${ORIGIN}/?scope=phase15-${Date.now()}&stream=off`);
     await expect(page.locator("[data-pa]")).toBeVisible();
 
     // Switch to Simplified Chinese via Settings -> General, and verify Context Usage Ring is OFF by default
@@ -302,7 +302,14 @@ test.describe("Phase 15 (R53+R54+R55+R56): Answer Markdown rendering, internal t
     expect(capturedRequests[2].backendSession).toBeUndefined();
     await expect(ring).toHaveAttribute("data-context-ratio", "10");
 
-    // Fork the PApp -> forked child PApp MUST start at 0% (no backendSession) & allocate a brand-new sessionId!
+    // Enable opt-in Fork in Settings (Phase 20 progressive disclosure) before forking
+    await page.locator("[data-settings-trigger]").click();
+    const forkToggle = page.locator("[data-settings-enable-fork]");
+    await expect(forkToggle).toBeVisible();
+    await forkToggle.click();
+    await page.keyboard.press("Escape");
+
+    // Fork the task -> forked child MUST start at 0% (no backendSession) & allocate a brand-new sessionId!
     await page.locator("[data-surface-menu-trigger]").click();
     await page.locator("[data-surface-fork]").click();
     await expect(page.locator("[data-forked-from]")).toBeVisible();
@@ -311,8 +318,8 @@ test.describe("Phase 15 (R53+R54+R55+R56): Answer Markdown rendering, internal t
 
     await page.locator("[data-pa]").fill("术后恢复饮食注意什么？");
     await page.locator(".composer .send").click();
+    await expect.poll(() => capturedRequests.length).toBe(4);
     await expect(decision.locator(".verdict")).toContainText("术后复查建议");
-    expect(capturedRequests.length).toBe(4);
     expect(capturedRequests[3].backendSession).toBeUndefined();
     expect(capturedRequests[3].pappId).not.toBe(capturedRequests[2].pappId);
 

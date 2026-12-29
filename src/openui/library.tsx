@@ -18,7 +18,6 @@ import {
   ExternalLink,
   RotateCcw,
   Send,
-  Sparkles,
 } from "lucide-react";
 import { local } from "../i18n.ts";
 import { SafeMarkdown } from "../SafeMarkdown.tsx";
@@ -277,12 +276,6 @@ const CanvasComp = defineComponent({
               <h1 className="ouiCanvasTitle">{props.title}</h1>
               {props.subtitle && <p className="ouiCanvasSubtitle">{props.subtitle}</p>}
             </header>
-            {props.paNote && (
-              <div className="ouiPaNoteStrip" data-openui-pa-note="true">
-                <Sparkles size={14} className="ouiPaNoteIcon" />
-                <span>{props.paNote}</span>
-              </div>
-            )}
             <div className="ouiCanvasBody">
               {Array.isArray(props.children)
                 ? props.children.map((child, idx) => (

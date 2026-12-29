@@ -296,14 +296,14 @@ test.describe("Phase 20 (R71): Progressive Disclosure for Snapshots & Fork (Defa
     await page.locator("[data-snapshot-exit-preview]").click();
     await expect(page.locator("main")).toContainText("嘉里中心半日行程表");
 
-    // Sidebar right-click context menu: shows "历史会话…", zero fork & zero snapshot
+    // Sidebar right-click context menu: shows "历史会话", zero fork & zero snapshot
     const sidebarRow = page
-      .locator('[data-sidebar-section="recent"]')
+      .locator("[data-sidebar-row]")
       .filter({ hasText: "嘉里中心半日行程表" });
     await sidebarRow.click({ button: "right" });
     const ctxMenu = page.locator("[data-papp-context-menu]");
     await expect(ctxMenu).toBeVisible();
-    await expect(ctxMenu.locator("[data-papp-menu-snapshots]")).toHaveText("历史会话…");
+    await expect(ctxMenu.locator("[data-papp-menu-snapshots]")).toHaveText("历史会话");
     await expect(ctxMenu.locator("[data-papp-menu-fork]")).toHaveCount(0);
     await expect(ctxMenu).not.toContainText("快照");
     await expect(ctxMenu).not.toContainText("分叉");
@@ -315,7 +315,7 @@ test.describe("Phase 20 (R71): Progressive Disclosure for Snapshots & Fork (Defa
     await expect(cmdModal).toBeVisible();
     await expect(cmdModal.locator(".cmdSearch input")).toHaveAttribute(
       "placeholder",
-      "搜索命令和轻应用",
+      "搜索命令和记录",
     );
     await expect(cmdModal.locator('[data-cmd-id="bookmarks"]')).toContainText("历史会话");
     await expect(cmdModal.locator('[data-cmd-id="fork"]')).toHaveCount(0);
@@ -436,23 +436,23 @@ test.describe("Phase 20 (R71): Progressive Disclosure for Snapshots & Fork (Defa
     await previewCard.locator("[data-timeline-save-snapshot-btn]").click();
     await expect(tick0).toHaveAttribute("data-has-snapshot", "true");
 
-    // Top-right ⋯ menu now exposes "快照与历史" & "分叉此轻应用"
+    // Top-right ⋯ menu now exposes "快照与历史" & "分叉"
     await page.mouse.move(30, 30);
     await page.locator("[data-surface-menu-trigger]").click();
     const surfaceMenu = page.locator("[data-surface-menu]");
     await expect(surfaceMenu.locator("[data-surface-snapshot]")).toContainText("快照与历史");
-    await expect(surfaceMenu.locator("[data-surface-fork]")).toContainText("分叉此轻应用");
+    await expect(surfaceMenu.locator("[data-surface-fork]")).toContainText("分叉");
     await page.keyboard.press("Escape");
 
-    // Cmd+K now exposes snapshot search placeholder, "快照与历史", "分叉此轻应用", and saved snapshot jump item
+    // Cmd+K now exposes snapshot search placeholder, "快照与历史", "分叉", and saved snapshot jump item
     await page.getByRole("button", { name: "命令面板" }).click();
     const cmdModal = page.locator(".commandModal");
     await expect(cmdModal.locator(".cmdSearch input")).toHaveAttribute(
       "placeholder",
-      "搜索命令、轻应用和快照",
+      "搜索命令、记录和快照",
     );
     await expect(cmdModal.locator('[data-cmd-id="bookmarks"]')).toContainText("快照与历史");
-    await expect(cmdModal.locator('[data-cmd-id="fork"]')).toContainText("分叉此轻应用");
+    await expect(cmdModal.locator('[data-cmd-id="fork"]')).toContainText("分叉");
     await expect(cmdModal.locator('[data-cmd-id^="bookmark:"]')).toHaveCount(1);
     await page.keyboard.press("Escape");
 

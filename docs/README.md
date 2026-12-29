@@ -10,7 +10,7 @@ Welcome to the **UnApp** documentation hub. Active guides are maintained in Engl
 
 | Guide | Summary | 中文 |
 | --- | --- | --- |
-| [Workspace, Pins & Shortcuts](WORKSPACE.md) | Dual-Actor PApps, Snapshots & right-edge scrubber rail, Fork, Split View, standalone `.html` share, right-click menus, and keyboard shortcuts. | [工作区与快捷键](WORKSPACE.zh-CN.md) |
+| [Workspace, Pins & Shortcuts](WORKSPACE.md) | Verb-first workspace, single-list top-pinning, Session history & right-edge scrubber rail, opt-in Snapshots/Fork, Split View, standalone `.html` share, right-click menus, and keyboard shortcuts. | [工作区与快捷键](WORKSPACE.zh-CN.md) |
 | [Deployment, Vault & LaunchAgent](DEPLOYMENT.md) | AES-256-GCM restart-safe vault, LAN/Tailscale multi-device auth, live pinned refresh, and macOS LaunchAgent CLI. | [部署、加密库与常驻服务](DEPLOYMENT.zh-CN.md) |
 
 ---
@@ -19,11 +19,11 @@ Welcome to the **UnApp** documentation hub. Active guides are maintained in Engl
 
 | Guide | Summary | 中文 |
 | --- | --- | --- |
-| [Architecture Overview](ARCHITECTURE.md) | `UnApp → PA → PApp` paradigm, Core vs. Extensions boundary, Four-Level Resolution Ladder, AG-UI runtime, Schema v2 SQLite sync, and 5-minute codebase map. | [核心架构总览](ARCHITECTURE.zh-CN.md) |
+| [Architecture Overview](ARCHITECTURE.md) | Personal Agent (`PA`) & OpenUI Lang 1.0 adaptive canvas, Core vs. Extensions boundary, Minimum Sufficient UI, AG-UI runtime, Schema v3 SQLite sync, and 5-minute codebase map. | [核心架构总览](ARCHITECTURE.zh-CN.md) |
 | [Classic App Archetypes](ARCHETYPES.md) | Pure UI protocol, 8 versioned v1 archetypes (`progress`, `budget`, `inbox`, `board`, `explore`, `schedule`, `doc`, `chart`), `Archetype + Delta`, and drop-to-archetype routing. | [经典 App 骨架](ARCHETYPES.zh-CN.md) |
 | [Data-View Separation](DATASETS.md) | Four-layer separation (`ViewSpec`, `Dataset`, `DataBinding`, `ViewState`), independent hydration, local fault tolerance, and revoke-to-clear. | [数据与视图分离](DATASETS.zh-CN.md) |
 | [Streaming Op Patch & Unified Backends](STREAMING.md) | SSE Op Patch envelope, `DirtyStateTracker`, unified agent catalog (`ACP`, `codex app-server`, `claude`, `ag-ui`, `openai-compatible`), shared read-only sandbox, and lossless config migration. | [流式协议与统一后端架构](STREAMING.zh-CN.md) |
-| [Multi-View Navigation & Overlays](NAVIGATION.md) | Unified intra-PApp Back/Forward router (`⌘[`/`⌘]`), dedicated multi-page screens, declarative `navStack`, controlled Radix overlays, and dynamic slots. | [多视图导航与受控覆盖层](NAVIGATION.zh-CN.md) |
+| [Multi-View Navigation & Overlays](NAVIGATION.md) | Unified intra-canvas Back/Forward router (`⌘[`/`⌘]`), dedicated multi-page screens, declarative `navStack`, controlled Radix overlays, and dynamic slots. | [多视图导航与受控覆盖层](NAVIGATION.zh-CN.md) |
 | [Multi-Viewport Responsive Rendering](RESPONSIVE.md) | Desktop/Tablet/Mobile breakpoints, component adaptation matrix, zero-remount resize, per-viewport `uiChoices`, and `viewport` intent hints. | [多端自适应渲染](RESPONSIVE.zh-CN.md) |
 
 ---

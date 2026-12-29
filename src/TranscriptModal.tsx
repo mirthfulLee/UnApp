@@ -60,8 +60,8 @@ export function Transcript({
       {!turns.length && (
         <p>
           {local(
-            "No recorded conversation for this PApp.",
-            "此轻应用暂无对话记录。",
+            "No recorded conversation yet.",
+            "暂无对话记录。",
           )}
         </p>
       )}

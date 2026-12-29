@@ -2,7 +2,7 @@
 
 [返回 README](../README.zh-CN.md) · [文档索引](README.zh-CN.md) · [English](DEPLOYMENT.md)
 
-本文档说明如何将 UnApp 打包导出为 **macOS 与 Windows 可安装桌面应用**、如何通过**桌面主宿主 + 移动端验证配对**在局域网或 Tailscale 下跨端同步使用轻应用（PApp），以及如何配置加密授权持久化、可选多端轻量鉴权、Pinned 静默后台刷新与 macOS LaunchAgent 常驻服务。
+本文档说明如何将 UnApp 打包导出为 **macOS 与 Windows 可安装桌面应用**、如何通过**桌面主宿主 + 移动端验证配对**在局域网或 Tailscale 下跨端同步使用全部任务，以及如何配置加密授权持久化、可选多端轻量鉴权、置顶项静默后台刷新与 macOS LaunchAgent 常驻服务。
 
 ---
 
@@ -34,13 +34,13 @@ npm run desktop:win
 - **跨平台用户数据目录**：
   - **macOS / Linux**：默认 `~/.config/unapp/`（存放 `workspace.sqlite`、`runtime.json`、`vault.enc.json`、`companion-devices.json`）；
   - **Windows**：若 `%USERPROFILE%\.config\unapp\` 已存在则优先兼容复用，否则使用 `%APPDATA%\UnApp\`。
-- **菜单栏 / 系统托盘与安全加固**：点击主窗口关闭按钮时，应用默认隐藏至 macOS 菜单栏/Dock 或 Windows 系统托盘后台保活，确保已配对手机可随时连接同步；点击菜单中的 **彻底退出 / Quit UnApp**（或 `⌘Q`）才会完全关闭。渲染窗口强制启用 `contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`、原生 `.html` 轻应用快照保存对话框以及严格的 `http:` / `https:` 外链协议白名单。
+- **菜单栏 / 系统托盘与安全加固**：点击主窗口关闭按钮时，应用默认隐藏至 macOS 菜单栏/Dock 或 Windows 系统托盘后台保活，确保已配对手机可随时连接同步；点击菜单中的 **彻底退出 / Quit UnApp**（或 `⌘Q`）才会完全关闭。渲染窗口强制启用 `contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`、原生 `.html` 独立分享页保存对话框以及严格的 `http:` / `https:` 外链协议白名单。
 
 ---
 
 ## 2. 桌面主宿主（Mac / Windows）+ 移动端伴侣配对同步
 
-你可以将 Mac 或 Windows 桌面版作为权威主宿主运行，并通过局域网 Wi-Fi、Tailscale（`100.64.0.0/10`）或自定义 HTTPS 反向代理域名安全连接手机端，在移动端随时查看、操作并同步全部轻应用与 AI 助手。
+你可以将 Mac 或 Windows 桌面版作为权威主宿主运行，并通过局域网 Wi-Fi、Tailscale（`100.64.0.0/10`）或自定义 HTTPS 反向代理域名安全连接手机端，在移动端随时查看、操作并同步全部任务与 AI 助手。
 
 ### 手机端连接步骤
 1. 在 Mac 或 Windows 上保持 UnApp 桌面版运行（最小化至托盘/菜单栏亦可）。
@@ -52,7 +52,7 @@ npm run desktop:win
    - **可选远程连接密钥**：设置至少 8 位的专属远程连接密钥，方便在外出或异地无人值守时通过域名安全直连电脑。
 4. 在手机端任选以下方式接入：
    - **扫码或直接访问**：用手机相机扫描离线生成的 SVG 二维码，或在手机浏览器打开 `http://<桌面IP>:<端口>`；
-   - **主动填写桌面连接链接（多桌面档案切换）**：在移动端配对页或 **设置 → 移动端连接 → 添加 / 切换桌面链接** 中直接输入自然格式地址（`unapp.example.com`、`https://unapp.example.com`、`mac.tailnet.ts.net:4218`、`<桌面IP>:4218`、IPv6 `[fd7a:115c::1]:4218` 或完整 `?pair=...` 配对链接）并点击 **检测**。已连接的电脑会自动保存为桌面档案，随时一键切换且严格重置同步游标，绝不产生跨主机轻应用串写污染。
+   - **主动填写桌面连接链接（多桌面档案切换）**：在移动端配对页或 **设置 → 移动端连接 → 添加 / 切换桌面链接** 中直接输入自然格式地址（`unapp.example.com`、`https://unapp.example.com`、`mac.tailnet.ts.net:4218`、`<桌面IP>:4218`、IPv6 `[fd7a:115c::1]:4218` 或完整 `?pair=...` 配对链接）并点击 **检测**。已连接的电脑会自动保存为桌面档案，随时一键切换且严格重置同步游标，绝不产生跨主机数据串写污染。
 5. 可选：在 iOS Safari 或 Android Chrome 中点击 **添加到主屏幕**（内置 `public/manifest.webmanifest` 与高清图标），获得近似原生 App 的全屏体验。
 
 ### 三层连接匹配验证与安全协议说明
@@ -112,7 +112,7 @@ npx vite preview --host 0.0.0.0 --port 4217 --strictPort
 
 ---
 
-## 5. Pinned 轻应用后台静默刷新与未读变化角标
+## 5. 置顶视图后台静默刷新与未读变化角标
 
 所有已固定（Pin）且绑定只读 MCP 连接器（`local-files`、`github`）的微应用均支持按需静默刷新（`src/pinnedRefresh.ts`）：
 

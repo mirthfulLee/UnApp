@@ -73,13 +73,13 @@ test.describe("Stage 11A Consolidation & Live Dogfooding Bugfixes", () => {
       page.locator('[data-settings-tab-btn="personalization"]'),
     ).toHaveAttribute("aria-selected", "true");
 
-    // Switch to AI Assistants -> updated PApp copy
+    // Switch to AI Assistants -> verb-first copy
     await page.locator('[data-settings-tab-btn="agents"]').click();
     await expect(
       page.locator('.settingsTabBtn[aria-selected="true"]'),
     ).toHaveCount(1);
     await expect(page.locator("[data-settings-panel]")).toContainText(
-      /Default assistant for new PApps|新建轻应用的默认助手/,
+      /Default assistant for new tasks|新建时的默认助手/,
     );
 
     // 5. Switch to Service Market tab -> renders 26 plugins cleanly with ZERO crash & ZERO legacy views

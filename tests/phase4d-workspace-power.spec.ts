@@ -152,7 +152,7 @@ test.describe("Phase 4D: Named Bookmarks, Fork, Split View & Standalone Interact
       window.localStorage.setItem("personal-agent.enable-fork.1", "1");
     });
     await page.setViewportSize({ width: 1440, height: 920 });
-    await page.goto(`${ORIGIN}/?scope=phase4d-${Date.now()}`);
+    await page.goto(`${ORIGIN}/?scope=phase4d-${Date.now()}&stream=off`);
     await expect(page.locator("[data-pa]")).toBeVisible();
 
     // 1. Create a Studio view ("Gadget Shortlist") & add two records

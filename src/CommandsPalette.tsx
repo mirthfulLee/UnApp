@@ -56,7 +56,7 @@ export function Commands({
             role="combobox"
             placeholder={getCommandPaletteSearchPlaceholder(enableSnapshots)}
             aria-expanded="true"
-            aria-label={local("Search commands and PApps", "搜索命令和轻应用")}
+            aria-label={local("Search commands and items", "搜索命令和记录")}
             aria-controls="actions"
             aria-activedescendant={current ? "cmd-" + index : undefined}
             value={query}

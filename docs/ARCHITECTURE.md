@@ -2,19 +2,19 @@
 
 [Back to README](../README.md) · [Docs Index](README.md) · [简体中文](ARCHITECTURE.zh-CN.md)
 
-UnApp is structured around the **`UnApp → PA → PApp`** conceptual triad — **UnApp** (the unified host runtime) hosts isolated **PA**s (Personal Agents), and each PA generates and co-operates **PApps** (*Personal Agent Apps*) alongside the user. Underneath, UnApp is a minimal, zero-telemetry **MIT-licensed Core runtime** paired with pluggable **Extensions**, a lightweight React **AG-UI runtime**, a multi-provider streaming bridge, a host-enforced **MCP Host**, an AES-256-GCM **Encrypted Session Vault**, and an async **StorageAdapter** backed by browser storage or Node 24's built-in **SQLite** database.
+UnApp is an intent-first **Personal Agent (`PA`)** workspace paired with an adaptive interactive canvas powered by **OpenUI Lang 1.0** (`thesysdev/openui`, MIT) and the **Minimum Sufficient UI** principle. Underneath, UnApp is a minimal, zero-telemetry **MIT-licensed Core runtime** paired with pluggable **Extensions**, a lightweight React **AG-UI runtime**, a multi-provider streaming bridge, a host-enforced **MCP Host**, an AES-256-GCM **Encrypted Session Vault**, and an async **StorageAdapter** backed by browser storage or Node 24's built-in **SQLite** database (Schema v3).
 
 ---
 
-## 0. The `UnApp → PA → PApp` Dual-Actor Paradigm
+## 0. Personal Agent (`PA`) & OpenUI Adaptive Canvas
 
 | Layer | Role | Lifecycle & Isolation |
 | --- | --- | --- |
-| **`UnApp`** | Unified host runtime & local-first workspace | Owns the security kernel, service plugins, managed MCP host, and partitioned SQLite storage |
-| **`PA`** | Personal Agent in the outer rail | Isolated per `paId` partition with independent PApps, memory, avatar, pause/resume state, and preferences |
-| **`PApp`** | Personal Agent App generated & co-operated by both User and PA | Answer-first progressive interactive micro-app (Scenario Quick-Picks Bento, visual comparison cards with quantitative specs & multi-dimension score bars, full-stage Detail/Route/Reader/Compare screens) with 0ms concurrent live building stage, two-tier same-backend multi-PApp concurrency, bi-directional `pappState` + declarative `pappActions`, dual-mode multi-turn morphing, permanent Snapshots & PA auto-snapshots, fork, split view, standalone `.html` share, and right-click context menus with confirmed deletion |
+| **`UnApp`** | Unified host runtime & local-first personal workspace | Owns the security kernel, service plugins, managed MCP host, and partitioned SQLite storage (Schema v3) |
+| **`PA`** | Personal Agent in the outer rail | Isolated per `paId` partition with independent tasks, memory, avatar, pause/resume state, and preferences |
+| **Adaptive Canvas (`CanvasTask`)** | Intent-matched interactive canvas rendered via OpenUI Lang 1.0 or direct Markdown | Applies **Minimum Sufficient UI**: clean direct Markdown when text/code suffices; streaming OpenUI Lang components across **Narrative**, **Visual Decision** (`ScenarioPicks`, `ComparisonArena`, `SpatialMap`, `Chart`, `DataTable`, `Timeline`), and **Editable/Stateful** (`Checklist`, `DraftEditor`, reactive `$var` controls) layers with multi-turn `mergeStatements` diffs, secondary Detail/Compare/Route/Reader screens, two-tier same-backend concurrency, single-list top-pinning, session history preview, opt-in Snapshots/Fork, split view, standalone `.html` share, and confirmed deletion with 5-second Undo |
 
-In the **Dual-Actor Interactive PApp** loop, the user directly manipulates filters, sort order, shortlists, map routes, and detail drawers at zero token cost, while `surfaceContext` projects a bounded, sanitized `pappState` to the PA so follow-up prompts can issue declarative `pappActions` that actuate the live PApp without overwriting user selections.
+In every task, you interact directly with filters, dimension sort pills, map pins, checklists, reactive sliders, and secondary detail/compare views at zero token cost, while follow-up prompts send bounded `openuiContext` / `surfaceContext` so your PA updates the live canvas incrementally via `mergeStatements` without wiping user state.
 
 ---
 
@@ -112,22 +112,22 @@ Server-side bridge modules in `bridge/` run behind loopback and optional multi-d
 | `BrowserStorageAdapter` | `src/storage/browser.ts` | Synchronous `localStorage` fallback/offline adapter; preserves 100% compatibility with browser-only usage and unit tests. |
 | `ServerStorageAdapter` | `src/storage/server.ts` | Loopback `/api/workspace/*` client with serialized writes, optimistic concurrency (`expectedVersion`), and graceful fallback to `BrowserStorageAdapter` on `404` or network errors. |
 
-### Server SQLite Database & Schema v2 Sync (`bridge/workspaceDb.ts`, `src/storage/index.ts`)
+### Server SQLite Database & Schema v3 Sync (`bridge/workspaceDb.ts`, `src/storage/index.ts`)
 - **Driver**: Node.js 24 built-in `node:sqlite` (`DatabaseSync`), independent from the sample MCP calendar database.
 - **Default path**: `~/.local/share/unapp/workspace.sqlite` (override with `UNAPP_WORKSPACE_DB=/path/to/file.sqlite` for isolated tests or deployments; macOS LaunchAgent pins `~/.config/unapp/workspace.sqlite`).
-- **Partition primary key**: **`(scope_id, pa_id, workspace_key)`** — isolates PApps, Pinned views, records, legacy scenes, `uiChoices`, `datasets`, and `harness_json` across scopes and PAs.
-- **Workspace Schema v2 (`UNAPP_WORKSPACE_SCHEMA_VERSION = 2`)**: Fresh profiles and workspace resets start on a clean, zero-task Welcome Screen (`blankWorkspace()`). Both `boot()` and `WorkspaceDatabase.readState()` detect incompatible pre-v2 workspace records and cleanly reset them to empty v2.
+- **Partition primary key**: **`(scope_id, pa_id, workspace_key)`** — isolates tasks, pinned items, records, legacy scenes, `uiChoices`, `datasets`, and `harness_json` across scopes and PAs.
+- **Workspace Schema v3 (`UNAPP_WORKSPACE_SCHEMA_VERSION = 3`)**: Fresh profiles and workspace resets start on a clean, zero-task Welcome Screen (`blankWorkspace()`). Both `boot()` and `WorkspaceDatabase.readState()` detect incompatible pre-v3 workspace records and cleanly reset them to empty v3.
 - **Server-Authoritative Hydration & Dirty-Check Auto-Save**: On startup (`StorageController.connectAndHydrate()`), if SQLite holds a valid persisted partition (`exists === true && version > 0`) for an unhydrated session, server state is authoritative so fresh browser contexts never overwrite server data. Canonical digest deduplication (`computeSaveDigest`) skips redundant `PUT /api/workspace/state` writes when serialized payloads are unchanged.
 - **Optimistic Concurrency Control**: `PUT /api/workspace/state` checks `expectedVersion` inside a `BEGIN IMMEDIATE` transaction; mismatches return HTTP `409 Conflict` with `{ error: "conflict", currentVersion, updatedAt, state }`.
 - **HTTP Endpoints**:
   - `GET /api/workspace/status` — health & activation status (`200 OK`)
-  - `GET /api/workspace/state` — read partitioned v2 snapshot, `uiChoices`, `datasets`, `harness`, `version`
+  - `GET /api/workspace/state` — read partitioned v3 snapshot, `uiChoices`, `datasets`, `harness`, `version`
   - `PUT /api/workspace/state` — optimistic-locked write (`200 OK` or `409 Conflict`)
   - `DELETE /api/workspace/state` — remove a deleted PA's partitioned workspace state
   - `POST /api/workspace/mode` — toggle SQLite persistence per scope
 
 ### Secret & Transient Data Redline
-- **Persisted in SQLite**: PA-scoped v2 workspace state (PApps, Pinned views, snapshots, records, scenes, datasets), `uiChoices`, and optional `harness` ledger.
+- **Persisted in SQLite**: PA-scoped v3 workspace state (tasks, pinned items, snapshots, records, scenes, datasets), `uiChoices`, and optional `harness` ledger.
 - **Rebuilt locally**: volatile caches (`templates.2`, `semantic.1`) remain local and rebuild on demand.
 - **Strictly forbidden (never written to SQLite)**: OAuth tokens, cookies, API keys, MCP temporary grants, one-time write preview tokens, memory-only attachments, and `sessionStorage` transient queues (`outbox.1`, `preparing.1`).
 
@@ -144,14 +144,14 @@ Server-side bridge modules in `bridge/` run behind loopback and optional multi-d
 | `src/extensions/` | `ExtensionRegistry` plus built-in `soul`, `multi-pa`, and `harness-evolution` extensions. |
 | `src/harness/` | Declarative L1/L2 `HarnessSurfaceSpec`, Immutable Security Kernel, structural trace buffer, and offline Shadow Replay ledger. |
 | `src/StudioView.tsx`, `src/StudioDailyViews.tsx`, `src/StudioOverlays.tsx`, `src/AppDrilldownViews.tsx` | Core malleable micro-app renderer, lazy daily archetypes (`schedule`/`doc`/`chart`), Radix overlays, and zero-token native multi-level drill-down views (`shop`/`web`/`mail`). |
-| `src/CrossAppBriefing.tsx`, `src/PAppComponentBlocks.tsx`, `src/pappMedia.ts`, `src/CrossAppMapCanvas.tsx`, `src/mapLabelLayout.ts`, `src/CrossAppBriefingScreens.tsx`, `src/pappRouter.ts`, `src/PAppRouteBar.tsx`, `src/leafletMap.ts` | Dual-Actor interactive `PApp` briefing surface, lazy-loaded 8-block visual component library + 5 mood palettes + 5 topologies + 8 SVG motif covers, cross-origin signed media URL resolver, deterministic 4-way map label collision avoidance & trackpad/touch pinch-zoom Leaflet hook, dedicated full-stage sub-screens (`detail`/`route`/`reader`/`compare`), and unified intra-`PApp` Back/Forward router. |
-| `src/PAppBuildingStage.tsx`, `src/PAppTimelineRail.tsx`, `src/pappEvolution.ts`, `src/evolutionGate.ts`, `src/SidebarContextMenus.tsx` | 0ms optimistic live building stage, desktop right-edge turn & color-coded Snapshot scrubber rail, cross-phase morphing, 3-gate usage-frequency self-evolution policy, and unified `PApp`/`PA` right-click context menus. |
+| `src/openui/*`, `src/pappMedia.ts`, `src/mapLabelLayout.ts`, `src/pappRouter.ts`, `src/PAppRouteBar.tsx`, `src/leafletMap.ts` | Unified OpenUI Lang 1.0 adaptive canvas (`OpenUICanvas.tsx`, isomorphic `spec.ts`, streaming `runtime.ts` + `mergeStatements`, 3-layer `library.tsx`, pure-SVG `ChartSvg.tsx`, `ComparisonArenaView.tsx`, collision-avoiding pinch-zoom `SpatialMapView.tsx`, and Secondary `detail`/`compare`/`route`/`reader` screens), safe `/api/media/image` resolver, and unified intra-canvas Back/Forward router. |
+| `src/PAppBuildingStage.tsx`, `src/PAppTimelineRail.tsx`, `src/pappEvolution.ts`, `src/evolutionGate.ts`, `src/SidebarContextMenus.tsx` | 0ms optimistic live building stage, desktop right-edge turn & color-coded Snapshot scrubber rail, cross-phase morphing, 3-gate usage-frequency self-evolution policy, and unified sidebar & `PA` right-click context menus. |
 | `src/checkpoints.ts`, `src/BookmarkHistoryModal.tsx`, `src/shareSnapshot.ts`, `src/ServiceStorePanel.tsx`, `src/AgentUsagePanel.tsx`, `src/ErrorBoundary.tsx` | Bounded checkpoints, pure Snapshot & PA auto-snapshot manager, multi-granularity Fork, lazy standalone `.html` share exporter, 7-category Service Market UI, live subscription Usage & Quota dashboard, and inline bilingual error boundaries (paired with `vite:preloadError` recovery in `src/main.tsx`). |
-| `src/attachments.ts`, `src/surfaceContext.ts`, `src/pinnedRefresh.ts` | Memory-only multimodal attachments, bounded active surface context (`pappState`), and visibility-gated pinned refresh. |
-| `bridge/servicePlugins.ts`, `bridge/pluginDrivers/`, `bridge/crossAppResearch.ts`, `bridge/agentUsage.ts`, `bridge/promptOptimizer.ts` | 7-category 26+ service plugin host & drivers (search, shopping, travel, pure TLS read-only IMAP, HTML reader), multi-hop cross-app research & curation pipeline, read-only subscription quota probes & `0600` usage ledger, and prefix-stable prompt optimizer. |
-| `bridge/providers/`, `bridge/sandboxRunner.ts`, `bridge/codexAppServer.ts`, `bridge/acp*.ts`, `bridge/sessionContext.ts` | Unified agent catalog (`catalog.ts`), shared read-only subprocess sandbox (`sandboxRunner.ts`), per-PApp warm session pools & graceful re-hydration (`codexAppServer.ts`, `acp.ts`, `sessionContext.ts`), `AcpLaunchSpec` + `AcpDialect` (`acpDialect.ts`, `acpRegistry.ts`), standalone `ag-ui` (`agUi.ts`), `openaiCompatible.ts`, `demoStream.ts`, and resilient Markdown/JSON coercion (`streamOps.ts`). |
+| `src/attachments.ts`, `src/surfaceContext.ts`, `src/pinnedRefresh.ts` | Memory-only multimodal attachments, bounded active surface context, and visibility-gated pinned refresh. |
+| `bridge/openuiPrompt.ts`, `bridge/servicePlugins.ts`, `bridge/pluginDrivers/`, `bridge/crossAppResearch.ts`, `bridge/agentUsage.ts`, `bridge/promptOptimizer.ts` | Prefix-cache-stable OpenUI Lang 1.0 system prompt & continuation builder, 7-category 26+ service plugin host & drivers, fast evidence-only cross-app research dossier, and read-only subscription quota probes & `0600` usage ledger. |
+| `bridge/providers/`, `bridge/sandboxRunner.ts`, `bridge/codexAppServer.ts`, `bridge/acp*.ts`, `bridge/sessionContext.ts` | Unified agent catalog (`catalog.ts`), shared read-only subprocess sandbox (`sandboxRunner.ts`), per-task warm session pools & graceful re-hydration (`codexAppServer.ts`, `acp.ts`, `sessionContext.ts`), `AcpLaunchSpec` + `AcpDialect` (`acpDialect.ts`, `acpRegistry.ts`), standalone `ag-ui` (`agUi.ts`), `openaiCompatible.ts`, `demoStream.ts`, and live `text_delta` + Op streaming (`streamOps.ts`). |
 | `bridge/host.ts`, `bridge/localFiles.ts`, `bridge/githubMcp.ts` | Managed MCP Host, two-phase write confirmation, and `local-files` / `github` connectors. |
-| `bridge/workspaceDb.ts`, `bridge/sessionVault.ts`, `bridge/accessAuth.ts`, `bridge/runtimeConfig.ts` | Schema v2 SQLite persistence, AES-256-GCM encrypted vault, fail-closed multi-device auth, and `0600` runtime config. |
+| `bridge/workspaceDb.ts`, `bridge/sessionVault.ts`, `bridge/accessAuth.ts`, `bridge/runtimeConfig.ts` | Schema v3 SQLite persistence, AES-256-GCM encrypted vault, fail-closed multi-device auth, and `0600` runtime config. |
 | `bridge/crossPlatformEnv.ts`, `bridge/mobileCompanion.ts`, `bridge/qrSvg.ts`, `bridge/desktopServer.ts` | Cross-platform desktop CLI `PATH` & LAN/Tailscale discovery, dynamic on-demand Mobile Companion server + SHA-256 device sessions, pure-offline SVG QR encoder, and standalone desktop HTTP server entrypoint. |
 | `desktop/`, `scripts/bundle-desktop-server.mjs`, `scripts/generate-desktop-icons.mjs` | Isolated Electron desktop shell (`ai.unapp.desktop`), Attach-or-Spawn `DesktopHostCoordinator`, macOS/Windows icons (`icon.icns`, `icon.ico`, tray templates), and `esbuild` desktop server bundler. |
 | `scripts/macos-service.mjs`, `deploy/` | Zero-hardcoded-path macOS LaunchAgent CLI & template, plus Linux/WSL systemd unit. |

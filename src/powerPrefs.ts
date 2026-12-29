@@ -81,10 +81,10 @@ export function getCommandPaletteSearchPlaceholder(
 ): string {
   return enableSnapshots
     ? local(
-        "Search commands, PApps, and snapshots",
-        "搜索命令、轻应用和快照",
+        "Search commands, items, and snapshots",
+        "搜索命令、记录和快照",
       )
-    : local("Search commands and PApps", "搜索命令和轻应用");
+    : local("Search commands and items", "搜索命令和记录");
 }
 
 export function getHistoryEntryLabel(enableSnapshots: boolean): string {

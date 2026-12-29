@@ -2,7 +2,7 @@
 
 [Back to README](../README.md) · [Docs Index](README.md) · [简体中文](STREAMING.zh-CN.md)
 
-UnApp implements a unified **Streaming UI Op Patch protocol**, a **provisional draft tree renderer with `dirty` interaction protection**, and a deduplicated **Unified Agent Catalog & Streaming Bridge** behind `/api/intent/stream`.
+UnApp implements a unified **OpenUI Lang 1.0 + Streaming Op Patch protocol**, live **`text_delta` token streaming** with `mergeStatements` multi-turn diffs, a **provisional draft tree renderer with `dirty` interaction protection**, and a deduplicated **Unified Agent Catalog & Streaming Bridge** behind `/api/intent/stream`.
 
 ## 1. Pure Streaming Op Protocol (`src/ui/stream.ts`)
 
@@ -12,13 +12,19 @@ Every SSE event carries a strict envelope:
 
 ```json
 {
-  "type": "start | op | commit | abort | error",
+  "type": "start | op | text_delta | progress | commit | abort | error",
   "runId": "run-123",
   "surfaceId": "uuid",
   "baseRevision": 0,
   "seq": 1
 }
 ```
+
+### Live `text_delta` OpenUI Lang & Markdown Streaming
+
+Every streaming backend (`codex`, `acp`, `antigravity`, `openai-compatible`, `ag-ui`) emits live `text_delta` chunks directly into the frontend OpenUI classifier (`src/openui/runtime.ts`):
+- **Layer 1 (Direct Markdown)**: plain prose or code responses render progressively via `SafeMarkdown` with zero artificial card wrappers.
+- **Layer 2 / 3 (OpenUI Lang 1.0)**: raw `root = ...` / `$var = ...` or fenced `openui-lang` statements stream directly into `@openuidev/react-lang`'s `<Renderer publishObservability={false} />`, committing `{ openuiProgram, title }` on `commit` and applying incremental `mergeStatements` diffs on follow-up turns.
 
 ### Supported Pure UI `op` Frames
 
@@ -148,7 +154,7 @@ Legacy `runtime.json` files (`activeProvider: "antigravity"` with `mode: "ag-ui"
 ### `/api/intent/stream` Security Guards & Two-Tier Concurrency (`bridge/concurrencyScheduler.ts`)
 
 - Loopback / same-origin checks (`127.0.0.1`, `host`, `origin`, `sec-fetch-site: same-origin`, `x-personal-agent: 1`), plus fail-closed token auth when bound beyond loopback.
-- 24 KiB request body cap (`maxBytes`), **two-tier same-backend concurrency** (Tier 1 per-PApp/per-session FIFO mutex so one persistent thread never races itself; Tier 2 parallel cross-PApp execution up to `UNAPP_MAX_CONCURRENT_PER_AGENT`, default `4`, with abortable FIFO overflow queuing & SSE `queue` status events instead of `409 busy`), per-request `AbortSignal` teardown, and idle extra-worker reaping.
+- 24 KiB request body cap (`maxBytes`), **two-tier same-backend concurrency** (Tier 1 per-task/per-session FIFO mutex so one persistent thread never races itself; Tier 2 parallel cross-task execution up to `UNAPP_MAX_CONCURRENT_PER_AGENT`, default `4`, with abortable FIFO overflow queuing & SSE `queue` status events instead of `409 busy`), per-request `AbortSignal` teardown, and idle extra-worker reaping.
 - Automatic client fallback to `/api/intent` if `/api/intent/stream` returns `404`, `405`, or `501`.
 
 ## 6. Segmented Performance Metrics (`src/uiMetrics.ts`)

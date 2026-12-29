@@ -205,8 +205,8 @@ export function MobileCompanionSettings({
           </div>
           <p className="rtHint">
             {local(
-              "This device is synced in real time with your desktop UnApp. All your assistants and PApps run securely on your computer.",
-              "当前手机正与桌面端 UnApp 实时同步，所有个人助手与轻应用均安全运行在你的电脑上。",
+              "This device is synced in real time with your desktop UnApp. All your assistants and tasks run securely on your computer.",
+              "当前手机正与桌面端 UnApp 实时同步，所有个人助手与任务均安全运行在你的电脑上。",
             )}
           </p>
           <div className="rtConnectors">
@@ -767,8 +767,8 @@ export function MobileCompanionSettings({
 
         <p className="rtHint">
           {local(
-            "Your phone doesn't need to run AI tools locally. Connect via QR code, 6-digit code, 4-digit desktop confirmation, or your personal connection key to sync all assistants and PApps in real time.",
-            "手机无需运行 AI 后端，支持扫码、6 位配对码、4 位双向匹配确认或远程连接密钥，随时与本机实时同步全部个人助手与轻应用。",
+            "Your phone doesn't need to run AI tools locally. Connect via QR code, 6-digit code, 4-digit desktop confirmation, or your personal connection key to sync all assistants and tasks in real time.",
+            "手机无需运行 AI 后端，支持扫码、6 位配对码、4 位双向匹配确认或远程连接密钥，随时与本机实时同步全部个人助手与任务。",
           )}
         </p>
 

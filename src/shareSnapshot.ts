@@ -605,7 +605,7 @@ function buildResearchPayload(
 ): ShareSnapshotPayload {
   const title =
     scrubSensitiveText(task.alias || research.headline || task.title) ||
-    (lang === "zh" ? "轻应用快照" : "PApp Snapshot");
+    (lang === "zh" ? "交互快照" : "Interactive Snapshot");
   const takeaway = scrubSensitiveText(
     lang === "zh" ? research.takeawayZh || research.takeawayEn : research.takeawayEn || research.takeawayZh,
   );
@@ -741,7 +741,7 @@ function buildResearchPayload(
       : {}),
     ...(snapshotName ? { snapshotName: scrubSensitiveText(snapshotName) } : {}),
     exportedAt: new Date().toISOString().slice(0, 10),
-    kindLabel: lang === "zh" ? "互动轻应用快照" : "Interactive PApp Snapshot",
+    kindLabel: lang === "zh" ? "互动快照" : "Interactive Snapshot",
     layout: "cards",
     filterLabel: lang === "zh" ? "分类" : "Category",
     filterOptions: Array.from(categories),
@@ -1740,7 +1740,7 @@ export function generateShareSnapshotHtml(
             }
 
             root.appendChild(detail);
-            root.appendChild(el("footer", "foot", zh ? "分享的轻应用 · 由 UnApp 生成 · 可在任意浏览器独立浏览与交互" : "Shared PApp · Built with UnApp · Standalone interactive page"));
+            root.appendChild(el("footer", "foot", zh ? "由 UnApp 生成" : "Generated with UnApp"));
             return;
           }
           state.selectedId = null;
@@ -1823,7 +1823,7 @@ export function generateShareSnapshotHtml(
         root.appendChild(container);
         renderListNodes(container, filtered);
 
-        root.appendChild(el("footer", "foot", zh ? "分享的轻应用 · 由 UnApp 生成 · 可在任意浏览器独立浏览与交互" : "Shared PApp · Built with UnApp · Standalone interactive page"));
+        root.appendChild(el("footer", "foot", zh ? "由 UnApp 生成" : "Generated with UnApp"));
       }
 
       function renderListOnly() {

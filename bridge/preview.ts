@@ -196,13 +196,13 @@ export function shouldActuateActivePApp(cmd: Command): boolean {
 }
 
 const HEARTBEAT_LABELS_EN = [
-  "Analyzing your request and structuring the PApp…",
+  "Analyzing your request and planning the response…",
   "Designing interactive layout and controls…",
-  "Polishing details for your PApp…",
+  "Polishing details…",
 ];
 const HEARTBEAT_LABELS_ZH = [
-  "正在构思交互结构并编排模块…",
-  "正在生成专属互动轻应用视图…",
+  "正在构思结构并编排内容…",
+  "正在生成专属互动视图…",
   "正在打磨细节与数据联动…",
 ];
 
@@ -1804,8 +1804,8 @@ export const privateBridge: Plugin = {
                       info.reason === "session"
                         ? {
                             stage: "queue",
-                            label: "Waiting for previous turn on this PApp…",
-                            labelZh: "等待当前轻应用上一轮完成…",
+                            label: "Waiting for previous turn to finish…",
+                            labelZh: "等待上一轮完成…",
                           }
                         : {
                             stage: "queue",
@@ -1823,8 +1823,8 @@ export const privateBridge: Plugin = {
               if (provider.id !== "demo-stream" && shouldActuateActivePApp(cmd)) {
                 emitResearchProgress({
                   stage: "synthesize",
-                  label: "Updating interactive PApp with PA…",
-                  labelZh: "PA 正在协同更新当前轻应用…",
+                  label: "Updating view with PA…",
+                  labelZh: "PA 正在协同更新当前视图…",
                 });
                 let actuateUsage: string | undefined;
                 const actuated = await actuatePAppWithProvider(provider, cmd, {

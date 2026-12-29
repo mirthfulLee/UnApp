@@ -37,7 +37,11 @@ export function OpenUIRouteBar() {
   }
 
   return (
-    <nav className="ouiRouteBar" aria-label={local("Canvas navigation", "画布导航")}>
+    <nav
+      className="ouiRouteBar"
+      data-openui-route-bar="true"
+      aria-label={local("Canvas navigation", "画布导航")}
+    >
       <div className="ouiRouteNavBtns">
         <button
           type="button"

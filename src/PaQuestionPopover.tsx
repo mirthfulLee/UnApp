@@ -162,7 +162,7 @@ export function PaQuestionBar({
                 `PA 想确认：${pendingQuestions[0].prompt}`,
               )
             : local(
-                `PA has ${pendingQuestions.length} quick questions to tailor this PApp`,
+                `PA has ${pendingQuestions.length} quick questions to tailor this`,
                 `PA 有 ${pendingQuestions.length} 个小问题可帮你进一步贴合需求`,
               )}
         </span>
