@@ -1801,6 +1801,12 @@ export const privateBridge: Plugin = {
         }
 
         if (pathname === "/api/computer-use/inspect" && req.method === "POST") {
+          const ocrMode =
+            body.ocrMode === "auto" ||
+            body.ocrMode === "always" ||
+            body.ocrMode === "never"
+              ? body.ocrMode
+              : undefined;
           const inspected = await computerUseController.inspectWindow({
             app: typeof body.app === "string" ? body.app : undefined,
             windowId: typeof body.windowId === "string" ? body.windowId : undefined,
@@ -1808,6 +1814,7 @@ export const privateBridge: Plugin = {
               typeof body.windowIndex === "number" ? body.windowIndex : undefined,
             maxElements:
               typeof body.maxElements === "number" ? body.maxElements : undefined,
+            ...(ocrMode ? { ocrMode } : {}),
             sessionId:
               typeof body.sessionId === "string" ? body.sessionId : undefined,
             taskId: typeof body.taskId === "string" ? body.taskId : undefined,
