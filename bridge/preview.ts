@@ -116,6 +116,7 @@ import {
   allowedAgentUsage,
   allowedAppAccessApi,
   allowedAuth,
+  allowedCodingSessionsApi,
   allowedCompanion,
   allowedComputerUseApi,
   allowedDeliverablesApi,
@@ -128,6 +129,7 @@ import {
   applyCompanionCorsHeaders,
   beginSse,
   extractCompanionDeviceIdFromUrl,
+  extractCodingSessionRoute,
   extractComputerUseFrameId,
   extractComputerUseSessionId,
   extractDeliverableIdFromUrl,
@@ -138,6 +140,7 @@ import {
   isAgentUsageUrl,
   isAppAccessApiUrl,
   isAuthUrl,
+  isCodingSessionsApiUrl,
   isCompanionUrl,
   isComputerUseApiUrl,
   isCrossOriginRequest,
@@ -192,6 +195,11 @@ import {
   updateServicePlugins,
 } from "./servicePlugins.ts";
 import { getAppAccessRuntime } from "./appAccessRuntime.ts";
+import {
+  CodingSessionError,
+  CodingSessionHostRuntime,
+  type CodingSessionStatus,
+} from "./codingSessions/index.ts";
 import { HardPaymentBlockerError } from "./browserBridge/index.ts";
 import { PluginDriverError } from "./pluginDrivers/httpSafe.ts";
 import { resolveWorkspaceRoot } from "./localFiles.ts";
@@ -897,17 +905,27 @@ export const privateBridge: Plugin = {
     });
     const appAccessRuntime = getAppAccessRuntime();
     appAccessRuntime.attachTaskRegistry(taskRegistry);
+    const codingSessionRuntime = new CodingSessionHostRuntime({
+      env: process.env,
+      taskRegistry,
+    });
     const unregisterCuPolicy = registerExecutionPolicyClassifier((req) =>
       classifyComputerUseAction(req, readComputerUseConfig(process.env)),
     );
     const unregisterAppAccessPolicy = registerExecutionPolicyClassifier((req) =>
       appAccessRuntime.classifyAction(req),
     );
+    const unregisterCodingPolicy = registerExecutionPolicyClassifier((req) =>
+      codingSessionRuntime.classifyAction(req),
+    );
     const unregisterCuDriver = registerHostActionDriver(
       "computer_use.",
       computerUseController.createHostActionDriver(),
     );
     const unregisterAppAccessDrivers = appAccessRuntime
+      .createHostActionDrivers()
+      .map(({ prefix, driver }) => registerHostActionDriver(prefix, driver));
+    const unregisterCodingDrivers = codingSessionRuntime
       .createHostActionDrivers()
       .map(({ prefix, driver }) => registerHostActionDriver(prefix, driver));
     const unregisterDeliverableDriver = registerHostActionDriver(
@@ -985,9 +1003,12 @@ export const privateBridge: Plugin = {
       activeRoutineSseClients.clear();
       unregisterCuPolicy();
       unregisterAppAccessPolicy();
+      unregisterCodingPolicy();
       unregisterCuDriver();
       for (const unreg of unregisterAppAccessDrivers) unreg();
+      for (const unreg of unregisterCodingDrivers) unreg();
       appAccessRuntime.attachTaskRegistry(undefined);
+      void codingSessionRuntime.dispose();
       unregisterDeliverableDriver();
       deliverableStore.dispose();
       routineScheduler.dispose();
@@ -2266,6 +2287,318 @@ export const privateBridge: Plugin = {
       }
     }
 
+    async function handleCodingSessionsRoute(
+      req: IncomingMessage,
+      res: ServerResponse,
+      opts?: { isRemoteCompanion?: boolean; httpOpts?: HttpGuardOptions },
+    ) {
+      const internalBridge = isInternalBridgeRequest(req);
+      const effectiveHttpOpts: HttpGuardOptions | undefined = internalBridge
+        ? { ...(opts?.httpOpts ?? {}), isInternalBridge: true }
+        : opts?.httpOpts;
+      if (
+        !internalBridge &&
+        (!remoteAllowed(req, opts?.isRemoteCompanion) ||
+          !allowedCodingSessionsApi(req, process.env, effectiveHttpOpts))
+      ) {
+        return send(res, { error: "input" }, 403);
+      }
+      if (
+        !internalBridge &&
+        !opts?.isRemoteCompanion &&
+        isAccessAuthRequired() &&
+        !accessAuth.isAuthenticated(req)
+      ) {
+        return send(res, { error: "unauthorized", authRequired: true }, 401);
+      }
+      res.setHeader("X-Unapp-Usage", "none");
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 180_000);
+      timeout.unref?.();
+      res.once("close", () => controller.abort());
+
+      try {
+        const parsedUrl = new URL(req.url!, "http://127.0.0.1:4217");
+        const route = extractCodingSessionRoute(req.url);
+        if (!route) {
+          return send(res, { ok: false, error: "not_found" }, 404);
+        }
+
+        if (route.kind === "collection" && req.method === "GET") {
+          const taskId = parsedUrl.searchParams.get("taskId")?.trim() || undefined;
+          const statusRaw = parsedUrl.searchParams.get("status")?.trim() || undefined;
+          const limitRaw = parsedUrl.searchParams.get("limit");
+          const limit = limitRaw ? Number(limitRaw) : undefined;
+          const sessions = codingSessionRuntime.listSessions({
+            ...(taskId ? { taskId } : {}),
+            ...(statusRaw
+              ? { status: statusRaw as CodingSessionStatus }
+              : {}),
+            ...(limit !== undefined && Number.isFinite(limit) ? { limit } : {}),
+          });
+          return send(res, {
+            ok: true,
+            count: sessions.length,
+            sessions: sessions.map((s) => ({
+              codingSessionId: s.codingSessionId,
+              ...(s.taskId ? { taskId: s.taskId } : {}),
+              title: s.title,
+              agentId: s.agentId,
+              ...(s.model ? { model: s.model } : {}),
+              ...(s.effort ? { effort: s.effort } : {}),
+              repoRoot: s.repoRoot,
+              cwd: s.cwd,
+              worktreeMode: s.worktreeMode,
+              worktreePath: s.worktreePath,
+              branchName: s.branchName,
+              status: s.status,
+              turnCount: s.turns.length,
+              hasPendingAction: Boolean(s.pendingAction),
+              backendSessionId: s.backendSessionRef?.sessionId ?? null,
+              createdAt: s.createdAt,
+              updatedAt: s.updatedAt,
+            })),
+          });
+        }
+
+        if (route.kind === "detail" && req.method === "GET") {
+          const codingSessionId = decodeURIComponent(route.codingSessionId!);
+          const filePath = parsedUrl.searchParams.get("filePath")?.trim() || undefined;
+          const includeFullDiff =
+            parsedUrl.searchParams.get("includeFullDiff") === "1" ||
+            parsedUrl.searchParams.get("includeFullDiff") === "true";
+          const maxDiffRaw = parsedUrl.searchParams.get("maxDiffChars");
+          const maxDiffChars = maxDiffRaw ? Number(maxDiffRaw) : undefined;
+          const inspected = await codingSessionRuntime.inspectSession(
+            codingSessionId,
+            {
+              ...(filePath ? { filePath } : {}),
+              includeFullDiff,
+              ...(maxDiffChars !== undefined && Number.isFinite(maxDiffChars)
+                ? { maxDiffChars }
+                : {}),
+            },
+          );
+          return send(res, { ok: true, ...inspected });
+        }
+
+        const raw = await readBody(req, maxBytes);
+        const body = raw.trim() ? (JSON.parse(raw) as Record<string, unknown>) : {};
+        const taskId =
+          typeof body.taskId === "string" && body.taskId.trim()
+            ? body.taskId.trim()
+            : undefined;
+        const runId =
+          typeof body.runId === "string" && body.runId.trim()
+            ? body.runId.trim()
+            : undefined;
+
+        const formatTurnResponse = (
+          result: Awaited<ReturnType<typeof codingSessionRuntime.startSession>>,
+        ) => {
+          if (
+            result.status === "waiting_confirmation" &&
+            result.pendingAction &&
+            result.confirmCardPayload
+          ) {
+            return {
+              ...result,
+              ok: false,
+              status: "requires_confirmation",
+              sessionStatus: result.status,
+              requiresConfirmation: true,
+              tier: 3,
+            };
+          }
+          return {
+            ok: result.status !== "failed",
+            ...result,
+          };
+        };
+
+        if (route.kind === "collection" && req.method === "POST") {
+          const targetDir =
+            typeof body.targetDir === "string" ? body.targetDir.trim() : "";
+          const instruction =
+            typeof body.instruction === "string" ? body.instruction.trim() : "";
+          if (!targetDir || !instruction) {
+            return send(
+              res,
+              {
+                ok: false,
+                code: "invalid_input",
+                error: "targetDir and instruction are required.",
+              },
+              400,
+            );
+          }
+          const result = await codingSessionRuntime.startSession(
+            {
+              targetDir,
+              instruction,
+              title: typeof body.title === "string" ? body.title : undefined,
+              taskId,
+              agentId: typeof body.agentId === "string" ? body.agentId : undefined,
+              model: typeof body.model === "string" ? body.model : undefined,
+              effort:
+                typeof body.effort === "string"
+                  ? (body.effort as Parameters<typeof codingSessionRuntime.startSession>[0]["effort"])
+                  : undefined,
+              worktreeMode:
+                body.worktreeMode === "git-worktree" ? "git-worktree" : "in-place",
+              branchPrefix:
+                typeof body.branchPrefix === "string" ? body.branchPrefix : undefined,
+              command: typeof body.command === "string" ? body.command : undefined,
+              targetPaths: Array.isArray(body.targetPaths)
+                ? body.targetPaths.filter((p): p is string => typeof p === "string")
+                : undefined,
+              confirmed: body.confirmed === true,
+              confirmationToken:
+                typeof body.confirmationToken === "string"
+                  ? body.confirmationToken
+                  : undefined,
+              signal: controller.signal,
+            },
+            {
+              taskId,
+              runId,
+              isRemoteCompanion: Boolean(opts?.isRemoteCompanion),
+            },
+          );
+          return send(res, formatTurnResponse(result));
+        }
+
+        if (route.kind === "send" && req.method === "POST") {
+          const codingSessionId = decodeURIComponent(route.codingSessionId!);
+          const instruction =
+            typeof body.instruction === "string" ? body.instruction.trim() : "";
+          if (!instruction) {
+            return send(
+              res,
+              {
+                ok: false,
+                code: "invalid_input",
+                error: "instruction is required.",
+              },
+              400,
+            );
+          }
+          const result = await codingSessionRuntime.sendInstruction(
+            codingSessionId,
+            instruction,
+            {
+              command: typeof body.command === "string" ? body.command : undefined,
+              targetPaths: Array.isArray(body.targetPaths)
+                ? body.targetPaths.filter((p): p is string => typeof p === "string")
+                : undefined,
+              confirmed: body.confirmed === true,
+              confirmationToken:
+                typeof body.confirmationToken === "string"
+                  ? body.confirmationToken
+                  : undefined,
+              interruptRunning: body.interruptRunning === true,
+              signal: controller.signal,
+            },
+            {
+              taskId,
+              runId,
+              isRemoteCompanion: Boolean(opts?.isRemoteCompanion),
+            },
+          );
+          return send(res, formatTurnResponse(result));
+        }
+
+        if (route.kind === "control" && req.method === "POST") {
+          const codingSessionId = decodeURIComponent(route.codingSessionId!);
+          const action =
+            body.action === "stop" ||
+            body.action === "confirm" ||
+            body.action === "cleanup_worktree"
+              ? body.action
+              : null;
+          if (!action) {
+            return send(
+              res,
+              {
+                ok: false,
+                code: "invalid_input",
+                error: "action must be stop, confirm, or cleanup_worktree.",
+              },
+              400,
+            );
+          }
+          const out = await codingSessionRuntime.controlSession(
+            codingSessionId,
+            {
+              action,
+              confirmed: body.confirmed === true,
+              confirmationToken:
+                typeof body.confirmationToken === "string"
+                  ? body.confirmationToken
+                  : undefined,
+              execute: body.execute !== false,
+              force: body.force === true,
+              deleteBranch: body.deleteBranch === true,
+            },
+            {
+              signal: controller.signal,
+              taskId,
+              runId,
+            },
+          );
+          return send(res, out);
+        }
+
+        return send(res, { ok: false, error: "not_found" }, 404);
+      } catch (err) {
+        if ((err as { status?: number })?.status === 413) {
+          return send(res, { ok: false, error: "payload_too_large" }, 413);
+        }
+        if (err instanceof CodingSessionError) {
+          const statusCode =
+            err.code === "not_found"
+              ? 404
+              : err.code === "unauthorized_path" || err.code === "sensitive_path"
+                ? 403
+                : err.code === "session_running" || err.code === "worktree_dirty"
+                  ? 409
+                  : 400;
+          return send(
+            res,
+            {
+              ok: false,
+              code: err.code,
+              error: err.message,
+              ...(err.details ? { details: err.details } : {}),
+            },
+            statusCode,
+          );
+        }
+        if (err instanceof TaskRunnerError) {
+          return send(
+            res,
+            { ok: false, error: err.code, detail: err.message },
+            err.status,
+          );
+        }
+        return send(
+          res,
+          {
+            ok: false,
+            error: "execution_failed",
+            detail:
+              err instanceof Error
+                ? err.message
+                : "Coding session request failed.",
+          },
+          400,
+        );
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
     const companionManager = new MobileCompanionManager({ env: process.env });
     const initialCompanionCfg = readMobileCompanionConfig(process.env);
     let companionEnabled = initialCompanionCfg.enabled;
@@ -3042,6 +3375,8 @@ export const privateBridge: Plugin = {
           return handleComputerUseRoute(req, res, routeCtx);
         if (isAppAccessApiUrl(req.url))
           return handleAppAccessRoute(req, res, routeCtx);
+        if (isCodingSessionsApiUrl(req.url))
+          return handleCodingSessionsRoute(req, res, routeCtx);
         if (isDocumentsApiUrl(req.url))
           return handleDocumentsRoute(req, res, routeCtx);
         if (isDeliverablesApiUrl(req.url))
@@ -3499,7 +3834,6 @@ export const privateBridge: Plugin = {
                 accumulatedResponseChars += chunk.length;
               };
               const localBridgeUrl = resolveLocalBridgeUrl();
-              const cuCfgNow = readComputerUseConfig(process.env);
               await provider.inferStream(
                 cmd,
                 {
@@ -3519,7 +3853,7 @@ export const privateBridge: Plugin = {
                   onComputerUseLive: (snapshot) => {
                     emitComputerUseLive(snapshot);
                   },
-                  ...(cuCfgNow.enabled && localBridgeUrl
+                  ...(localBridgeUrl
                     ? {
                         internalBridge: {
                           url: localBridgeUrl,

@@ -93,7 +93,38 @@ export const codingSessionControlSchema = z.object(
 export type CodingSessionMcpOptions = {
   manager?: CodingSessionManager;
   managerOptions?: CodingSessionManagerOptions;
+  env?: NodeJS.ProcessEnv;
+  fetchImpl?: typeof fetch;
 };
+
+function resolveInternalBridgeConfig(env: NodeJS.ProcessEnv): {
+  baseUrl: string;
+  token: string;
+  taskId?: string;
+  runId?: string;
+} | null {
+  const rawUrl = env.UNAPP_INTERNAL_BRIDGE_URL?.trim();
+  const token = env.UNAPP_INTERNAL_BRIDGE_TOKEN?.trim();
+  if (!rawUrl || !token) return null;
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (
+      (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+      (host !== "127.0.0.1" && host !== "localhost" && host !== "::1")
+    ) {
+      return null;
+    }
+    return {
+      baseUrl: parsed.origin,
+      token,
+      taskId: env.UNAPP_ACTIVE_TASK_ID?.trim() || undefined,
+      runId: env.UNAPP_ACTIVE_RUN_ID?.trim() || undefined,
+    };
+  } catch {
+    return null;
+  }
+}
 
 export type CodingSessionMcpToolResult = {
   isError?: boolean;
@@ -158,10 +189,68 @@ function formatTurnResultForMcp(
 
 export class CodingSessionMcpExecutor {
   readonly manager: CodingSessionManager;
+  private readonly env: NodeJS.ProcessEnv;
+  private readonly fetchFn: typeof fetch;
+  private readonly allowInternalForward: boolean;
 
   constructor(opts: CodingSessionMcpOptions = {}) {
+    this.env = opts.env ?? opts.managerOptions?.env ?? process.env;
+    this.fetchFn = opts.fetchImpl ?? fetch;
+    // If caller injected an explicit CodingSessionManager (e.g. unit test), run directly against it.
+    this.allowInternalForward = !opts.manager;
     this.manager =
-      opts.manager ?? new CodingSessionManager(opts.managerOptions);
+      opts.manager ??
+      new CodingSessionManager({
+        ...(opts.managerOptions ?? {}),
+        env: this.env,
+      });
+  }
+
+  private async forwardToLiveBridge(
+    method: "GET" | "POST",
+    path: string,
+    payload?: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<CodingSessionMcpToolResult | null> {
+    if (!this.allowInternalForward) return null;
+    const bridge = resolveInternalBridgeConfig(this.env);
+    if (!bridge) return null;
+
+    const headers: Record<string, string> = {
+      "X-Personal-Agent": "1",
+      "X-UnApp-Internal-Token": bridge.token,
+    };
+    let body: string | undefined;
+    if (method === "POST") {
+      headers["Content-Type"] = "application/json";
+      body = JSON.stringify({
+        ...(bridge.taskId ? { taskId: bridge.taskId } : {}),
+        ...(bridge.runId ? { runId: bridge.runId } : {}),
+        ...(payload ?? {}),
+      });
+    }
+
+    const res = await this.fetchFn(`${bridge.baseUrl}${path}`, {
+      method,
+      headers,
+      ...(body !== undefined ? { body } : {}),
+      redirect: "error",
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(120_000)])
+        : AbortSignal.timeout(120_000),
+    });
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok && data.status !== "requires_confirmation") {
+      const msg = String(
+        data.error || data.detail || data.reason || `HTTP ${res.status}`,
+      );
+      return {
+        isError: true,
+        content: [{ type: "text", text: msg.slice(0, 600) }],
+        structuredContent: data,
+      };
+    }
+    return okResult(data);
   }
 
   async executeTool(
@@ -176,6 +265,13 @@ export class CodingSessionMcpExecutor {
       switch (name) {
         case "coding_session_start": {
           const args = codingSessionStartSchema.parse(rawArgs);
+          const forwarded = await this.forwardToLiveBridge(
+            "POST",
+            "/api/coding-sessions",
+            args as Record<string, unknown>,
+            extra?.signal,
+          );
+          if (forwarded) return forwarded;
           const result = await this.manager.startSession({
             ...args,
             signal: extra?.signal,
@@ -185,6 +281,13 @@ export class CodingSessionMcpExecutor {
         }
         case "coding_session_send": {
           const args = codingSessionSendSchema.parse(rawArgs);
+          const forwarded = await this.forwardToLiveBridge(
+            "POST",
+            `/api/coding-sessions/${encodeURIComponent(args.codingSessionId)}/send`,
+            args as Record<string, unknown>,
+            extra?.signal,
+          );
+          if (forwarded) return forwarded;
           const result = await this.manager.sendInstruction(
             args.codingSessionId,
             args.instruction,
@@ -202,6 +305,20 @@ export class CodingSessionMcpExecutor {
         }
         case "coding_session_inspect": {
           const args = codingSessionInspectSchema.parse(rawArgs);
+          const qs = new URLSearchParams();
+          if (args.filePath) qs.set("filePath", args.filePath);
+          if (args.includeFullDiff) qs.set("includeFullDiff", "1");
+          if (args.maxDiffChars !== undefined) {
+            qs.set("maxDiffChars", String(args.maxDiffChars));
+          }
+          const queryStr = qs.toString() ? `?${qs.toString()}` : "";
+          const forwarded = await this.forwardToLiveBridge(
+            "GET",
+            `/api/coding-sessions/${encodeURIComponent(args.codingSessionId)}${queryStr}`,
+            undefined,
+            extra?.signal,
+          );
+          if (forwarded) return forwarded;
           const inspected = await this.manager.inspectSession(
             args.codingSessionId,
             {
@@ -214,6 +331,18 @@ export class CodingSessionMcpExecutor {
         }
         case "coding_session_list": {
           const args = codingSessionListSchema.parse(rawArgs);
+          const qs = new URLSearchParams();
+          if (args.taskId) qs.set("taskId", args.taskId);
+          if (args.status) qs.set("status", args.status);
+          if (args.limit !== undefined) qs.set("limit", String(args.limit));
+          const queryStr = qs.toString() ? `?${qs.toString()}` : "";
+          const forwarded = await this.forwardToLiveBridge(
+            "GET",
+            `/api/coding-sessions${queryStr}`,
+            undefined,
+            extra?.signal,
+          );
+          if (forwarded) return forwarded;
           const sessions = this.manager.listSessions(args);
           return okResult({
             ok: true,
@@ -241,6 +370,13 @@ export class CodingSessionMcpExecutor {
         }
         case "coding_session_control": {
           const args = codingSessionControlSchema.parse(rawArgs);
+          const forwarded = await this.forwardToLiveBridge(
+            "POST",
+            `/api/coding-sessions/${encodeURIComponent(args.codingSessionId)}/control`,
+            args as Record<string, unknown>,
+            extra?.signal,
+          );
+          if (forwarded) return forwarded;
           if (args.action === "stop") {
             const stopped = await this.manager.stopSession(
               args.codingSessionId,

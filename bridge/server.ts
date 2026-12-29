@@ -45,6 +45,7 @@ import { registerBrowserBridgeMcpTools } from "./browserBridge/mcpServer.ts";
 import { registerImConnectorMcpTools } from "./im-connectors/registry.ts";
 import { registerNativeAppMcpTools } from "./native-apps/registry.ts";
 import { registerUnifiedAppAccessMcpTools } from "./appAccessMcp.ts";
+import { registerCodingSessionMcpTools } from "./codingSessions/mcpTools.ts";
 
 const rawServiceArg = process.argv[2];
 if (rawServiceArg === "app-access") {
@@ -68,6 +69,10 @@ if (rawServiceArg === "app-access") {
   const nativeServer = new McpServer({ name: "unapp-native-apps", version: "1.0.0" });
   registerNativeAppMcpTools(nativeServer);
   await nativeServer.connect(new StdioServerTransport());
+} else if (rawServiceArg === "coding-sessions") {
+  const codingServer = new McpServer({ name: "unapp-coding-sessions", version: "1.0.0" });
+  registerCodingSessionMcpTools(codingServer);
+  await codingServer.connect(new StdioServerTransport());
 } else {
 const id = service.parse(rawServiceArg);
 const server = new McpServer({ name: "unapp-" + id, version: "1.0.0" });

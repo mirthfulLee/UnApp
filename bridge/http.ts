@@ -133,6 +133,44 @@ export function isAppAccessApiUrl(url?: string): boolean {
   return !query || /^[a-zA-Z0-9_=%&.:-]+$/.test(query);
 }
 
+const CODING_SESSION_DETAIL_RE =
+  /^\/api\/coding-sessions\/([a-zA-Z0-9_.:-]{4,80})$/;
+const CODING_SESSION_SEND_RE =
+  /^\/api\/coding-sessions\/([a-zA-Z0-9_.:-]{4,80})\/send$/;
+const CODING_SESSION_CONTROL_RE =
+  /^\/api\/coding-sessions\/([a-zA-Z0-9_.:-]{4,80})\/control$/;
+
+export function isCodingSessionsApiUrl(url?: string): boolean {
+  if (!url || url.length > 1024) return false;
+  const [path, query] = url.split("?");
+  if (path === "/api/coding-sessions") {
+    return !query || /^[a-zA-Z0-9_=%&.:/-]+$/.test(query);
+  }
+  if (CODING_SESSION_DETAIL_RE.test(path)) {
+    return !query || /^[a-zA-Z0-9_=%&.:/+~-]+$/.test(query);
+  }
+  if (CODING_SESSION_SEND_RE.test(path) || CODING_SESSION_CONTROL_RE.test(path)) {
+    return !query;
+  }
+  return false;
+}
+
+export function extractCodingSessionRoute(url?: string): {
+  kind: "collection" | "detail" | "send" | "control";
+  codingSessionId?: string;
+} | null {
+  if (!url) return null;
+  const path = url.split("?")[0];
+  if (path === "/api/coding-sessions") return { kind: "collection" };
+  let m = path.match(CODING_SESSION_SEND_RE);
+  if (m) return { kind: "send", codingSessionId: m[1] };
+  m = path.match(CODING_SESSION_CONTROL_RE);
+  if (m) return { kind: "control", codingSessionId: m[1] };
+  m = path.match(CODING_SESSION_DETAIL_RE);
+  if (m) return { kind: "detail", codingSessionId: m[1] };
+  return null;
+}
+
 export function isComputerUseApiUrl(url?: string): boolean {
   if (!url || url.length > 512) return false;
   const [path, query] = url.split("?");
@@ -685,6 +723,36 @@ export function allowedAppAccessApi(
       path === "/api/app-access/im/tool" ||
       path === "/api/app-access/native/tool" ||
       path === "/api/app-access/skills/match")
+  ) {
+    return sameOriginJsonPost(req.headers, maxBytes, env, opts);
+  }
+  return false;
+}
+
+export function allowedCodingSessionsApi(
+  req: Pick<IncomingMessage, "url" | "method" | "headers">,
+  env: NodeJS.ProcessEnv = process.env,
+  opts?: HttpGuardOptions,
+): boolean {
+  if (
+    !isCodingSessionsApiUrl(req.url) ||
+    !isAllowedRequestHost(req.headers.host, env, opts)
+  ) {
+    return false;
+  }
+  const route = extractCodingSessionRoute(req.url);
+  if (!route) return false;
+  if (
+    req.method === "GET" &&
+    (route.kind === "collection" || route.kind === "detail")
+  ) {
+    return sameOriginReadGuard(req.headers, env, opts);
+  }
+  if (
+    req.method === "POST" &&
+    (route.kind === "collection" ||
+      route.kind === "send" ||
+      route.kind === "control")
   ) {
     return sameOriginJsonPost(req.headers, maxBytes, env, opts);
   }

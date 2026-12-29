@@ -6,3 +6,4 @@ export * from "./diffExtractor.ts";
 export * from "./backendRunner.ts";
 export * from "./sessionManager.ts";
 export * from "./mcpTools.ts";
+export * from "./hostRuntime.ts";

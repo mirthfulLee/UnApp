@@ -83,12 +83,12 @@ test("Stage 2A: All 10 P0/P1-A plugins mount in Service Market with clean EN/ZH 
   }
 });
 
-test("Stage 2A: Unified built-in MCP server registers all 36 tools and responds over real stdio transport", async () => {
+test("Stage 2A: Unified built-in MCP server registers all 36 app-access tools + 5 coding session tools (41 total) and responds over real stdio transport", async () => {
   const { server } = createUnifiedAppAccessMcpServer();
   const internalTools = (server as unknown as { _registeredTools?: Record<string, unknown> })
     ._registeredTools;
   assert.ok(internalTools, "Expected registered tools map on McpServer");
-  assert.equal(UNAPP_APP_ACCESS_MCP_TOOL_NAMES.length, 36);
+  assert.equal(UNAPP_APP_ACCESS_MCP_TOOL_NAMES.length, 41);
   for (const name of UNAPP_APP_ACCESS_MCP_TOOL_NAMES) {
     assert.ok(internalTools[name], `Missing unified MCP tool "${name}"`);
   }
@@ -114,7 +114,12 @@ test("Stage 2A: Unified built-in MCP server registers all 36 tools and responds 
     assert.ok(names.has("apple_imessage_send"));
     assert.ok(names.has("apple_shortcuts_run"));
     assert.ok(names.has("computer_use_match_skill"));
-    assert.equal(names.size, 36);
+    assert.ok(names.has("coding_session_start"));
+    assert.ok(names.has("coding_session_send"));
+    assert.ok(names.has("coding_session_inspect"));
+    assert.ok(names.has("coding_session_list"));
+    assert.ok(names.has("coding_session_control"));
+    assert.equal(names.size, 41);
 
     // Call read-only skill matching over real stdio MCP
     const matchRes = await client.callTool({

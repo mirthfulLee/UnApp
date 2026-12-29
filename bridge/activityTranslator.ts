@@ -13,6 +13,36 @@ export function humanizeToolName(
   const zh = lang === "zh";
   const lower = rawName.trim().toLowerCase();
 
+  if (lower.includes("coding_session_start")) {
+    return {
+      kind: "tool",
+      title: zh ? "启动独立开发子会话" : "Starting coding sub-session",
+    };
+  }
+  if (lower.includes("coding_session_send")) {
+    return {
+      kind: "tool",
+      title: zh ? "向开发子会话追加指令" : "Continuing coding sub-session",
+    };
+  }
+  if (lower.includes("coding_session_inspect")) {
+    return {
+      kind: "file",
+      title: zh ? "检视代码改动与 Diff" : "Inspecting code diff & session",
+    };
+  }
+  if (lower.includes("coding_session_list")) {
+    return {
+      kind: "tool",
+      title: zh ? "查询开发子会话列表" : "Listing coding sessions",
+    };
+  }
+  if (lower.includes("coding_session_control") || lower.startsWith("coding_session.")) {
+    return {
+      kind: "tool",
+      title: zh ? "控制开发子会话" : "Controlling coding session",
+    };
+  }
   if (lower.includes("computer_list_windows") || lower.includes("list_windows")) {
     return {
       kind: "computer_use",

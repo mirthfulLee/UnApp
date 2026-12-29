@@ -304,10 +304,20 @@ export class CodingSessionManager {
   private resolveAllowedDirs(): readonly string[] | undefined {
     if (this.allowedLocalDirs !== undefined) return this.allowedLocalDirs;
     const cfg = readRuntimeConfigForEnv(this.env);
-    if (Array.isArray(cfg.allowedLocalDirs) && cfg.allowedLocalDirs.length > 0) {
-      return cfg.allowedLocalDirs;
+    const dirs: string[] = [];
+    const envRoot = this.env.UNAPP_LOCAL_FILES_ROOT?.trim();
+    if (envRoot) dirs.push(envRoot);
+    if (Array.isArray(cfg.allowedLocalDirs)) {
+      for (const d of cfg.allowedLocalDirs) {
+        if (typeof d === "string" && d.trim() && !dirs.includes(d.trim())) {
+          dirs.push(d.trim());
+        }
+      }
     }
-    return undefined;
+    if (cfg.localFilesRoot?.trim() && !dirs.includes(cfg.localFilesRoot.trim())) {
+      dirs.push(cfg.localFilesRoot.trim());
+    }
+    return dirs.length > 0 ? dirs : undefined;
   }
 
   private emitProgress(

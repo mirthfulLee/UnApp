@@ -1,5 +1,5 @@
 import "./codingSessionBlocks.css";
-import { useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   defineComponent,
   useIsStreaming,
@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { local } from "../../i18n.ts";
 import { apiFetch } from "../../desktopLinkClient.ts";
+import type { PendingApprovalProposalDto } from "../../taskRunnerClient.ts";
 import { useOpenUICanvas } from "../context.tsx";
 import {
   CODING_OPENUI_COMPONENT_NAMES,
@@ -152,31 +153,211 @@ function defaultQuickActions(): CodingQuickActionData[] {
 export interface CodingSessionCardViewProps {
   data: CodingSessionCardData;
   isStreaming?: boolean;
+  taskId?: string;
   onDispatchFollowup?: (
     prompt: string,
     context: CodingSessionFollowupPayload["context"],
   ) => void;
+  onMutationProposal?: (proposal: PendingApprovalProposalDto) => void;
+  onNotifyUpdated?: () => void;
+}
+
+type LiveCodingSessionPatch = {
+  status?: CodingSessionStatus;
+  turn?: number;
+  turnLabel?: string;
+  summary?: string;
+  branch?: string;
+  pendingApprovalAction?: string;
+  approvalProposalId?: string;
+};
+
+function mapHostStatusToCardStatus(raw?: unknown): CodingSessionStatus | undefined {
+  if (typeof raw !== "string") return undefined;
+  const s = raw.trim().toLowerCase();
+  if (s === "waiting_confirmation" || s === "requires_confirmation" || s === "waiting_approval") {
+    return "waiting_approval";
+  }
+  if (s === "running" || s === "completed" || s === "stopped" || s === "failed" || s === "idle") {
+    return s;
+  }
+  return undefined;
 }
 
 export function CodingSessionCardView({
   data,
   isStreaming = false,
+  taskId,
   onDispatchFollowup,
+  onMutationProposal,
+  onNotifyUpdated,
 }: CodingSessionCardViewProps) {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
   const [lastFeedback, setLastFeedback] = useState<string>("");
   const [errorMsg, setErrorMsg] = useState<string>("");
+  const [livePatch, setLivePatch] = useState<LiveCodingSessionPatch | null>(null);
+
+  const effectiveData = useMemo<CodingSessionCardData>(() => {
+    if (!livePatch) return data;
+    return {
+      ...data,
+      status: livePatch.status ?? data.status,
+      turnLabel: livePatch.turnLabel ?? data.turnLabel,
+      summary: livePatch.summary ?? data.summary,
+      branch: livePatch.branch ?? data.branch,
+      pendingApprovalAction:
+        livePatch.pendingApprovalAction !== undefined
+          ? livePatch.pendingApprovalAction || undefined
+          : data.pendingApprovalAction,
+      approvalProposalId:
+        livePatch.approvalProposalId !== undefined
+          ? livePatch.approvalProposalId || undefined
+          : data.approvalProposalId,
+    };
+  }, [data, livePatch]);
+
+  const hydrateLiveSession = useCallback(async () => {
+    const sid = data.codingSessionId.trim();
+    if (!sid || !sid.startsWith("cs_")) return;
+    try {
+      const res = await apiFetch(
+        `/api/coding-sessions/${encodeURIComponent(sid)}`,
+        {
+          method: "GET",
+          credentials: "same-origin",
+          headers: { "X-Personal-Agent": "1" },
+          signal: AbortSignal.timeout(5_000),
+        },
+      );
+      if (!res.ok) return;
+      const body = (await res.json().catch(() => null)) as {
+        session?: {
+          status?: string;
+          branchName?: string | null;
+          turns?: Array<{ turnIndex?: number; summary?: string }>;
+          pendingAction?: { command?: string; summary?: string } | null;
+        };
+      } | null;
+      const sess = body?.session;
+      if (!sess) return;
+      const turnCount = Array.isArray(sess.turns) ? sess.turns.length : 0;
+      const lastTurn = turnCount > 0 ? sess.turns![turnCount - 1] : undefined;
+      const nextStatus = mapHostStatusToCardStatus(sess.status);
+      setLivePatch({
+        ...(nextStatus ? { status: nextStatus } : {}),
+        ...(turnCount > 0
+          ? { turn: turnCount, turnLabel: `Turn ${turnCount}` }
+          : {}),
+        ...(lastTurn?.summary ? { summary: lastTurn.summary } : {}),
+        ...(sess.branchName ? { branch: sess.branchName } : {}),
+        pendingApprovalAction: sess.pendingAction
+          ? sess.pendingAction.command || sess.pendingAction.summary || ""
+          : "",
+      });
+    } catch {
+      /* ignore offline or non-host session id */
+    }
+  }, [data.codingSessionId]);
+
+  useEffect(() => {
+    setLivePatch(null);
+    void hydrateLiveSession();
+  }, [hydrateLiveSession, data.turnLabel, data.summary, data.status]);
+
+  useEffect(() => {
+    const onUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ codingSessionId?: string }>).detail;
+      if (
+        !detail?.codingSessionId ||
+        detail.codingSessionId === data.codingSessionId
+      ) {
+        void hydrateLiveSession();
+      }
+    };
+    window.addEventListener("unapp:coding-session-updated", onUpdated);
+    return () =>
+      window.removeEventListener("unapp:coding-session-updated", onUpdated);
+  }, [data.codingSessionId, hydrateLiveSession]);
 
   const presets = useMemo(
-    () => (data.quickActions.length > 0 ? data.quickActions : defaultQuickActions()),
-    [data.quickActions],
+    () =>
+      effectiveData.quickActions.length > 0
+        ? effectiveData.quickActions
+        : defaultQuickActions(),
+    [effectiveData.quickActions],
   );
+
+  const sendDirectToHost = async (
+    payload: CodingSessionFollowupPayload,
+  ): Promise<boolean> => {
+    if (!payload.endpoint) return false;
+    const res = await apiFetch(payload.endpoint, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Personal-Agent": "1",
+      },
+      body: JSON.stringify({
+        instruction: payload.instruction,
+        ...(taskId ? { taskId } : {}),
+        presetKind: payload.context.presetKind,
+        requiresApproval: payload.context.requiresApproval,
+        approvalProposalId: payload.context.approvalProposalId,
+      }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    const body = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      status?: string;
+      turnIndex?: number;
+      summary?: string;
+      branchName?: string | null;
+      pendingAction?: { command?: string; summary?: string };
+      proposal?: PendingApprovalProposalDto;
+      error?: string;
+      detail?: string;
+    };
+    if (!res.ok && body.status !== "requires_confirmation") {
+      throw new Error(body.detail || body.error || `HTTP ${res.status}`);
+    }
+    const nextStatus = mapHostStatusToCardStatus(body.status);
+    setLivePatch((prev) => ({
+      ...(prev ?? {}),
+      ...(nextStatus ? { status: nextStatus } : {}),
+      ...(typeof body.turnIndex === "number" && body.turnIndex > 0
+        ? { turn: body.turnIndex, turnLabel: `Turn ${body.turnIndex}` }
+        : {}),
+      ...(body.summary ? { summary: body.summary } : {}),
+      ...(body.branchName ? { branch: body.branchName } : {}),
+      pendingApprovalAction: body.pendingAction
+        ? body.pendingAction.command || body.pendingAction.summary || ""
+        : "",
+      ...(body.proposal?.proposalId
+        ? { approvalProposalId: body.proposal.proposalId }
+        : {}),
+    }));
+    if (body.proposal) {
+      onMutationProposal?.(body.proposal);
+    }
+    onNotifyUpdated?.();
+    window.dispatchEvent(
+      new CustomEvent("unapp:coding-session-updated", {
+        detail: { codingSessionId: payload.codingSessionId },
+      }),
+    );
+    return true;
+  };
 
   const sendInstruction = async (
     instruction: string,
-    opts?: { presetKind?: string; requiresApproval?: boolean },
+    opts?: {
+      presetKind?: string;
+      requiresApproval?: boolean;
+      preferDirect?: boolean;
+    },
   ) => {
     const clean = instruction.trim();
     if (!clean || sending || isStreaming) return;
@@ -184,44 +365,30 @@ export function CodingSessionCardView({
     setSending(true);
 
     const payload = buildCodingSessionFollowupPayload({
-      codingSessionId: data.codingSessionId,
+      codingSessionId: effectiveData.codingSessionId,
       instruction: clean,
       presetKind: opts?.presetKind,
-      repo: data.repo,
-      branch: data.branch,
-      agent: data.agent,
-      model: data.model,
+      repo: effectiveData.repo,
+      branch: effectiveData.branch,
+      agent: effectiveData.agent,
+      model: effectiveData.model,
       requiresApproval: opts?.requiresApproval,
-      approvalProposalId: data.approvalProposalId,
+      approvalProposalId: effectiveData.approvalProposalId,
     });
 
     try {
-      if (onDispatchFollowup) {
+      if (opts?.preferDirect && payload.endpoint) {
+        await sendDirectToHost(payload);
+      } else if (onDispatchFollowup) {
         onDispatchFollowup(payload.prompt, payload.context);
       } else if (payload.endpoint) {
-        const res = await apiFetch(payload.endpoint, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Personal-Agent": "1",
-          },
-          body: JSON.stringify({
-            instruction: payload.instruction,
-            presetKind: payload.context.presetKind,
-            requiresApproval: payload.context.requiresApproval,
-            approvalProposalId: payload.context.approvalProposalId,
-          }),
-          signal: AbortSignal.timeout(15_000),
-        });
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
+        await sendDirectToHost(payload);
       }
       setLastFeedback(
-        data.shortSessionId
+        effectiveData.shortSessionId
           ? local(
-              `Sent to session ${data.shortSessionId}`,
-              `已发送至会话 ${data.shortSessionId}`,
+              `Sent to session ${effectiveData.shortSessionId}`,
+              `已发送至会话 ${effectiveData.shortSessionId}`,
             )
           : local("Instruction sent", "指令已发送"),
       );
@@ -257,13 +424,14 @@ export function CodingSessionCardView({
   };
 
   const displayTitle =
-    data.title || local("Coding Agent Session", "独立开发会话");
+    effectiveData.title || local("Coding Agent Session", "独立开发会话");
 
   return (
     <section
-      className={`ouiCodingCard status-${data.status}`}
-      data-coding-session-card={data.codingSessionId || "anonymous"}
-      data-coding-status={data.status}
+      className={`ouiCodingCard status-${effectiveData.status}`}
+      data-coding-session-card={effectiveData.codingSessionId || "anonymous"}
+      data-coding-status={effectiveData.status}
+      data-coding-turn-count={livePatch?.turn ?? undefined}
     >
       <header className="ouiCodingHead">
         <div className="ouiCodingTitleBlock">
@@ -273,15 +441,15 @@ export function CodingSessionCardView({
           <div className="ouiCodingTitleText">
             <div className="ouiCodingTitleRow">
               <h3 className="ouiCodingTitle">{displayTitle}</h3>
-              {data.shortSessionId && (
+              {effectiveData.shortSessionId && (
                 <button
                   type="button"
                   className="ouiCodingIdChip"
-                  title={data.codingSessionId}
+                  title={effectiveData.codingSessionId}
                   data-coding-copy-id=""
                   onClick={handleCopySessionId}
                 >
-                  <code>{data.shortSessionId}</code>
+                  <code>{effectiveData.shortSessionId}</code>
                   {copiedId ? <Check size={11} /> : <Copy size={11} />}
                 </button>
               )}
@@ -290,64 +458,64 @@ export function CodingSessionCardView({
         </div>
 
         <span
-          className={`ouiCodingStatusPill status-${data.status}`}
+          className={`ouiCodingStatusPill status-${effectiveData.status}`}
           data-coding-status-badge=""
         >
-          <SessionStatusIcon status={data.status} />
-          <span>{sessionStatusLabel(data.status)}</span>
+          <SessionStatusIcon status={effectiveData.status} />
+          <span>{sessionStatusLabel(effectiveData.status)}</span>
         </span>
       </header>
 
       <div className="ouiCodingMetaStrip">
-        {(data.agent || data.model) && (
+        {(effectiveData.agent || effectiveData.model) && (
           <span
-            className={`ouiCodingMetaChip agent-${data.agentTone}`}
+            className={`ouiCodingMetaChip agent-${effectiveData.agentTone}`}
             data-coding-agent=""
           >
-            {data.agent && <strong>{data.agent}</strong>}
-            {data.agent && data.model && <span className="ouiCodingMetaSep">·</span>}
-            {data.model && <span>{data.model}</span>}
+            {effectiveData.agent && <strong>{effectiveData.agent}</strong>}
+            {effectiveData.agent && effectiveData.model && <span className="ouiCodingMetaSep">·</span>}
+            {effectiveData.model && <span>{effectiveData.model}</span>}
           </span>
         )}
 
-        {(data.repo || data.branch) && (
+        {(effectiveData.repo || effectiveData.branch) && (
           <span className="ouiCodingMetaChip" data-coding-repo="">
             <GitBranch size={12} />
-            {data.repo && <strong>{data.repo}</strong>}
-            {data.repo && data.branch && <span className="ouiCodingMetaSep">/</span>}
-            {data.branch && <code>{data.branch}</code>}
+            {effectiveData.repo && <strong>{effectiveData.repo}</strong>}
+            {effectiveData.repo && effectiveData.branch && <span className="ouiCodingMetaSep">/</span>}
+            {effectiveData.branch && <code>{effectiveData.branch}</code>}
           </span>
         )}
 
-        {data.isWorktree && (
+        {effectiveData.isWorktree && (
           <span
             className="ouiCodingMetaChip tone-worktree"
             data-coding-worktree=""
           >
             <FolderGit2 size={12} />
             <span>
-              {data.worktreeLabel && data.worktreeLabel !== "git-worktree"
-                ? `git-worktree · ${data.worktreeLabel}`
+              {effectiveData.worktreeLabel && effectiveData.worktreeLabel !== "git-worktree"
+                ? `git-worktree · ${effectiveData.worktreeLabel}`
                 : "git-worktree"}
             </span>
           </span>
         )}
 
-        {data.turnLabel && (
+        {effectiveData.turnLabel && (
           <span className="ouiCodingMetaChip" data-coding-turn="">
             <Layers size={12} />
-            <span>{data.turnLabel}</span>
+            <span>{effectiveData.turnLabel}</span>
           </span>
         )}
       </div>
 
-      {data.summary && (
+      {effectiveData.summary && (
         <p className="ouiCodingSummary" data-coding-summary="">
-          {data.summary}
+          {effectiveData.summary}
         </p>
       )}
 
-      {data.pendingApprovalAction && (
+      {effectiveData.pendingApprovalAction && (
         <div
           className="ouiCodingApprovalBar"
           data-coding-approval-banner=""
@@ -360,7 +528,7 @@ export function CodingSessionCardView({
               {local("Needs confirmation", "高敏操作待确认")}
             </span>
             <code className="ouiCodingApprovalCmd">
-              {data.pendingApprovalAction}
+              {effectiveData.pendingApprovalAction}
             </code>
           </div>
           <div className="ouiCodingApprovalBtns">
@@ -372,8 +540,8 @@ export function CodingSessionCardView({
               onClick={() =>
                 void sendInstruction(
                   local(
-                    `Hold off on "${data.pendingApprovalAction}" for now and let me review first.`,
-                    `暂缓执行“${data.pendingApprovalAction}”，我先审阅变更。`,
+                    `Hold off on "${effectiveData.pendingApprovalAction}" for now and let me review first.`,
+                    `暂缓执行“${effectiveData.pendingApprovalAction}”，我先审阅变更。`,
                   ),
                   { presetKind: "reject_action", requiresApproval: true },
                 )
@@ -389,8 +557,8 @@ export function CodingSessionCardView({
               onClick={() =>
                 void sendInstruction(
                   local(
-                    `Approved: proceed with "${data.pendingApprovalAction}".`,
-                    `已确认：继续执行“${data.pendingApprovalAction}”。`,
+                    `Approved: proceed with "${effectiveData.pendingApprovalAction}".`,
+                    `已确认：继续执行“${effectiveData.pendingApprovalAction}”。`,
                   ),
                   { presetKind: "approve_action", requiresApproval: true },
                 )
@@ -1068,6 +1236,9 @@ export const CodingSessionCardComp = defineComponent({
       <CodingSessionCardView
         data={data}
         isStreaming={isStreaming}
+        taskId={canvas.taskId}
+        onMutationProposal={canvas.onMutationProposal}
+        onNotifyUpdated={canvas.notifyTaskRunsUpdated}
         onDispatchFollowup={(prompt, context) =>
           canvas.dispatchToAssistant(prompt, context)
         }
