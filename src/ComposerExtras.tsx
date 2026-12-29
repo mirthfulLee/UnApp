@@ -457,26 +457,32 @@ function QueuedRequestRow({
       <span
         ref={(el) => {
           hover.triggerRef.current = el;
+          hover.textRef.current = el;
         }}
-        className="outboxRequestTrigger"
+        className={
+          "outboxRequestTrigger" + (hover.canPreview ? " previewable" : "")
+        }
         data-queued-request-trigger=""
-        tabIndex={0}
+        data-queued-request-previewable={hover.canPreview ? "true" : "false"}
+        tabIndex={hover.canPreview ? 0 : undefined}
         aria-describedby={hover.open ? hover.popoverId : undefined}
         {...hover.triggerHandlers}
       >
         {index + 1}. {preview.inlineText}
       </span>
-      <ComposerRequestPreviewPopover
-        open={hover.open}
-        popoverId={hover.popoverId}
-        fullText={preview.fullText}
-        kind="queued"
-        triggerRef={hover.triggerRef}
-        popoverRef={hover.popoverRef}
-        onEnter={hover.openNow}
-        onLeave={hover.scheduleClose}
-        onClose={hover.closeNow}
-      />
+      {hover.canPreview && (
+        <ComposerRequestPreviewPopover
+          open={hover.open}
+          popoverId={hover.popoverId}
+          fullText={preview.fullText}
+          kind="queued"
+          triggerRef={hover.triggerRef}
+          popoverRef={hover.popoverRef}
+          onEnter={hover.openNow}
+          onLeave={hover.scheduleClose}
+          onClose={hover.closeNow}
+        />
+      )}
       <IconButton
         label={local("Edit request", "编辑请求")}
         disabled={!!q.revision}

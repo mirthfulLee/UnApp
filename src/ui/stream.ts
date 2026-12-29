@@ -170,6 +170,14 @@ export const streamOpEventSchema = eventObj("op", { op: streamOpSchema });
 export const streamTextDeltaEventSchema = eventObj("text_delta", {
   delta: z.string().max(16384),
 });
+export const streamContextUsageSchema = z.strictObject({
+  usedTokens: z.number().int().nonnegative().max(10_000_000),
+  maxTokens: z.number().int().positive().max(10_000_000),
+  ratio: z.number().min(0).max(1),
+  estimated: z.boolean().optional(),
+});
+export type StreamContextUsage = z.infer<typeof streamContextUsageSchema>;
+
 export const streamCommitEventSchema = eventObj("commit", {
   usage: z.string().max(256).optional(),
   intent: z.unknown().optional(),
@@ -184,6 +192,7 @@ export const streamCommitEventSchema = eventObj("commit", {
   evolutionMode: z.enum(["refine", "morph"]).optional(),
   proactiveSnapshotTitle: z.string().max(60).optional(),
   backendSession: z.unknown().optional(),
+  contextUsage: streamContextUsageSchema.optional(),
   detectedRoutine: z.unknown().optional(),
 });
 export const streamAbortEventSchema = eventObj("abort", {
@@ -464,6 +473,7 @@ export type StreamSession = {
   committedEvolutionMode?: "refine" | "morph";
   committedProactiveSnapshotTitle?: string;
   committedBackendSession?: unknown;
+  committedContextUsage?: StreamContextUsage;
   committedDetectedRoutine?: unknown;
   errorCode?: string;
   errorMessage?: string;
@@ -1063,6 +1073,8 @@ export function applyStreamEvent(
         session.committedProactiveSnapshotTitle = event.proactiveSnapshotTitle;
       if (event.backendSession !== undefined)
         session.committedBackendSession = event.backendSession;
+      if (event.contextUsage !== undefined)
+        session.committedContextUsage = event.contextUsage;
       if (event.detectedRoutine !== undefined)
         session.committedDetectedRoutine = event.detectedRoutine;
       return { accepted: true, event };

@@ -306,7 +306,7 @@ export function RuntimeSettingsPanel({
   onSelectPolicy,
   defaultPinRefresh,
   onSelectDefaultPinRefresh,
-  showContextUsage = false,
+  showContextUsage = true,
   onToggleShowContextUsage,
   enableSnapshots = false,
   onToggleEnableSnapshots,

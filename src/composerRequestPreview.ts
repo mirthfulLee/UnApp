@@ -9,6 +9,30 @@ export type ComposerAttachmentRef = {
   name: string;
 };
 
+export function isElementHorizontallyTruncated(
+  el: Pick<HTMLElement, "scrollWidth" | "clientWidth"> | null | undefined,
+): boolean {
+  if (!el) return false;
+  return el.scrollWidth > el.clientWidth + 1;
+}
+
+/**
+ * R84: Only show the floating ComposerRequestPreviewPopover when the inline
+ * single-line progress/queue row actually loses information:
+ * 1. `rawText.trim()` contains multi-line line breaks (`\n` / `\r\n`), OR
+ * 2. The rendered single-line text element physically overflows horizontally.
+ * Returns `false` when the request is a single line that fits completely.
+ */
+export function shouldShowComposerRequestPreview(input: {
+  rawText?: string | null;
+  isHorizontallyTruncated: boolean;
+}): boolean {
+  const trimmed = (input.rawText ?? "").trim();
+  if (!trimmed) return false;
+  if (/\r?\n/.test(trimmed)) return true;
+  return Boolean(input.isHorizontallyTruncated);
+}
+
 /**
  * Formats a user's submitted or queued composer request into:
  * - `inlineText`: clean single-line preview (collapsing line breaks & repeated spaces)

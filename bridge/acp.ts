@@ -804,8 +804,8 @@ async function runAcpSessionInner(
     sessionId: string,
     turnCount: number,
     rawUsage: unknown,
-    promptChars: number,
-    responseChars: number,
+    promptTextUsed: string,
+    responseTextUsed: string,
     prevUsedTokens: number,
   ): BackendSessionRef => {
     const extracted = extractRawUsageContextTokens(rawUsage);
@@ -814,8 +814,8 @@ async function runAcpSessionInner(
       modelContextWindow: extracted.modelContextWindow,
       agentId: effectiveAgentId,
       modelId: opts.model,
-      promptChars,
-      responseChars,
+      promptText: promptTextUsed,
+      responseText: responseTextUsed,
       prevUsedTokens,
     });
     return {
@@ -851,8 +851,8 @@ async function runAcpSessionInner(
           pooled.sessionId,
           pooled.turnCount,
           res.rawUsage,
-          turnPrompt.length,
-          res.collectedText.length,
+          turnPrompt,
+          res.collectedText,
           pooled.lastUsedTokens || opts.prevUsedTokens || 0,
         );
         pooled.lastUsedTokens =
@@ -935,8 +935,8 @@ async function runAcpSessionInner(
         entry.sessionId,
         entry.turnCount,
         res.rawUsage,
-        usedPrompt.length,
-        res.collectedText.length,
+        usedPrompt,
+        res.collectedText,
         reusedSession ? (opts.prevUsedTokens ?? 0) : 0,
       );
       entry.lastUsedTokens = sessionRef.contextUsage?.usedTokens ?? 0;
@@ -1193,6 +1193,7 @@ async function executeClaudeCli(
         streamError,
         measuredUsage,
         latestRawUsage,
+        promptText: promptText,
         promptChars: promptText.length,
       };
     };
@@ -1259,8 +1260,8 @@ async function executeClaudeCli(
         modelContextWindow: extracted.modelContextWindow,
         agentId: "claude",
         modelId: opts.model,
-        promptChars: res.promptChars,
-        responseChars: candidateText.length,
+        promptText: res.promptText,
+        responseText: candidateText,
         prevUsedTokens: usedResume ? (opts.prevUsedTokens ?? cmdData?.backendSession?.usedTokens ?? 0) : 0,
       });
       const sessionRef: BackendSessionRef = {
@@ -1378,6 +1379,7 @@ async function streamClaudeCli(
         streamError,
         invalidError,
         latestRawUsage,
+        promptText: promptText,
         promptChars: promptText.length,
       };
     };
@@ -1417,8 +1419,8 @@ async function streamClaudeCli(
         modelContextWindow: extracted.modelContextWindow,
         agentId: "claude",
         modelId: opts.model,
-        promptChars: res.promptChars,
-        responseChars: finalText.length,
+        promptText: res.promptText,
+        responseText: finalText,
         prevUsedTokens: usedResume ? (opts.prevUsedTokens ?? data.backendSession?.usedTokens ?? 0) : 0,
       });
       const sessionRef: BackendSessionRef = {

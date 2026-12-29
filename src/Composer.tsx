@@ -157,7 +157,7 @@ export function Composer({
   mode,
   agentPicker,
   folderPicker,
-  showContextUsage,
+  showContextUsage = true,
   onResetContext,
   targetTaskId,
   focusTargetLabel,
@@ -620,15 +620,27 @@ export function Composer({
               : undefined
           }
           role="status"
-          tabIndex={isRunningStatus ? 0 : undefined}
+          tabIndex={isRunningStatus && runningHover.canPreview ? 0 : undefined}
           aria-describedby={
             isRunningStatus && runningHover.open
               ? runningHover.popoverId
               : undefined
           }
-          className={"response" + (isRunningStatus ? " processing" : "")}
+          className={
+            "response" +
+            (isRunningStatus
+              ? " processing" + (runningHover.canPreview ? " previewable" : "")
+              : "")
+          }
           data-composer-status={
             isRunningStatus ? "running" : scopedError ? "error" : "note"
+          }
+          data-running-request-previewable={
+            isRunningStatus
+              ? runningHover.canPreview
+                ? "true"
+                : "false"
+              : undefined
           }
           {...(isRunningStatus ? runningHover.triggerHandlers : {})}
         >
@@ -639,7 +651,18 @@ export function Composer({
           ) : (
             <Info size={15} />
           )}
-          <span title={isRunningStatus ? undefined : msg}>{msg}</span>
+          <span
+            ref={
+              isRunningStatus
+                ? (el) => {
+                    runningHover.textRef.current = el;
+                  }
+                : undefined
+            }
+            title={isRunningStatus ? undefined : msg}
+          >
+            {msg}
+          </span>
           {scopedError && scopedRetry && (
             <button
               type="button"
@@ -652,7 +675,7 @@ export function Composer({
           )}
         </div>
       )}
-      {isRunningStatus && runningPreview && (
+      {isRunningStatus && runningPreview && runningHover.canPreview && (
         <ComposerRequestPreviewPopover
           open={runningHover.open}
           popoverId={runningHover.popoverId}
@@ -818,10 +841,19 @@ export function Composer({
             )}
           </div>
           <div className="sendTools">
-            {showContextUsage && (
+            {showContextUsage !== false && (
               <Suspense fallback={null}>
                 <ContextUsageRing
                   backendSession={task?.backendSession}
+                  contextUsage={
+                    task?.contextUsage ?? task?.backendSession?.contextUsage
+                  }
+                  agentId={
+                    task?.backendSession?.agentId ??
+                    task?.agentId ??
+                    agentPicker?.selectedAgent?.id
+                  }
+                  modelId={task?.modelId ?? agentPicker?.selectedModelId}
                   onResetContext={onResetContext}
                 />
               </Suspense>

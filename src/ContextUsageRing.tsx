@@ -1,36 +1,40 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { RotateCcw } from "lucide-react";
-import { local } from "./i18n";
-import type { BackendSessionRef } from "./protocol";
+import { local } from "./i18n.ts";
+import type { BackendContextUsage, BackendSessionRef } from "./protocol.ts";
+import {
+  formatCompactTokens,
+  resolveContextRingState,
+  resolveDefaultContextWindow,
+  ringTone,
+  type ContextRingState,
+  type ContextRingTone,
+} from "./contextUsageRingModel.ts";
 import "./contextUsageRing.css";
+
+export {
+  formatCompactTokens,
+  resolveContextRingState,
+  resolveDefaultContextWindow,
+  ringTone,
+  type ContextRingState,
+  type ContextRingTone,
+};
 
 const RADIUS = 7.2;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
-function formatCompactTokens(n: number): string {
-  if (!Number.isFinite(n) || n <= 0) return "0";
-  if (n >= 1_000_000) {
-    const m = n / 1_000_000;
-    return `${m >= 10 ? Math.round(m) : Number(m.toFixed(1))}M`;
-  }
-  if (n >= 1000) {
-    const k = n / 1000;
-    return `${k >= 100 ? Math.round(k) : Number(k.toFixed(1))}k`;
-  }
-  return String(Math.round(n));
-}
-
-function ringTone(ratio: number): "normal" | "warn" | "high" {
-  if (ratio >= 0.88) return "high";
-  if (ratio >= 0.7) return "warn";
-  return "normal";
-}
-
 export function ContextUsageRing({
   backendSession,
+  contextUsage,
+  agentId,
+  modelId,
   onResetContext,
 }: {
   backendSession?: BackendSessionRef;
+  contextUsage?: BackendContextUsage;
+  agentId?: string;
+  modelId?: string;
   onResetContext?: () => void;
 }) {
   const [pinned, setPinned] = useState(false);
@@ -41,14 +45,12 @@ export function ContextUsageRing({
   const popoverRef = useRef<HTMLDivElement>(null);
   const hoverCloseTimer = useRef<number | null>(null);
 
-  const hasSession = Boolean(backendSession?.sessionId);
-  const usage = backendSession?.contextUsage;
-  const rawRatio = hasSession && usage ? usage.ratio : 0;
-  const clampedRatio = Math.max(0, Math.min(1, Number.isFinite(rawRatio) ? rawRatio : 0));
-  const pct = Math.round(clampedRatio * 100);
-  const visualRatio =
-    hasSession && clampedRatio > 0 ? Math.max(0.04, clampedRatio) : 0;
-  const tone = ringTone(clampedRatio);
+  const state = resolveContextRingState({
+    backendSession,
+    contextUsage,
+    agentId,
+    modelId,
+  });
 
   const clearHoverTimer = () => {
     if (hoverCloseTimer.current !== null) {
@@ -92,8 +94,8 @@ export function ContextUsageRing({
       const trigger = triggerRef.current;
       if (!trigger) return;
       const rect = trigger.getBoundingClientRect();
-      const popWidth = popoverRef.current?.offsetWidth || 230;
-      const popHeight = popoverRef.current?.offsetHeight || 76;
+      const popWidth = popoverRef.current?.offsetWidth || 242;
+      const popHeight = popoverRef.current?.offsetHeight || 92;
       const margin = 12;
       let left = rect.right - popWidth;
       if (left < margin) left = margin;
@@ -113,17 +115,35 @@ export function ContextUsageRing({
       window.removeEventListener("resize", updatePosition);
       window.removeEventListener("scroll", updatePosition, true);
     };
-  }, [open, hasSession, pct]);
+  }, [open, state.hasSession, state.pct, state.turnCount]);
 
-  const summaryLabel =
-    hasSession && usage && usage.usedTokens > 0
+  const maxStr = formatCompactTokens(state.maxTokens);
+  const usedStr = `${state.estimated ? "~" : ""}${formatCompactTokens(state.usedTokens)}`;
+
+  const summaryLabel = state.hasUsage
+    ? `${state.pct}% · ${usedStr} / ${maxStr} tokens`
+    : local(
+        `New session · ${maxStr} token window`,
+        `尚未发送请求 · 上限 ${maxStr} tokens`,
+      );
+
+  const buttonTitle = state.hasUsage
+    ? local(
+        `Session context · ${state.pct}% (${usedStr} / ${maxStr} tokens)`,
+        `会话上下文 · ${state.pct}%（${usedStr} / ${maxStr} tokens）`,
+      )
+    : local(
+        `Session context · 0% (${maxStr} token window)`,
+        `会话上下文 · 0%（上限 ${maxStr} tokens）`,
+      );
+
+  const turnLabel =
+    state.turnCount > 0
       ? local(
-          `Context used · ${pct}% (${formatCompactTokens(usage.usedTokens)} / ${formatCompactTokens(usage.maxTokens)})`,
-          `上下文占用 · ${pct}%（${formatCompactTokens(usage.usedTokens)} / ${formatCompactTokens(usage.maxTokens)}）`,
+          state.turnCount === 1 ? "1 turn" : `${state.turnCount} turns`,
+          `已复用 ${state.turnCount} 轮`,
         )
-      : local(`Context used · ${pct}%`, `上下文占用 · ${pct}%`);
-
-  const ariaLabel = summaryLabel;
+      : "";
 
   return (
     <span
@@ -140,15 +160,19 @@ export function ContextUsageRing({
       <button
         ref={triggerRef}
         type="button"
-        className={`composerIconBtn ctxRingBtn ctxTone-${tone}`}
+        className={
+          `composerIconBtn ctxRingBtn ctxTone-${state.tone}` +
+          (state.hasUsage ? "" : " ctxRingEmpty")
+        }
+        data-testid="composer-context-ring"
         data-context-usage-ring=""
-        data-context-ratio={String(pct)}
-        data-context-tone={tone}
-        data-has-session={hasSession ? "true" : "false"}
-        aria-label={ariaLabel}
+        data-context-ratio={String(state.pct)}
+        data-context-tone={state.tone}
+        data-has-session={state.hasSession ? "true" : "false"}
+        aria-label={buttonTitle}
         aria-expanded={open}
         aria-haspopup="dialog"
-        title={summaryLabel}
+        title={buttonTitle}
         onClick={() => {
           clearHoverTimer();
           if (pinned) {
@@ -160,8 +184,8 @@ export function ContextUsageRing({
         }}
       >
         <svg
-          width="18"
-          height="18"
+          width="17"
+          height="17"
           viewBox="0 0 20 20"
           aria-hidden="true"
           className="ctxRingSvg"
@@ -172,19 +196,19 @@ export function ContextUsageRing({
             cy="10"
             r={RADIUS}
             fill="none"
-            strokeWidth="2.2"
+            strokeWidth="2.15"
           />
-          {visualRatio > 0 && (
+          {state.visualRatio > 0 && (
             <circle
               className="ctxRingArc"
               cx="10"
               cy="10"
               r={RADIUS}
               fill="none"
-              strokeWidth="2.2"
+              strokeWidth="2.15"
               strokeLinecap="round"
               strokeDasharray={CIRCUMFERENCE}
-              strokeDashoffset={CIRCUMFERENCE * (1 - visualRatio)}
+              strokeDashoffset={CIRCUMFERENCE * (1 - state.visualRatio)}
               transform="rotate(-90 10 10)"
             />
           )}
@@ -195,7 +219,7 @@ export function ContextUsageRing({
           ref={popoverRef}
           className="ctxRingPopover"
           role="dialog"
-          aria-label={local("Context usage details", "上下文占用详情")}
+          aria-label={local("Session context", "会话上下文")}
           data-context-popover=""
           style={
             pos
@@ -208,10 +232,20 @@ export function ContextUsageRing({
             hoverCloseTimer.current = window.setTimeout(() => setHovered(false), 160);
           }}
         >
+          <div className="ctxRingPopoverHead">
+            <span className="ctxRingPopoverTitle">
+              {local("Session context", "会话上下文")}
+            </span>
+            {turnLabel && (
+              <span className="ctxRingTurnBadge" data-context-turns="">
+                {turnLabel}
+              </span>
+            )}
+          </div>
           <div className="ctxRingPopoverSummary" data-context-summary="">
             {summaryLabel}
           </div>
-          {hasSession && onResetContext ? (
+          {state.hasSession && onResetContext ? (
             <button
               type="button"
               className="ctxRingResetBtn"
@@ -223,13 +257,13 @@ export function ContextUsageRing({
               }}
             >
               <RotateCcw size={13} />
-              <span>{local("Start fresh context", "开启新上下文")}</span>
+              <span>{local("Reset context", "重置上下文")}</span>
             </button>
           ) : (
             <div className="ctxRingPopoverHint">
               {local(
-                "A fresh conversation context will start on your next message.",
-                "发送下一条消息时将自动开启全新上下文。",
+                "Your next message starts a fresh session context window.",
+                "发送下一条消息时将自动开启全新上下文窗口。",
               )}
             </div>
           )}

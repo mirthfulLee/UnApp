@@ -1157,7 +1157,7 @@ async function runCodexAppServerTurnInner(params: {
   const buildSessionRef = (
     threadId: string,
     turnCount: number,
-    promptLen: number,
+    promptTextUsed: string,
     finalText: string,
     prevUsedTokens: number,
   ): BackendSessionRef => {
@@ -1166,8 +1166,8 @@ async function runCodexAppServerTurnInner(params: {
       modelContextWindow: reportedContextWindow,
       agentId: "codex",
       modelId: params.model,
-      promptChars: promptLen,
-      responseChars: finalText.length,
+      promptText: promptTextUsed,
+      responseText: finalText,
       prevUsedTokens,
     });
     return {
@@ -1208,7 +1208,7 @@ async function runCodexAppServerTurnInner(params: {
         const sessionRef = buildSessionRef(
           pooled.threadId!,
           pooled.turnCount,
-          turnPrompt.length,
+          turnPrompt,
           res.finalText,
           pooled.lastUsedTokens || params.prevUsedTokens || 0,
         );
@@ -1270,7 +1270,7 @@ async function runCodexAppServerTurnInner(params: {
       const sessionRef = buildSessionRef(
         resumedId,
         conn.turnCount,
-        turnPrompt.length,
+        turnPrompt,
         res.finalText,
         params.prevUsedTokens ?? 0,
       );
@@ -1336,7 +1336,7 @@ async function runCodexAppServerTurnInner(params: {
       const sessionRef = buildSessionRef(
         threadId,
         conn.turnCount,
-        params.promptText.length,
+        params.promptText,
         res.finalText,
         0,
       );

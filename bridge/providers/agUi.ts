@@ -394,8 +394,8 @@ export async function runAgUiStream(
     const contextUsage = computeContextUsage({
       agentId: providerId,
       modelId: effModel,
-      promptChars: optimized.fullPrompt.length,
-      responseChars: collector.text.length,
+      promptText: optimized.fullPrompt,
+      responseText: collector.text,
       prevUsedTokens: data.backendSession?.usedTokens ?? 0,
     });
     ctx.onBackendSession?.({
@@ -543,8 +543,8 @@ export async function runAgUiInfer(
       const contextUsage = computeContextUsage({
         agentId: "ag-ui",
         modelId: effModel,
-        promptChars: promptText.length,
-        responseChars: fullText.length,
+        promptText: promptText,
+        responseText: fullText,
         prevUsedTokens: data.backendSession?.usedTokens ?? 0,
       });
       attachResultBackendSession(out, {

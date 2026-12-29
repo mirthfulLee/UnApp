@@ -12,6 +12,17 @@ export const DEFAULT_CONTEXT_WINDOW_TOKENS = 200_000;
 export const CODEX_CONTEXT_WINDOW_TOKENS = 272_000;
 export const GEMINI_CONTEXT_WINDOW_TOKENS = 1_000_000;
 
+const CJK_TOKEN_RE =
+  /[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uff00-\uffef]/g;
+
+function estimateBilingualTextTokens(text: string): number {
+  const trimmed = text.trim();
+  if (!trimmed) return 0;
+  const cjk = trimmed.match(CJK_TOKEN_RE)?.length ?? 0;
+  const nonCjk = Math.max(0, trimmed.length - cjk);
+  return Math.max(1, Math.ceil(cjk * 0.7 + nonCjk / 4));
+}
+
 export function resolveModelContextWindow(
   agentId?: string,
   modelId?: string,
@@ -119,11 +130,14 @@ export function extractRawUsageContextTokens(rawUsage: unknown): {
 
 export function computeContextUsage(opts: {
   usedTokens?: number;
+  forceEstimated?: boolean;
   modelContextWindow?: number;
   agentId?: string;
   modelId?: string;
   promptChars?: number;
   responseChars?: number;
+  promptText?: string;
+  responseText?: string;
   prevUsedTokens?: number;
 }): BackendContextUsage {
   const maxTokens = Math.max(
@@ -139,7 +153,7 @@ export function computeContextUsage(opts: {
   );
 
   let usedTokens: number;
-  let estimated = false;
+  let estimated = Boolean(opts.forceEstimated);
   if (
     typeof opts.usedTokens === "number" &&
     Number.isFinite(opts.usedTokens) &&
@@ -154,9 +168,21 @@ export function computeContextUsage(opts: {
       opts.prevUsedTokens > 0
         ? Math.round(opts.prevUsedTokens)
         : 0;
-    const deltaChars =
-      Math.max(0, opts.promptChars ?? 0) + Math.max(0, opts.responseChars ?? 0);
-    const deltaTokens = Math.max(1, Math.ceil(deltaChars / 3.5));
+    const deltaTokens =
+      opts.promptText !== undefined || opts.responseText !== undefined
+        ? Math.max(
+            1,
+            estimateBilingualTextTokens(opts.promptText ?? "") +
+              estimateBilingualTextTokens(opts.responseText ?? ""),
+          )
+        : Math.max(
+            1,
+            Math.ceil(
+              (Math.max(0, opts.promptChars ?? 0) +
+                Math.max(0, opts.responseChars ?? 0)) /
+                3.5,
+            ),
+          );
     usedTokens = Math.min(10_000_000, prev + deltaTokens);
   }
 

@@ -614,12 +614,12 @@
   margin-inline: -4px;
   transition: background 0.14s ease;
 }
-.composerWrap .response.processing:hover,
-.composerWrap .response.processing:focus-visible {
+.composerWrap .response.processing.previewable:hover,
+.composerWrap .response.processing.previewable:focus-visible {
   background: rgba(15, 23, 42, 0.04);
 }
-.composerWrap .response.processing:focus-visible,
-.outbox .row .outboxRequestTrigger:focus-visible {
+.composerWrap .response.processing.previewable:focus-visible,
+.outbox .row .outboxRequestTrigger.previewable:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
   outline-offset: 1px;
 }
@@ -655,8 +655,8 @@
     background 0.14s ease,
     color 0.14s ease;
 }
-.outbox .row .outboxRequestTrigger:hover,
-.outbox .row .outboxRequestTrigger:focus-visible {
+.outbox .row .outboxRequestTrigger.previewable:hover,
+.outbox .row .outboxRequestTrigger.previewable:focus-visible {
   background: rgba(15, 23, 42, 0.045);
   color: var(--ink);
 }
