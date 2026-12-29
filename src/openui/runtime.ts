@@ -64,6 +64,193 @@ const OPENUI_EMBEDDED_FENCE_RE = /```(?:openui-lang|openui)\s*\r?\n([\s\S]*?)(?:
 const OPENUI_STMT_START_RE =
   /^(?:root|\$[a-zA-Z_][a-zA-Z0-9_]*|[a-z][a-zA-Z0-9_]*)\s*=\s*(?:Canvas|Stack|Grid|Split|Tabs|Tab|Section|Collapsible|Sources|SourceItem|Markdown|Callout|CodeBlock|ScenarioPicks|ScenarioPick|ComparisonArena|CompareItem|Spec|Rating|EntityCard|MetricBento|Metric|Chart|Series|DataTable|Timeline|TimelineStep|SpatialMap|MapPin|Checklist|CheckItem|DraftEditor|Form|FormControl|Input|Select|SelectItem|Slider|Switch|Button|TaskProgress|TaskStep|ActionConfirmCard|ActionField|ComputerUseViewport|DeliverableCard|DeliverableGroup|Query|Mutation|Action|\[|\{|"|true\b|false\b|null\b|-?\d|@[A-Z]|\$[a-zA-Z_])/;
 const OPENUI_FIRST_LINE_CANVAS_RE = /^\s*(?:root\s*=\s*Canvas\s*\(|\$[a-zA-Z_][a-zA-Z0-9_]*\s*=)/;
+const OPENUI_ASSIGN_HEAD_RE =
+  /^\s*(root|\$[a-zA-Z_][a-zA-Z0-9_]*|[a-zA-Z_][a-zA-Z0-9_]*)\s*=/;
+const DANGLING_RHS_END_RE = /(?:[([{,=:+*/-]|@[A-Za-z0-9_]*)$/;
+
+export type SplitOpenUIStatement = {
+  id: string;
+  raw: string;
+  rhs: string;
+  balanced: boolean;
+};
+
+export type LiveOpenUIMergeResult = {
+  program: string;
+  merged: boolean;
+  heldBase: boolean;
+  isRedesign: boolean;
+  updatedIds: string[];
+};
+
+/**
+ * Extracts ordered unique top-level statement identifiers from an OpenUI Lang program.
+ */
+export function extractOpenUIStatementIds(program: string | undefined): string[] {
+  if (!program?.trim()) return [];
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const stmt of splitOpenUIStatements(program)) {
+    if (!seen.has(stmt.id)) {
+      seen.add(stmt.id);
+      ids.push(stmt.id);
+    }
+  }
+  return ids;
+}
+
+/**
+ * Splits an OpenUI Lang stream into top-level statement chunks while tracking
+ * quote and delimiter nesting so half-typed trailing chunks are marked `balanced: false`.
+ */
+export function splitOpenUIStatements(text: string): SplitOpenUIStatement[] {
+  const lines = text.split(/\r?\n/);
+  const chunks: Array<{ id: string; lines: string[] }> = [];
+  let inString = false;
+  let escapeNext = false;
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  let braceDepth = 0;
+
+  const scanLine = (line: string) => {
+    for (let i = 0; i < line.length; i += 1) {
+      const ch = line[i];
+      if (escapeNext) {
+        escapeNext = false;
+        continue;
+      }
+      if (inString) {
+        if (ch === "\\") escapeNext = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === "/" && line[i + 1] === "/") break;
+      if (ch === '"') {
+        inString = true;
+      } else if (ch === "(") {
+        parenDepth += 1;
+      } else if (ch === ")") {
+        parenDepth -= 1;
+      } else if (ch === "[") {
+        bracketDepth += 1;
+      } else if (ch === "]") {
+        bracketDepth -= 1;
+      } else if (ch === "{") {
+        braceDepth += 1;
+      } else if (ch === "}") {
+        braceDepth -= 1;
+      }
+    }
+  };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    const atTopLevel =
+      !inString && parenDepth === 0 && bracketDepth === 0 && braceDepth === 0;
+    if (atTopLevel) {
+      if (!trimmed || trimmed.startsWith("//")) continue;
+      const head = OPENUI_ASSIGN_HEAD_RE.exec(line);
+      if (head && head[1]) {
+        chunks.push({ id: head[1], lines: [line] });
+        scanLine(line);
+        continue;
+      }
+    }
+    if (chunks.length > 0) {
+      chunks[chunks.length - 1].lines.push(line);
+      scanLine(line);
+    }
+  }
+
+  return chunks.map((chunk) => {
+    const raw = chunk.lines.join("\n").trim();
+    const eqIdx = raw.indexOf("=");
+    const rhs = eqIdx >= 0 ? raw.slice(eqIdx + 1).trim() : "";
+
+    let str = false;
+    let esc = false;
+    let p = 0;
+    let b = 0;
+    let c = 0;
+    let sawNegative = false;
+    for (let i = 0; i < rhs.length; i += 1) {
+      const ch = rhs[i];
+      if (esc) {
+        esc = false;
+        continue;
+      }
+      if (str) {
+        if (ch === "\\") esc = true;
+        else if (ch === '"') str = false;
+        continue;
+      }
+      if (ch === "/" && rhs[i + 1] === "/") {
+        const nl = rhs.indexOf("\n", i);
+        if (nl < 0) break;
+        i = nl;
+        continue;
+      }
+      if (ch === '"') str = true;
+      else if (ch === "(") p += 1;
+      else if (ch === ")") p -= 1;
+      else if (ch === "[") b += 1;
+      else if (ch === "]") b -= 1;
+      else if (ch === "{") c += 1;
+      else if (ch === "}") c -= 1;
+      if (p < 0 || b < 0 || c < 0) sawNegative = true;
+    }
+
+    const isBareComponentName =
+      /^[A-Z][a-zA-Z0-9_]*$/.test(rhs) && UNAPP_COMPONENT_NAMES.has(rhs);
+    const balanced =
+      rhs.length > 0 &&
+      !str &&
+      !esc &&
+      !sawNegative &&
+      p === 0 &&
+      b === 0 &&
+      c === 0 &&
+      !isBareComponentName &&
+      !DANGLING_RHS_END_RE.test(rhs);
+
+    return { id: chunk.id, raw, rhs, balanced };
+  });
+}
+
+/**
+ * Returns true if a partial incoming stream buffer could still be the opening
+ * prefix of an OpenUI Lang response (e.g. `"check"`, `"checklist = "`, `"root"`,
+ * `"```openui"`, `"]]>openui"`, `"$budget"`) so we never flash an existing
+ * OpenUI canvas into raw Markdown mid-token.
+ */
+export function looksLikeEarlyOpenUIPrefix(raw: string): boolean {
+  const trimmed = raw.trimStart();
+  if (!trimmed) return true;
+  if (/^`{1,3}(?:openui(?:-lang)?)?(?:\s|$)/i.test(trimmed)) return true;
+  if (/^\]\]?>?(?:openui\b)?/i.test(trimmed)) return true;
+  if (OPENUI_ASSIGN_HEAD_RE.test(trimmed)) return true;
+  // Single short identifier token before `=` has arrived (e.g. "root", "checklist", "$budget")
+  if (!trimmed.includes("\n") && /^(?:root|\$?[a-zA-Z_][a-zA-Z0-9_]{0,31})\s*=?$/.test(trimmed)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Returns true when streamed text is unambiguously conversational Markdown prose
+ * rather than an OpenUI Lang program or early OpenUI statement prefix.
+ */
+export function isDefiniteConversationalMarkdown(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (looksLikeEarlyOpenUIPrefix(trimmed)) return false;
+  if (looksLikeOpenUILang(stripOuterOpenUIFence(trimmed).text)) return false;
+  // Require enough signal (heading, list, sentence punctuation, newline, or multi-word prose)
+  if (/^(?:#{1,6}\s|[-*+]\s|\d+\.\s|>\s)/.test(trimmed)) return true;
+  if (trimmed.includes("\n") || trimmed.length >= 20) return true;
+  if (/[\s，。！？,.!?：:]/.test(trimmed)) return true;
+  return false;
+}
 
 function extractMetaTrailer(
   raw: string,
@@ -355,6 +542,158 @@ export function applyOpenUIPatch(
 }
 
 /**
+ * Live streaming OpenUI Lang merger (R85):
+ * Merges incoming `text_delta` buffers onto `baseOpenuiLang` statement-by-statement
+ * without ever blanking the existing canvas or flickering half-typed blocks:
+ * - Completed/balanced statements in `incomingStreamBuffer` update matching
+ *   identifiers in `baseOpenuiLang` in place while untouched siblings and `root`
+ *   remain intact.
+ * - Incomplete trailing statements (e.g. `checklist = Checklist(`) are skipped
+ *   until balanced/parseable, keeping the prior valid version of that block visible.
+ * - Deliberate full redesigns (`root = Canvas(...)` referencing only brand-new
+ *   identifiers) hold `baseOpenuiLang` until the new `root` and at least one
+ *   referenced child (or all inline children) are ready to render.
+ */
+export function mergeLiveOpenUIStream(
+  baseOpenuiLang: string | undefined,
+  incomingStreamBuffer: string,
+): LiveOpenUIMergeResult {
+  const base = (baseOpenuiLang ?? "").trim();
+  const { body } = extractMetaTrailer(incomingStreamBuffer, { streaming: true });
+  let cleaned = body.trim();
+  if (/^\s*\]\]>openui\b/i.test(cleaned)) {
+    cleaned = parseMessage(cleaned, { streaming: true }).content.trim();
+  }
+  cleaned = stripOuterOpenUIFence(cleaned).text.trim();
+
+  if (!cleaned) {
+    return {
+      program: base,
+      merged: false,
+      heldBase: Boolean(base),
+      isRedesign: false,
+      updatedIds: [],
+    };
+  }
+  if (!base) {
+    return {
+      program: cleaned,
+      merged: false,
+      heldBase: false,
+      isRedesign: false,
+      updatedIds: [],
+    };
+  }
+
+  const incomingStmts = splitOpenUIStatements(cleaned);
+  const readyStmts = incomingStmts.filter((s) => s.balanced);
+  if (readyStmts.length === 0) {
+    return {
+      program: base,
+      merged: false,
+      heldBase: true,
+      isRedesign: false,
+      updatedIds: [],
+    };
+  }
+
+  const parser = getUnAppOpenUIParser();
+  const readyHasRoot = readyStmts.some((s) => s.id === "root");
+  const readyProgram = readyStmts.map((s) => s.raw).join("\n");
+  const updatedIds = readyStmts.map((s) => s.id);
+
+  // Partial statement patch without redefining `root = ...`
+  if (!readyHasRoot) {
+    const merged = mergeStatements(base, readyProgram, "root");
+    const parsed = parser.parse(merged);
+    if (!parsed.root || parsed.meta.incomplete) {
+      return {
+        program: base,
+        merged: false,
+        heldBase: true,
+        isRedesign: false,
+        updatedIds: [],
+      };
+    }
+    return {
+      program: merged,
+      merged: true,
+      heldBase: false,
+      isRedesign: false,
+      updatedIds,
+    };
+  }
+
+  // `root = ...` is balanced in incoming: distinguish incremental root update vs full redesign
+  const standalone = parser.parse(readyProgram);
+  if (!standalone.root || standalone.meta.incomplete) {
+    return {
+      program: base,
+      merged: false,
+      heldBase: true,
+      isRedesign: false,
+      updatedIds: [],
+    };
+  }
+
+  const mergedCandidate = mergeStatements(base, readyProgram, "root");
+  const mergedParsed = parser.parse(mergedCandidate);
+  const baseIds = new Set(extractOpenUIStatementIds(base));
+  const reusesExistingChild =
+    mergedParsed.root &&
+    !mergedParsed.meta.incomplete &&
+    (mergedParsed.meta.unresolved.length < standalone.meta.unresolved.length ||
+      (standalone.meta.unresolved.length === 0 &&
+        readyStmts.length === 1 &&
+        baseIds.size > 1 &&
+        mergedCandidate !== readyProgram));
+
+  if (reusesExistingChild) {
+    return {
+      program: mergedCandidate,
+      merged: true,
+      heldBase: false,
+      isRedesign: false,
+      updatedIds,
+    };
+  }
+
+  // Deliberate full redesign (brand-new `root = Canvas(...)` with brand-new child identifiers)
+  if (standalone.meta.unresolved.length === 0) {
+    return {
+      program: readyProgram,
+      merged: false,
+      heldBase: false,
+      isRedesign: true,
+      updatedIds,
+    };
+  }
+
+  const orphanedSet = new Set(standalone.meta.orphaned);
+  const hasReadyReferencedChild = readyStmts.some(
+    (s) => s.id !== "root" && !s.id.startsWith("$") && !orphanedSet.has(s.id),
+  );
+  if (hasReadyReferencedChild) {
+    return {
+      program: readyProgram,
+      merged: false,
+      heldBase: false,
+      isRedesign: true,
+      updatedIds,
+    };
+  }
+
+  // New `root` references only brand-new children that haven't arrived yet -> keep `base` visible
+  return {
+    program: base,
+    merged: false,
+    heldBase: true,
+    isRedesign: true,
+    updatedIds: [],
+  };
+}
+
+/**
  * Builds a live provisional `CanvasTask` during token-by-token streaming.
  */
 export function buildProvisionalCanvasTask(opts: {
@@ -364,22 +703,44 @@ export function buildProvisionalCanvasTask(opts: {
   fallbackTitle: string;
   sourceLabel: string;
   existingProgram?: string;
+  existingMarkdown?: string;
   existingState?: Record<string, unknown>;
 }): import("../model.ts").CanvasTask {
+  const existingProgram = opts.existingProgram?.trim();
+  const existingMarkdown = opts.existingMarkdown?.trim();
+
+  // Never flash an existing OpenUI canvas into raw Markdown while opening tokens arrive
+  if (existingProgram && looksLikeEarlyOpenUIPrefix(opts.rawStream)) {
+    const merged = mergeLiveOpenUIStream(existingProgram, opts.rawStream);
+    const meta = extractOpenUIMeta(merged.program);
+    return {
+      kind: "canvas",
+      id: opts.surfaceId,
+      title: meta.title || opts.fallbackTitle,
+      input: "",
+      note: "",
+      mode: "openui",
+      openuiProgram: merged.program,
+      ...(opts.existingState ? { openuiState: opts.existingState } : {}),
+      source: opts.sourceLabel,
+    };
+  }
+
   const cls = classifyStreamedOutput(opts.rawStream, {
     streaming: true,
     lang: opts.lang,
     fallbackTitle: opts.fallbackTitle,
   });
+
   if (cls.kind === "openui") {
-    const program =
-      cls.isPatch && opts.existingProgram
-        ? applyOpenUIPatch(opts.existingProgram, cls.program).program
-        : cls.program;
+    const program = existingProgram
+      ? mergeLiveOpenUIStream(existingProgram, opts.rawStream).program
+      : cls.program;
+    const meta = program ? extractOpenUIMeta(program) : undefined;
     return {
       kind: "canvas",
       id: opts.surfaceId,
-      title: cls.title || opts.fallbackTitle,
+      title: meta?.title || cls.title || opts.fallbackTitle,
       input: "",
       note: "",
       mode: "openui",
@@ -388,6 +749,31 @@ export function buildProvisionalCanvasTask(opts: {
       source: opts.sourceLabel,
     };
   }
+
+  // Follow-up returned pure conversational Markdown while an OpenUI canvas is active:
+  // keep the existing OpenUI canvas intact and attach the reply note cleanly!
+  if (existingProgram) {
+    const meta = extractOpenUIMeta(existingProgram);
+    const prose = isDefiniteConversationalMarkdown(cls.markdown)
+      ? cls.markdown
+      : undefined;
+    return {
+      kind: "canvas",
+      id: opts.surfaceId,
+      title: meta.title || opts.fallbackTitle,
+      input: "",
+      note: "",
+      mode: "openui",
+      openuiProgram: existingProgram,
+      ...(prose ? { markdown: prose } : {}),
+      ...(opts.existingState ? { openuiState: opts.existingState } : {}),
+      source: opts.sourceLabel,
+    };
+  }
+
+  const nextMarkdown = cls.markdown.trim()
+    ? cls.markdown
+    : (existingMarkdown ?? cls.markdown);
   return {
     kind: "canvas",
     id: opts.surfaceId,
@@ -395,7 +781,7 @@ export function buildProvisionalCanvasTask(opts: {
     input: "",
     note: "",
     mode: "markdown",
-    markdown: cls.markdown,
+    markdown: nextMarkdown,
     ...(opts.existingState ? { openuiState: opts.existingState } : {}),
     source: opts.sourceLabel,
   };
@@ -430,14 +816,19 @@ export function commitCanvasToWorkspace(opts: {
   const resolvedTitle = opts.canvasCommit.title?.trim() || opts.fallbackTitle;
 
   if (!opts.fresh && current?.kind === "canvas") {
-    current.mode = opts.canvasCommit.mode;
     if (opts.canvasCommit.mode === "openui") {
+      current.mode = "openui";
       const incomingProgram = opts.canvasCommit.openuiProgram ?? "";
       current.openuiProgram = current.openuiProgram
         ? applyOpenUIPatch(current.openuiProgram, incomingProgram).program
         : incomingProgram;
       delete current.markdown;
+    } else if (current.mode === "openui" && current.openuiProgram?.trim()) {
+      // Pure conversational follow-up on an existing OpenUI canvas:
+      // preserve the interactive OpenUI canvas intact and attach the answer note!
+      current.markdown = opts.canvasCommit.markdown ?? "";
     } else {
+      current.mode = "markdown";
       current.markdown = opts.canvasCommit.markdown ?? "";
       delete current.openuiProgram;
     }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   Brain,
@@ -45,6 +45,10 @@ import {
 } from "./taskRunnerClient.ts";
 import type { PAppBuildingStageEntry, PAppBuildingState, Task } from "./model.ts";
 import { displayName } from "./workspace.ts";
+import {
+  computeSentRequestDisclosure,
+  normalizeLiveActivitySteps,
+} from "./liveExecutionHelpers.ts";
 import "./pappBuilding.css";
 import "./liveExecutionStage.css";
 
@@ -610,6 +614,126 @@ function ActivityStepsList({
   );
 }
 
+export function SentRequestDisclosure({
+  prompt,
+  displayedTitle,
+  isFollowUp = false,
+  isBuildingPrompt = false,
+  standalone = false,
+  requireExpandable = false,
+}: {
+  prompt?: string;
+  displayedTitle?: string;
+  isFollowUp?: boolean;
+  isBuildingPrompt?: boolean;
+  standalone?: boolean;
+  requireExpandable?: boolean;
+}) {
+  const disclosure = useMemo(
+    () =>
+      computeSentRequestDisclosure({
+        prompt,
+        displayedTitle,
+        isFollowUp,
+      }),
+    [prompt, displayedTitle, isFollowUp],
+  );
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const textRef = useRef<HTMLSpanElement | null>(null);
+
+  useEffect(() => {
+    setExpanded(false);
+  }, [disclosure.fullText]);
+
+  useEffect(() => {
+    if (!disclosure.visible || expanded) return;
+    const el = textRef.current;
+    if (!el) return;
+    const check = () => {
+      setOverflows(el.scrollWidth > el.clientWidth + 1);
+    };
+    check();
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(check);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    return undefined;
+  }, [disclosure.visible, disclosure.singleLineText, expanded]);
+
+  if (!disclosure.visible) return null;
+  const canExpand = disclosure.expandable || overflows;
+  if (requireExpandable && !disclosure.expandable) return null;
+
+  return (
+    <div
+      className={
+        "liveExecRequestBar" +
+        (expanded ? " is-expanded" : "") +
+        (standalone ? " is-standalone" : "")
+      }
+      data-testid="sent-request-disclosure"
+      data-expanded={expanded ? "true" : "false"}
+      {...(isBuildingPrompt ? { "data-building-prompt": "" } : {})}
+    >
+      <div className="liveExecRequestRow">
+        <Sparkles size={13} className="liveExecRequestIcon" aria-hidden="true" />
+        <span className="liveExecRequestLabel">
+          {isFollowUp
+            ? local("Follow-up", "追问")
+            : local("Request", "请求")}
+        </span>
+        {!expanded ? (
+          <span
+            ref={textRef}
+            className="liveExecRequestSummary"
+            title={disclosure.fullText}
+          >
+            {disclosure.singleLineText}
+          </span>
+        ) : (
+          <span className="liveExecRequestSummary is-open-hint">
+            {local("Full sent request", "完整请求内容")}
+          </span>
+        )}
+        {canExpand && (
+          <button
+            type="button"
+            className="liveExecRequestToggle"
+            data-testid="sent-request-toggle"
+            aria-expanded={expanded}
+            onClick={(e) => {
+              e.stopPropagation();
+              setExpanded((v) => !v);
+            }}
+          >
+            {expanded ? (
+              <>
+                <ChevronDown size={13} />
+                {local("Collapse", "收起")}
+              </>
+            ) : (
+              <>
+                <ChevronRight size={13} />
+                {local("View full request", "查看完整请求")}
+              </>
+            )}
+          </button>
+        )}
+      </div>
+      {expanded && (
+        <div
+          className="liveExecRequestFull"
+          data-testid="sent-request-full"
+        >
+          {disclosure.fullText}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function LiveExecutionStage({
   task,
   building,
@@ -618,6 +742,8 @@ export function LiveExecutionStage({
   computerUseSnapshot,
   pendingProposal,
   startedAt,
+  activePrompt,
+  isFollowUp = false,
   isActivelyRunning,
   isQueued,
   compact = false,
@@ -633,6 +759,8 @@ export function LiveExecutionStage({
   computerUseSnapshot?: ComputerUseLiveSnapshot | null;
   pendingProposal?: PendingApprovalProposalDto;
   startedAt?: number;
+  activePrompt?: string;
+  isFollowUp?: boolean;
   isActivelyRunning: boolean;
   isQueued: boolean;
   compact?: boolean;
@@ -651,6 +779,16 @@ export function LiveExecutionStage({
       !pendingProposal &&
       Boolean(building));
 
+  const compactNeedsAttention =
+    isError ||
+    Boolean(computerUseSnapshot) ||
+    Boolean(pendingProposal && pendingProposal.status === "pending");
+
+  const [compactExpanded, setCompactExpanded] = useState(compactNeedsAttention);
+  useEffect(() => {
+    if (compactNeedsAttention) setCompactExpanded(true);
+  }, [compactNeedsAttention]);
+
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -666,7 +804,7 @@ export function LiveExecutionStage({
 
   const normalizedSteps: ActivityStep[] = useMemo(() => {
     if (activitySteps && activitySteps.length > 0) {
-      return [...activitySteps];
+      return normalizeLiveActivitySteps(activitySteps);
     }
     const stages =
       liveStages && liveStages.length > 0
@@ -747,154 +885,204 @@ export function LiveExecutionStage({
       "生成在完成前已中断，点击重试即可继续。",
     );
 
+  const displayedTitle = displayName(task);
+  const resolvedPrompt = activePrompt || building?.prompt;
+  const showBody = !compact || compactExpanded;
+
   return (
     <section
       className={"liveExecStage" + (compact ? " compact" : "")}
       data-live-execution-stage={task.id}
       data-papp-building-stage={task.id}
       data-building-status={isError ? "error" : "building"}
+      data-compact={compact ? "true" : "false"}
       aria-live="polite"
       aria-busy={!isError && headerStatus === "running"}
     >
-      <header className="liveExecHeader">
-        <div className="liveExecHeaderTop">
-          <span
-            className={`liveExecPhaseBadge status-${headerStatus}`}
-            data-live-phase-headline=""
-          >
+      {!compact && (
+        <div className="liveExecTaskHeader" data-live-task-header="">
+          <h1 className="liveExecTitle">{displayedTitle}</h1>
+        </div>
+      )}
+
+      <div
+        className={
+          "liveExecUnifiedCard" +
+          (compact ? " compact" : "") +
+          (compact && !compactExpanded ? " collapsed" : "")
+        }
+        data-live-stage-card=""
+      >
+        <div
+          className={"liveExecHeader" + (compact ? " is-compact" : "")}
+          onClick={compact ? () => setCompactExpanded((v) => !v) : undefined}
+          role={compact ? "button" : undefined}
+          tabIndex={compact ? 0 : undefined}
+          aria-expanded={compact ? compactExpanded : undefined}
+          onKeyDown={
+            compact
+              ? (e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setCompactExpanded((v) => !v);
+                  }
+                }
+              : undefined
+          }
+          data-live-compact-toggle={compact ? "" : undefined}
+        >
+          <div className="liveExecHeaderTop">
+            {compact && (
+              <span className="liveExecCompactChevron" aria-hidden="true">
+                {compactExpanded ? (
+                  <ChevronDown size={14} />
+                ) : (
+                  <ChevronRight size={14} />
+                )}
+              </span>
+            )}
+            <span
+              className={`liveExecPhaseBadge status-${headerStatus}`}
+              data-live-phase-headline=""
+            >
+              {isError ? (
+                <AlertCircle size={14} />
+              ) : headerStatus === "waiting_approval" ? (
+                <Clock size={14} />
+              ) : headerStatus === "takeover" ? (
+                <Hand size={14} />
+              ) : (
+                <LoaderCircle size={14} className="spin" />
+              )}
+              <span>{phaseHeadline}</span>
+            </span>
+            {!isError && (
+              <>
+                <span
+                  className="liveExecMetaPill"
+                  data-live-elapsed=""
+                  data-building-elapsed=""
+                >
+                  {formatElapsedClock(elapsedMs)}
+                </span>
+                <span className="liveExecMetaPill" data-live-step-count="">
+                  {local(`Step ${stepNumber}`, `第 ${stepNumber} 步`)}
+                </span>
+              </>
+            )}
+            {!isError && isActivelyRunning && onStop && (
+              <div className="liveExecHeaderActions">
+                <button
+                  type="button"
+                  className="secondary liveExecCtrlBtn"
+                  data-building-stop=""
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onStop();
+                  }}
+                >
+                  <Square size={11} fill="currentColor" />
+                  {local("Stop", "停止")}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {!compact && digestLine && (
+            <p className="liveExecCurrentDigest" data-live-digest="">
+              {digestLine}
+            </p>
+          )}
+        </div>
+
+        {showBody && (
+          <div className="liveExecUnifiedBody">
+            {resolvedPrompt && (
+              <SentRequestDisclosure
+                prompt={resolvedPrompt}
+                displayedTitle={displayedTitle}
+                isFollowUp={isFollowUp || compact}
+                isBuildingPrompt={Boolean(building?.prompt)}
+              />
+            )}
+
             {isError ? (
-              <AlertCircle size={14} />
-            ) : headerStatus === "waiting_approval" ? (
-              <Clock size={14} />
-            ) : headerStatus === "takeover" ? (
-              <Hand size={14} />
+              <div className="pappBuildErrorCard" role="alert" data-building-error="">
+                <div className="pappBuildErrorBody">
+                  <AlertCircle size={18} />
+                  <div>
+                    <strong>
+                      {local("Could not complete this request", "暂时无法完成此次生成")}
+                    </strong>
+                    <p>{errorMessage}</p>
+                  </div>
+                </div>
+                <div className="pappBuildErrorActions">
+                  {onRetry && (
+                    <button
+                      type="button"
+                      className="primary"
+                      data-building-retry=""
+                      onClick={onRetry}
+                    >
+                      <RotateCw size={14} />
+                      {local("Retry", "重试")}
+                    </button>
+                  )}
+                  {onDelete && (
+                    <button
+                      type="button"
+                      className="secondary"
+                      data-building-dismiss=""
+                      onClick={onDelete}
+                    >
+                      <Trash2 size={14} />
+                      {local("Delete", "删除")}
+                    </button>
+                  )}
+                </div>
+              </div>
             ) : (
-              <LoaderCircle size={14} className="spin" />
-            )}
-            <span>{phaseHeadline}</span>
-          </span>
-          {!isError && (
-            <>
-              <span
-                className="liveExecMetaPill"
-                data-live-elapsed=""
-                data-building-elapsed=""
-              >
-                {formatElapsedClock(elapsedMs)}
-              </span>
-              <span className="liveExecMetaPill" data-live-step-count="">
-                {local(`Step ${stepNumber}`, `第 ${stepNumber} 步`)}
-              </span>
-            </>
-          )}
-          {!isError && isActivelyRunning && onStop && (
-            <div className="liveExecHeaderActions">
-              <button
-                type="button"
-                className="secondary liveExecCtrlBtn"
-                data-building-stop=""
-                onClick={onStop}
-              >
-                <Square size={11} fill="currentColor" />
-                {local("Stop", "停止")}
-              </button>
-            </div>
-          )}
-        </div>
+              <>
+                {computerUseSnapshot && (
+                  <LiveComputerUseConsole
+                    snapshot={computerUseSnapshot}
+                    pendingProposal={pendingProposal}
+                    onControlUpdated={onTaskRunsUpdated}
+                  />
+                )}
 
-        {!compact && (
-          <div className="liveExecHeadlineRow">
-            <h1 className="liveExecTitle">{displayName(task)}</h1>
-            {digestLine && (
-              <p className="liveExecCurrentDigest" data-live-digest="">
-                {digestLine}
-              </p>
+                <ActivityStepsList steps={normalizedSteps} now={now} />
+              </>
             )}
           </div>
         )}
+      </div>
 
-        {!compact && building?.prompt && (
-          <div className="liveExecPromptPill" data-building-prompt="">
-            <Sparkles size={13} />
-            <span>{building.prompt}</span>
-          </div>
-        )}
-      </header>
-
-      {isError ? (
-        <div className="pappBuildErrorCard" role="alert" data-building-error="">
-          <div className="pappBuildErrorBody">
-            <AlertCircle size={18} />
-            <div>
-              <strong>
-                {local("Could not complete this request", "暂时无法完成此次生成")}
-              </strong>
-              <p>{errorMessage}</p>
+      {!isError && !compact && !computerUseSnapshot && (
+        <div className="pappBuildSkeleton" aria-hidden="true">
+          <div className="pappSkHero">
+            <div className="pappSkLine w40" />
+            <div className="pappSkLine w80" />
+            <div className="pappSkPills">
+              <span className="pappSkPill" />
+              <span className="pappSkPill" />
+              <span className="pappSkPill" />
             </div>
           </div>
-          <div className="pappBuildErrorActions">
-            {onRetry && (
-              <button
-                type="button"
-                className="primary"
-                data-building-retry=""
-                onClick={onRetry}
-              >
-                <RotateCw size={14} />
-                {local("Retry", "重试")}
-              </button>
-            )}
-            {onDelete && (
-              <button
-                type="button"
-                className="secondary"
-                data-building-dismiss=""
-                onClick={onDelete}
-              >
-                <Trash2 size={14} />
-                {local("Delete", "删除")}
-              </button>
-            )}
+          <div className="pappSkGrid">
+            <div className="pappSkCard">
+              <div className="pappSkLine w60" />
+              <div className="pappSkLine w90" />
+              <div className="pappSkLine w50" />
+            </div>
+            <div className="pappSkCard">
+              <div className="pappSkLine w55" />
+              <div className="pappSkLine w85" />
+              <div className="pappSkLine w45" />
+            </div>
           </div>
         </div>
-      ) : (
-        <>
-          {computerUseSnapshot && (
-            <LiveComputerUseConsole
-              snapshot={computerUseSnapshot}
-              pendingProposal={pendingProposal}
-              onControlUpdated={onTaskRunsUpdated}
-            />
-          )}
-
-          <ActivityStepsList steps={normalizedSteps} now={now} />
-
-          {!compact && !computerUseSnapshot && (
-            <div className="pappBuildSkeleton" aria-hidden="true">
-              <div className="pappSkHero">
-                <div className="pappSkLine w40" />
-                <div className="pappSkLine w80" />
-                <div className="pappSkPills">
-                  <span className="pappSkPill" />
-                  <span className="pappSkPill" />
-                  <span className="pappSkPill" />
-                </div>
-              </div>
-              <div className="pappSkGrid">
-                <div className="pappSkCard">
-                  <div className="pappSkLine w60" />
-                  <div className="pappSkLine w90" />
-                  <div className="pappSkLine w50" />
-                </div>
-                <div className="pappSkCard">
-                  <div className="pappSkLine w55" />
-                  <div className="pappSkLine w85" />
-                  <div className="pappSkLine w45" />
-                </div>
-              </div>
-            </div>
-          )}
-        </>
       )}
     </section>
   );
@@ -909,11 +1097,17 @@ export function ExecutionTraceBar({
   trace,
   liveComputerUseSnapshot,
   pendingProposal,
+  latestPrompt,
+  displayedTitle,
+  isFollowUp = false,
   onTaskRunsUpdated,
 }: {
   trace?: TaskExecutionTrace;
   liveComputerUseSnapshot?: ComputerUseLiveSnapshot | null;
   pendingProposal?: PendingApprovalProposalDto;
+  latestPrompt?: string;
+  displayedTitle?: string;
+  isFollowUp?: boolean;
   onTaskRunsUpdated?: () => void;
 }) {
   const needsAttention =
@@ -988,6 +1182,16 @@ export function ExecutionTraceBar({
         ) : null}
       </button>
 
+      {latestPrompt && (
+        <div className="execTraceRequestSlot">
+          <SentRequestDisclosure
+            prompt={latestPrompt}
+            displayedTitle={displayedTitle}
+            isFollowUp={isFollowUp}
+          />
+        </div>
+      )}
+
       {expanded && (
         <div className="execTraceBody" data-execution-trace-body="">
           {liveComputerUseSnapshot && (
@@ -1027,7 +1231,7 @@ export function ExecutionTraceBar({
             )}
 
           {trace && trace.steps.length > 0 && (
-            <ActivityStepsList steps={trace.steps} />
+            <ActivityStepsList steps={normalizeLiveActivitySteps(trace.steps)} />
           )}
         </div>
       )}

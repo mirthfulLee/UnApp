@@ -1,6 +1,7 @@
 import { generateSystemPrompt } from "@openuidev/lang-core";
 import type { Command } from "../src/protocol.ts";
 import { UNAPP_ALL_TOOLS, unappSpecLibrary } from "../src/openui/spec.ts";
+import { extractOpenUIStatementIds } from "../src/openui/runtime.ts";
 import { getCommandResearch } from "./crossAppResearch.ts";
 import {
   MAX_RESEARCH_DOSSIER_CHARS,
@@ -36,8 +37,9 @@ const UNAPP_OPENUI_ADDITIONAL_RULES: string[] = [
   "- Set `editable=true` on key `ActionField` parameters (such as `path` and `content`, or `body`) so the user can review and tweak the filename, path, or message inline before clicking Confirm & Run.",
   "- Never touch sensitive credential files (`.ssh`, `.aws`, `.gnupg`, `.env`, `vault.key`) or paths outside linked folders.",
   "MULTI-TURN INCREMENTAL EDITING & CROSS-LAYER GROWTH:",
-  "- When `openuiContext.program` is supplied: for targeted refinements (tweaking a candidate, updating a default `$var`, adding a chart/checklist item), emit ONLY the updated OpenUI Lang statements (merged via mergeStatements). For major stage shifts (e.g., discovery -> itinerary/draft/calculator), emit a full updated `root = Canvas(...)` program.",
-  "- When upgrading a prior Markdown answer into a visual/interactive canvas, emit a full `root = Canvas(...)` program.",
+  "- When `openuiContext.program` is supplied and the user asks for a partial/localized modification (modifying checklist/table/card items, tweaking parameters/budget/`$var` values, adding/removing a section, or updating a single chart/draft), emit ONLY the modified or newly added OpenUI Lang statements — OMIT all unchanged sibling statements completely because the runtime merges statement assignments in place by identifier onto the existing canvas via mergeStatements.",
+  "- Redefine `root = Canvas(...)` ONLY if top-level block order, canvas title/subtitle/mood, or top-level child variables changed. When only modifying an existing child variable (e.g. `checklist = Checklist(...)` or `metrics = MetricBento(...)`), do NOT re-emit `root = ...` or untouched siblings.",
+  "- Only output a complete new `root = Canvas(...)` program when the user asks for a completely different view/topic redesign (major stage shift, e.g., discovery -> itinerary/draft/calculator) or when upgrading a prior Markdown answer into a visual/interactive canvas.",
   "PROACTIVE GUIDANCE RESTRAINT:",
   "- Prefer a warm 1-line `paNote` in `Canvas(title, children, subtitle, mood, paNote)` for soft optional next steps.",
   "- Only for rare high-leverage discrete forks (Option A vs B changes structure), append a single HTML comment trailer at the very end: `<!--unapp-meta:{\"paQuestions\":[{\"id\":\"q1\",\"question\":\"...\",\"options\":[{\"id\":\"a\",\"label\":\"...\"},{\"id\":\"b\",\"label\":\"...\"}],\"recommendedOptionId\":\"a\"}]}-->`.",
@@ -103,7 +105,21 @@ function buildDynamicPayload(
   if (data.personal) payload.personal = data.personal;
 
   if (data.openuiContext) {
-    payload.openuiContext = data.openuiContext;
+    const existingIds =
+      typeof data.openuiContext.program === "string" &&
+      data.openuiContext.program.trim()
+        ? extractOpenUIStatementIds(data.openuiContext.program)
+        : [];
+    payload.openuiContext = {
+      ...data.openuiContext,
+      ...(existingIds.length > 0
+        ? {
+            statementIds: existingIds,
+            partialPatchMode:
+              "For localized/partial edits, output ONLY the modified or added OpenUI Lang statement assignments (matching these statementIds) and omit unchanged sibling statements completely; redefine `root = ...` ONLY if top-level block order or top-level children changed. Emit a complete new `root = Canvas(...)` program ONLY for a full view/topic redesign.",
+          }
+        : {}),
+    };
   } else if (data.surfaceContext) {
     payload.surfaceContext = data.surfaceContext;
   }
@@ -213,9 +229,18 @@ export function buildOpenUIContinuationPrompt(
     followUp: true,
     ...buildDynamicPayload(data, env),
   };
+  const existingIds =
+    typeof data.openuiContext?.program === "string" &&
+    data.openuiContext.program.trim()
+      ? extractOpenUIStatementIds(data.openuiContext.program)
+      : [];
+  const patchGuidance =
+    existingIds.length > 0
+      ? `Existing canvas statement identifiers: ${existingIds.join(", ")}. For partial/localized modifications (tweaking items, budget/parameters, or updating a single block), output ONLY the modified/added OpenUI Lang statements and omit unchanged siblings completely (merged in place by identifier via mergeStatements); redefine \`root = ...\` ONLY if top-level block order or children changed. Only emit a complete new \`root = Canvas(...)\` program for a full topic/view redesign. For pure follow-up prose/code Q&A, reply directly in clean Markdown.`
+      : "For targeted refinements on an existing OpenUI canvas, emit ONLY the modified/added OpenUI statements (merged via mergeStatements) and omit unchanged siblings; redefine `root = ...` only if top-level children changed. For a full redesign or upgrading from Markdown, emit a complete `root = Canvas(...)` program. For pure follow-up prose/code Q&A, reply directly in clean Markdown.";
   return [
     "Continue this UnApp Personal Agent task under the same Minimum Sufficient UI & OpenUI Lang 1.0 rules.",
-    "For targeted refinements on an existing OpenUI canvas, emit only updated OpenUI statements (merged via mergeStatements). For major stage shifts or upgrading from Markdown, emit a complete `root = Canvas(...)` program. For pure follow-up prose/code Q&A, reply directly in clean Markdown.",
+    patchGuidance,
     `<unapp_followup_json>\n${JSON.stringify(dynamicObj)}\n</unapp_followup_json>`,
   ].join("\n");
 }

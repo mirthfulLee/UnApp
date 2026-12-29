@@ -280,6 +280,7 @@ const CanvasComp = defineComponent({
   description: "Top-level adaptive canvas container.",
   component: ({ props, renderNode }) => {
     const canvas = useOpenUICanvas();
+    const isStreaming = useIsStreaming();
     const mood: UnAppCanvasMood =
       props.mood && (UNAPP_CANVAS_MOODS as readonly string[]).includes(props.mood)
         ? props.mood
@@ -290,10 +291,11 @@ const CanvasComp = defineComponent({
     }, [mood, canvas]);
 
     const onHome = canvas.activeRoute.kind === "home";
+    const followupMarkdown = canvas.markdown?.trim();
 
     return (
       <div
-        className={`ouiCanvas mood-${mood}`}
+        className={`ouiCanvas mood-${mood}${isStreaming ? " is-streaming" : ""}`}
         data-openui-canvas="true"
         data-openui-mood={mood}
       >
@@ -304,6 +306,17 @@ const CanvasComp = defineComponent({
               <h1 className="ouiCanvasTitle">{props.title}</h1>
               {props.subtitle && <p className="ouiCanvasSubtitle">{props.subtitle}</p>}
             </header>
+            {followupMarkdown && (
+              <aside
+                className="ouiFollowupReply"
+                data-openui-followup-reply="true"
+              >
+                <SafeMarkdown
+                  text={followupMarkdown}
+                  className="ouiFollowupReplyBody"
+                />
+              </aside>
+            )}
             <div className="ouiCanvasBody">
               {Array.isArray(props.children)
                 ? props.children.map((child, idx) => (
