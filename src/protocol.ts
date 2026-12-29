@@ -428,6 +428,7 @@ export const command = z.strictObject({
     .optional(),
   effort: z.enum(reasoningEfforts).optional(),
   localDir: z.string().trim().min(1).max(1024).optional(),
+  enableSnapshots: z.boolean().optional(),
   routing: z.enum(["assess", "solo"]).optional(),
   app: definition.optional(),
   text: z

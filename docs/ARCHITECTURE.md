@@ -72,7 +72,7 @@ UnApp resolves user intents through four progressive tiers — staying local and
 | --- | --- | --- | --- |
 | **L0 · Local Fast Path** | Deterministic templates, bilingual int8 semantic cache, and local incremental patches (`studioPatch`) | `~20 ms`, zero model tokens | `src/templates.ts`, `src/semanticCache.ts`, `src/studioPatch.ts` |
 | **L1 · Classic Archetypes + Delta** | Compiles versioned `Archetype + Delta` onto 8 familiar v1 app skeletons | `-81.5%` payload vs. full JSON | `src/ui/protocol.ts`, `src/ui/archetypes.ts`, `src/StudioDailyViews.tsx` |
-| **L2 · Streaming Op Patch** | Frame-by-frame SSE UI ops onto an isolated provisional tree with `DirtyStateTracker` protection | `firstOpMs ~61 ms` offline | `src/ui/stream.ts`, `bridge/providers/*` |
+| **L2 · Streaming Op Patch & Dual-Mode OpenUI Evolution** | Frame-by-frame SSE UI ops (`DirtyStateTracker`) and explicit dual-mode OpenUI Lang streaming (`# mode: patch` in-place statement merging vs. `# mode: redraw` clean-slate clear-and-stream via `canvas_mode` SSE, directive stripping, and stale `$var` reset) | `firstOpMs ~61 ms` offline | `src/ui/stream.ts`, `src/openui/modeDirective.ts`, `src/openui/runtime.ts`, `bridge/providers/*` |
 | **L3 · Multi-View & Dynamic Slots** | Named sub-views, controlled Radix overlays (`modal`/`drawer`/`confirm`), and abort-on-close sub-surface streaming | Instant local hydration + on-demand stream | `src/ui/navigation.ts`, `src/StudioOverlays.tsx`, `src/SubSurfaceStream.tsx` |
 
 ### Protocol Invariants (Zero-Trust Rendering)

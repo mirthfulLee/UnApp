@@ -1,6 +1,10 @@
 import { getLanguage } from "./i18n.ts";
 import type { CanvasTask, Task } from "./model.ts";
-import { getUnAppOpenUIParser, walkOpenUINodes } from "./openui/runtime.ts";
+import {
+  getUnAppOpenUIParser,
+  stripOpenUIModeDirective,
+  walkOpenUINodes,
+} from "./openui/runtime.ts";
 import type {
   CrossAppPrefetchedData,
   PAppMoodPalette,
@@ -797,8 +801,11 @@ function buildCanvasPayload(
         >
       | undefined) ?? {};
 
-  if (task.mode === "openui" && task.openuiProgram?.trim()) {
-    const parsed = getUnAppOpenUIParser().parse(task.openuiProgram);
+  const cleanProgram = task.openuiProgram
+    ? stripOpenUIModeDirective(task.openuiProgram).trim()
+    : "";
+  if (task.mode === "openui" && cleanProgram) {
+    const parsed = getUnAppOpenUIParser().parse(cleanProgram);
     if (parsed.root) {
       walkOpenUINodes(parsed.root, (el) => {
         const p = el.props ?? {};
@@ -1139,7 +1146,7 @@ function buildCanvasPayload(
     items.push({
       id: "markdown-1",
       title,
-      summary: scrubSensitiveText(task.markdown),
+      summary: scrubSensitiveText(stripOpenUIModeDirective(task.markdown)),
       fields: [],
     });
   }

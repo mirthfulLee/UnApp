@@ -1,6 +1,10 @@
 import { isElementNode } from "@openuidev/lang-core";
 import type { CanvasTask } from "./model.ts";
-import { getUnAppOpenUIParser, walkOpenUINodes } from "./openui/runtime.ts";
+import {
+  getUnAppOpenUIParser,
+  stripOpenUIModeDirective,
+  walkOpenUINodes,
+} from "./openui/runtime.ts";
 import { scrubSensitiveText } from "./shareSnapshot.ts";
 
 // Isomorphic R81 Portable Deliverables contract, capability detector, and canvas extractor.
@@ -237,8 +241,10 @@ export function extractStructuredDeliverableFromCanvas(input: {
   openuiLang?: string;
   markdown?: string;
 }): StructuredCanvasContent {
-  const program = (input.openuiProgram ?? input.openuiLang ?? "").trim();
-  const markdown = (input.markdown ?? "").trim();
+  const program = stripOpenUIModeDirective(
+    input.openuiProgram ?? input.openuiLang ?? "",
+  ).trim();
+  const markdown = stripOpenUIModeDirective(input.markdown ?? "").trim();
 
   let title = scrubSensitiveText(input.title || "");
   let subtitle = input.subtitle ? scrubSensitiveText(input.subtitle) : undefined;

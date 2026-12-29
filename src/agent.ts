@@ -105,6 +105,12 @@ import {
   type TaskExecutionTrace,
 } from "./liveActivity.ts";
 import type { PendingApprovalProposalDto } from "./taskRunnerClient.ts";
+import {
+  detectOpenUIEvolutionMode,
+  stripOpenUIModeDirective,
+  type DetectedOpenUIEvolutionMode,
+  type OpenUICanvasEvolutionMode,
+} from "./openui/modeDirective.ts";
 import type { z } from "zod/v4";
 
 export async function lookup<T extends Tool>(
@@ -145,12 +151,14 @@ export type StreamPreviewState = {
   opCount: number;
   provider?: string;
   progressLabel?: string;
+  canvasMode?: DetectedOpenUIEvolutionMode;
 };
 export type CanvasCommitData = {
   mode: "openui" | "markdown";
   openuiProgram?: string;
   markdown?: string;
   title?: string;
+  canvasMode?: OpenUICanvasEvolutionMode;
   executionTrace?: TaskExecutionTrace;
 };
 export type PendingTemplateCache = {
@@ -268,6 +276,7 @@ export class LocalAgent extends AbstractAgent {
   onWaiting?: () => void;
   onStreamPreview?: (preview: StreamPreviewState | null) => void;
   onStreamProgress?: (label: string | null, stage?: string) => void;
+  onCanvasMode?: (mode: DetectedOpenUIEvolutionMode) => void;
   onActivityStep?: (step: ActivityStep) => void;
   onComputerUseLive?: (snapshot: ComputerUseLiveSnapshot) => void;
   onTaskRunEvent?: (ev: {
@@ -328,6 +337,7 @@ export class LocalAgent extends AbstractAgent {
       input.forwardedProps.shellTaskId.trim()
         ? input.forwardedProps.shellTaskId.trim()
         : undefined;
+    const enableSnapshotsPref = input.forwardedProps?.enableSnapshots === true;
     const effectiveStreamMode: StreamMode =
       this.streamMode ??
       (input.forwardedProps?.streamMode as StreamMode | undefined) ??
@@ -568,6 +578,7 @@ export class LocalAgent extends AbstractAgent {
             fresh && this.flight && advisor && !advisor.isSoloOnly(text)
               ? "assess"
               : "solo";
+          if (enableSnapshotsPref) data.enableSnapshots = true;
           return data;
         };
 
@@ -742,19 +753,30 @@ export class LocalAgent extends AbstractAgent {
                 });
                 return;
               }
+              if (applied.event?.type === "canvas_mode") {
+                this.onCanvasMode?.(applied.event.mode);
+                if (applied.event.mode === "redraw" && !fresh && currentTask?.kind === "canvas") {
+                  this.onStreamPreview?.({
+                    task: { kind: "canvas", id: surfaceId, title: text.trim().slice(0, 48) || currentTask.title, input: "", note: "", mode: "openui", openuiProgram: "", source: sourceLabel },
+                    opCount: session.lastSeq,
+                    provider: session.provider,
+                    canvasMode: "redraw",
+                    ...(session.progressLabel ? { progressLabel: session.progressLabel } : {}),
+                  });
+                }
+                return;
+              }
               if (applied.event?.type === "text_delta") {
                 if (session.streamedText.length === applied.event.delta.length && metricId) {
                   markFirstOpUi(metricId);
                 }
-                const emitCanvasPreview = (
-                  mod?: Awaited<ReturnType<typeof loadOpenUIRuntime>>,
-                ) => {
+                const existingCanvas = !fresh && currentTask?.kind === "canvas" ? currentTask : undefined;
+                const emitCanvasPreview = (mod?: Awaited<ReturnType<typeof loadOpenUIRuntime>>) => {
                   if (controller.signal.aborted) return;
                   const rawStream = session.streamedText;
-                  const fallbackTitle =
-                    (!fresh && currentTask?.title) || text.trim().slice(0, 48);
-                  const existingCanvas =
-                    !fresh && currentTask?.kind === "canvas" ? currentTask : undefined;
+                  const curMode: DetectedOpenUIEvolutionMode = session.canvasMode ?? detectOpenUIEvolutionMode(rawStream);
+                  if (existingCanvas) this.onCanvasMode?.(curMode);
+                  const fallbackTitle = (curMode === "redraw" ? "" : !fresh ? currentTask?.title : "") || text.trim().slice(0, 48);
                   const provisionalCanvas: CanvasTask = mod
                     ? mod.buildProvisionalCanvasTask({
                         rawStream,
@@ -763,25 +785,30 @@ export class LocalAgent extends AbstractAgent {
                         fallbackTitle,
                         sourceLabel,
                         existingProgram: existingCanvas?.openuiProgram,
+                        existingMarkdown: existingCanvas?.markdown,
                         existingState: existingCanvas?.openuiState,
+                        canvasMode: curMode,
                       })
-                    : {
-                        kind: "canvas",
-                        id: surfaceId,
-                        title: fallbackTitle,
-                        input: "",
-                        note: "",
-                        mode: "markdown",
-                        markdown: rawStream,
-                        source: sourceLabel,
-                      };
+                    : existingCanvas && curMode === "pending"
+                      ? { ...existingCanvas, id: surfaceId, input: "", note: "", source: sourceLabel }
+                      : {
+                          kind: "canvas",
+                          id: surfaceId,
+                          title: fallbackTitle,
+                          input: "",
+                          note: "",
+                          mode: existingCanvas && curMode === "redraw" ? "openui" : "markdown",
+                          ...(existingCanvas && curMode === "redraw"
+                            ? { openuiProgram: "" }
+                            : { markdown: stripOpenUIModeDirective(rawStream) }),
+                          source: sourceLabel,
+                        };
                   this.onStreamPreview?.({
                     task: provisionalCanvas,
                     opCount: session.lastSeq,
                     provider: session.provider,
-                    ...(session.progressLabel
-                      ? { progressLabel: session.progressLabel }
-                      : {}),
+                    ...(existingCanvas ? { canvasMode: curMode } : {}),
+                    ...(session.progressLabel ? { progressLabel: session.progressLabel } : {}),
                   });
                 };
 
@@ -988,6 +1015,32 @@ export class LocalAgent extends AbstractAgent {
             session.committedMarkdown !== undefined
           ) {
             const isOpenUI = session.committedOpenUIProgram !== undefined;
+            const resolvedCanvasMode: OpenUICanvasEvolutionMode =
+              session.committedCanvasMode ??
+              session.canvasMode ??
+              (detectOpenUIEvolutionMode(session.streamedText) === "redraw"
+                ? "redraw"
+                : "patch");
+            const canvasEvolution: EvolutionMeta | undefined =
+              !fresh && currentTask?.kind === "canvas"
+                ? resolvedCanvasMode === "redraw"
+                  ? {
+                      mode: "morph",
+                      ...(committedEvolution?.proactiveSnapshotTitle ||
+                      currentTask.title
+                        ? {
+                            proactiveSnapshotTitle:
+                              committedEvolution?.proactiveSnapshotTitle ||
+                              currentTask.title.slice(0, 28),
+                          }
+                        : {}),
+                      proactiveSnapshotNote: local(
+                        "Auto-saved before full canvas redraw",
+                        "彻底重绘画布前由 PA 自动保存",
+                      ),
+                    }
+                  : { mode: "refine" }
+                : committedEvolution;
             const executionTrace = shouldPersistExecutionTrace(
               session.activitySteps,
               session.computerUseSnapshot,
@@ -1007,13 +1060,14 @@ export class LocalAgent extends AbstractAgent {
                   ? { openuiProgram: session.committedOpenUIProgram }
                   : { markdown: session.committedMarkdown }),
                 ...(session.committedTitle ? { title: session.committedTitle } : {}),
+                canvasMode: resolvedCanvasMode,
                 ...(executionTrace ? { executionTrace } : {}),
               },
               ...(committedQuestions.length > 0
                 ? { paQuestions: committedQuestions }
                 : {}),
               ...(committedNote ? { paNote: committedNote } : {}),
-              ...(committedEvolution ? { evolutionMeta: committedEvolution } : {}),
+              ...(canvasEvolution ? { evolutionMeta: canvasEvolution } : {}),
               ...(committedBackendSession
                 ? { backendSession: committedBackendSession }
                 : {}),

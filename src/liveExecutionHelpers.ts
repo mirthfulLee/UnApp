@@ -3,6 +3,10 @@ import {
   type ActivityStep,
   type ActivityStepKind,
 } from "./liveActivity.ts";
+import {
+  detectOpenUIEvolutionMode,
+  stripOpenUIModeDirective,
+} from "./openui/modeDirective.ts";
 
 /**
  * Sequential phase kinds that represent mutually exclusive progression phases.
@@ -158,7 +162,8 @@ export function computeSentRequestDisclosure(input: {
  * rather than an unparsed OpenUI Lang statement or opening prefix.
  */
 export function isSafeFollowupProsePreview(raw: string): boolean {
-  const trimmed = raw.trim();
+  if (detectOpenUIEvolutionMode(raw) === "pending") return false;
+  const trimmed = stripOpenUIModeDirective(raw).trim();
   if (!trimmed) return false;
   if (/^`{1,3}(?:openui(?:-lang)?)?(?:\s|$)/i.test(trimmed)) return false;
   if (/^\]\]?>?(?:openui\b)?/i.test(trimmed)) return false;

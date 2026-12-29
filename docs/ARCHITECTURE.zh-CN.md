@@ -72,7 +72,7 @@ UnApp 通过四级渐进阶梯响应用户意图——能本地瞬时完成绝�
 | --- | --- | --- | --- |
 | **L0 · 本地零推理快路** | 确定性模板、双语 int8 语义缓存与局部增量补丁（`studioPatch`） | `~20 ms`，零模型 Token | `src/templates.ts`、`src/semanticCache.ts`、`src/studioPatch.ts` |
 | **L1 · 经典骨架 + Delta** | 将版本化 `Archetype + Delta` 编译到 8 套成熟 v1 骨架 | 对比全量 JSON 载荷缩减 `-81.5%` | `src/ui/protocol.ts`、`src/ui/archetypes.ts`、`src/StudioDailyViews.tsx` |
-| **L2 · 流式 Op Patch** | SSE 逐帧 Op 渲染至隔离临时草稿树，配合 `DirtyStateTracker` 保护 | 离线 `firstOpMs ~61 ms` | `src/ui/stream.ts`、`bridge/providers/*` |
+| **L2 · 流式 Op Patch 与双模式画布演进** | SSE 逐帧 Op 渲染（`DirtyStateTracker` 保护）与显式双模式 OpenUI Lang 流式演进（`# mode: patch` 保留主体就地语句合并 vs. `# mode: redraw` 立即清屏后从零流式重绘，配合 `canvas_mode` SSE、指令剥离与过期 `$var` 状态重置） | 离线 `firstOpMs ~61 ms` | `src/ui/stream.ts`、`src/openui/modeDirective.ts`、`src/openui/runtime.ts`、`bridge/providers/*` |
 | **L3 · 多视图与动态槽位** | 具名子视图、Radix 受控覆盖层（`modal`/`drawer`/`confirm`）与关闭即中止动态槽位 | 本地瞬时注水 + 按需流式扩展 | `src/ui/navigation.ts`、`src/StudioOverlays.tsx`、`src/SubSurfaceStream.tsx` |
 
 ### 协议安全不变量（零信任渲染）

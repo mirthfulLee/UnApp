@@ -4,6 +4,7 @@ import type { CanvasTask, Task, Workspace } from "../src/model.ts";
 import {
   applyOpenUIPatch,
   classifyStreamedOutput,
+  stripOpenUIModeDirective,
 } from "../src/openui/runtime.ts";
 import {
   computeNextRoutineRunAt,
@@ -981,10 +982,12 @@ export class RoutineScheduler {
         const incoming = parsedOut.cleanedBody || execResult.openuiProgram || "";
         nextOpenuiProgram = canvasTask.openuiProgram
           ? applyOpenUIPatch(canvasTask.openuiProgram, incoming).program
-          : incoming;
+          : stripOpenUIModeDirective(incoming).trim();
       } else if (execResult.mode === "markdown" || execResult.markdown) {
         nextMode = "markdown";
-        nextMarkdown = parsedOut.cleanedBody || execResult.markdown || "";
+        nextMarkdown = stripOpenUIModeDirective(
+          parsedOut.cleanedBody || execResult.markdown || "",
+        ).trim();
       } else {
         const cls = classifyStreamedOutput(parsedOut.cleanedBody, {
           fallbackTitle: canvasTask.title,
@@ -992,7 +995,11 @@ export class RoutineScheduler {
         if (cls.kind === "openui") {
           nextMode = "openui";
           nextOpenuiProgram = canvasTask.openuiProgram
-            ? applyOpenUIPatch(canvasTask.openuiProgram, cls.program).program
+            ? applyOpenUIPatch(
+                canvasTask.openuiProgram,
+                cls.program,
+                cls.evolutionMode,
+              ).program
             : cls.program;
           nextTitle = nextTitle ?? cls.title;
         } else {

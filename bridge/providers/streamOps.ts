@@ -2,6 +2,10 @@ import { classifyMultiTurnEvolution } from "../../src/pappEvolution.ts";
 import {
   applyOpenUIPatch,
   classifyStreamedOutput,
+  detectOpenUIEvolutionMode,
+  extractOpenUIMeta,
+  stripOpenUIModeDirective,
+  type OpenUICanvasEvolutionMode,
 } from "../../src/openui/runtime.ts";
 import { smartTruncate } from "../../src/smartTruncate.ts";
 import { BridgeError } from "../codex.ts";
@@ -452,6 +456,7 @@ export class StreamOpCollector {
   private started = false;
   private emittedOps = 0;
   private emittedTextDeltas = 0;
+  private emittedCanvasMode?: OpenUICanvasEvolutionMode;
   private lineBuffer = "";
   private fullText = "";
   private measuredUsage?: string;
@@ -462,6 +467,7 @@ export class StreamOpCollector {
   private readonly emit: StreamEmit;
 
   private readonly isPatchMode: boolean;
+  private readonly hasExistingCanvas: boolean;
 
   constructor(
     providerId: ModelProviderId,
@@ -473,6 +479,9 @@ export class StreamOpCollector {
     this.data = data;
     this.ctx = ctx;
     this.emit = emit;
+    this.hasExistingCanvas = Boolean(
+      data.openuiContext?.program?.trim() || data.openuiContext?.markdown?.trim(),
+    );
     const isMorph =
       Boolean(data.app) &&
       classifyMultiTurnEvolution(data.text, data.surfaceContext).mode === "morph";
@@ -584,6 +593,20 @@ export class StreamOpCollector {
       trimmedSoFar.startsWith("```ndjson");
     if (!looksJsonStream && this.emittedOps === 0) {
       this.ensureStarted();
+      if (this.hasExistingCanvas && !this.emittedCanvasMode) {
+        const detected = detectOpenUIEvolutionMode(this.fullText);
+        if (detected === "patch" || detected === "redraw") {
+          this.emittedCanvasMode = detected;
+          const modeEv = streamEventSchema.parse({
+            type: "canvas_mode",
+            ...this.envBase(),
+            mode: detected,
+          });
+          if (applyStreamEvent(this.validatorSession, modeEv).accepted) {
+            this.emit(modeEv);
+          }
+        }
+      }
       const deltaEv = streamEventSchema.parse({
         type: "text_delta",
         ...this.envBase(),
@@ -708,7 +731,11 @@ export class StreamOpCollector {
       return;
     }
 
-    // Phase 22A: OpenUI Lang 1.0 or Direct Narrative Markdown commit
+    // Phase 22A + R87: Explicit Dual-Mode OpenUI Lang 1.0 or Direct Narrative Markdown commit
+    const rawDetectedMode = detectOpenUIEvolutionMode(textCandidate);
+    const resolvedCanvasMode: OpenUICanvasEvolutionMode =
+      this.emittedCanvasMode ??
+      (rawDetectedMode === "redraw" ? "redraw" : "patch");
     const classified = classifyStreamedOutput(textCandidate, {
       streaming: false,
       lang: this.ctx.lang,
@@ -716,16 +743,43 @@ export class StreamOpCollector {
         this.data.surfaceContext?.title || smartTruncate(this.data.text, 48),
     });
 
+    const evolutionMode = this.hasExistingCanvas
+      ? resolvedCanvasMode === "redraw"
+        ? ("morph" as const)
+        : ("refine" as const)
+      : undefined;
+    const proactiveSnapshotTitle =
+      this.hasExistingCanvas &&
+      resolvedCanvasMode === "redraw" &&
+      this.data.enableSnapshots === true
+        ? smartTruncate(
+            this.data.surfaceContext?.title ||
+              extractOpenUIMeta(this.data.openuiContext?.program ?? "").title ||
+              (this.ctx.lang === "zh" ? "重绘前版本" : "Before redraw"),
+            28,
+          )
+        : undefined;
+
     this.ensureStarted();
     if (classified.kind === "openui") {
-      const merged = applyOpenUIPatch(
-        this.data.openuiContext?.program,
-        classified.program,
-      );
+      const merged =
+        resolvedCanvasMode === "redraw"
+          ? {
+              program: stripOpenUIModeDirective(classified.program).trim(),
+              merged: false,
+            }
+          : applyOpenUIPatch(
+              this.data.openuiContext?.program,
+              classified.program,
+              "patch",
+            );
       const commitEv = streamEventSchema.parse({
         type: "commit",
         ...this.envBase(),
         openuiProgram: merged.program,
+        canvasMode: resolvedCanvasMode,
+        ...(evolutionMode ? { evolutionMode } : {}),
+        ...(proactiveSnapshotTitle ? { proactiveSnapshotTitle } : {}),
         ...(classified.title ? { title: classified.title } : {}),
         ...(this.measuredUsage ? { usage: this.measuredUsage } : {}),
         ...(classified.paQuestions?.length
@@ -743,7 +797,10 @@ export class StreamOpCollector {
     const commitEv = streamEventSchema.parse({
       type: "commit",
       ...this.envBase(),
-      markdown: classified.markdown,
+      markdown: stripOpenUIModeDirective(classified.markdown).trim(),
+      canvasMode: resolvedCanvasMode,
+      ...(evolutionMode ? { evolutionMode } : {}),
+      ...(proactiveSnapshotTitle ? { proactiveSnapshotTitle } : {}),
       ...(classified.title ? { title: classified.title } : {}),
       ...(this.measuredUsage ? { usage: this.measuredUsage } : {}),
       ...(classified.paQuestions?.length

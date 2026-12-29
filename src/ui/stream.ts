@@ -170,6 +170,9 @@ export const streamOpEventSchema = eventObj("op", { op: streamOpSchema });
 export const streamTextDeltaEventSchema = eventObj("text_delta", {
   delta: z.string().max(16384),
 });
+export const streamCanvasModeEventSchema = eventObj("canvas_mode", {
+  mode: z.enum(["patch", "redraw"]),
+});
 export const streamContextUsageSchema = z.strictObject({
   usedTokens: z.number().int().nonnegative().max(10_000_000),
   maxTokens: z.number().int().positive().max(10_000_000),
@@ -184,6 +187,7 @@ export const streamCommitEventSchema = eventObj("commit", {
   openuiProgram: z.string().max(120_000).optional(),
   markdown: z.string().max(120_000).optional(),
   title: z.string().max(120).optional(),
+  canvasMode: z.enum(["patch", "redraw"]).optional(),
   research: z.unknown().optional(),
   pappActions: z.unknown().optional(),
   initialRows: z.unknown().optional(),
@@ -260,6 +264,7 @@ export const streamEventSchema = z.discriminatedUnion("type", [
   streamStartEventSchema,
   streamOpEventSchema,
   streamTextDeltaEventSchema,
+  streamCanvasModeEventSchema,
   streamCommitEventSchema,
   streamAbortEventSchema,
   streamErrorEventSchema,
@@ -461,10 +466,12 @@ export type StreamSession = {
   activitySteps: ActivityStep[];
   computerUseSnapshot?: ComputerUseLiveSnapshot;
   streamedText: string;
+  canvasMode?: "patch" | "redraw";
   committedIntent?: unknown;
   committedOpenUIProgram?: string;
   committedMarkdown?: string;
   committedTitle?: string;
+  committedCanvasMode?: "patch" | "redraw";
   committedResearch?: unknown;
   committedPAppActions?: unknown;
   committedInitialRows?: InitialDatasetRow[];
@@ -1028,6 +1035,12 @@ export function applyStreamEvent(
       session.streamedText += event.delta;
       return { accepted: true, event };
     }
+    case "canvas_mode": {
+      if (session.status !== "streaming") return reject(session, "not_started");
+      session.lastSeq = event.seq;
+      session.canvasMode = event.mode;
+      return { accepted: true, event };
+    }
     case "commit":
       if (session.status !== "streaming") return reject(session, "not_started");
       if (
@@ -1056,6 +1069,10 @@ export function applyStreamEvent(
         session.committedMarkdown = event.markdown;
       if (typeof event.title === "string" && event.title.trim())
         session.committedTitle = event.title.trim();
+      if (event.canvasMode !== undefined) {
+        session.committedCanvasMode = event.canvasMode;
+        session.canvasMode = event.canvasMode;
+      }
       if (event.research !== undefined) session.committedResearch = event.research;
       if (event.pappActions !== undefined) session.committedPAppActions = event.pappActions;
       if (Array.isArray(event.initialRows) && event.initialRows.length > 0) {

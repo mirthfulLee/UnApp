@@ -12,7 +12,7 @@ import {
   type OpenUICanvasPersistedState,
 } from "./context.tsx";
 import { createUnAppToolProvider } from "./toolProvider.ts";
-import { extractOpenUIMeta } from "./runtime.ts";
+import { extractOpenUIMeta, stripOpenUIModeDirective } from "./runtime.ts";
 import { ActionConfirmCardView } from "./components/Layer4ActionBlocks.tsx";
 
 export interface OpenUICanvasProps {
@@ -93,9 +93,21 @@ export function OpenUICanvas({
     [taskId, handleMutationProposal],
   );
 
+  const cleanProgram = useMemo(
+    () => (program ? stripOpenUIModeDirective(program) : ""),
+    [program],
+  );
+  const cleanMarkdown = useMemo(
+    () => (markdown ? stripOpenUIModeDirective(markdown) : ""),
+    [markdown],
+  );
+
   const meta = useMemo(
-    () => (mode === "openui" && program ? extractOpenUIMeta(program) : undefined),
-    [mode, program],
+    () =>
+      mode === "openui" && cleanProgram
+        ? extractOpenUIMeta(cleanProgram)
+        : undefined,
+    [mode, cleanProgram],
   );
 
   const handlePersistPatch = useCallback(
@@ -162,8 +174,8 @@ export function OpenUICanvas({
   );
 
   // Layer 1 · Direct Narrative Markdown (Minimum Sufficient UI — zero artificial card/green box)
-  if (mode === "markdown" || !program?.trim()) {
-    const bodyText = markdown?.trim() || "";
+  if (mode === "markdown" || !cleanProgram.trim()) {
+    const bodyText = cleanMarkdown.trim();
     const showHeading =
       Boolean(title?.trim()) && !/^\s*#{1,2}\s+/.test(bodyText);
     return (
@@ -195,7 +207,7 @@ export function OpenUICanvas({
     return (
       <article className="ouiProseCanvas" data-openui-mode="markdown-fallback">
         {title && <h1 className="ouiProseTitle">{title}</h1>}
-        <SafeMarkdown text={markdown || program} className="ouiProseBody" />
+        <SafeMarkdown text={cleanMarkdown || cleanProgram} className="ouiProseBody" />
       </article>
     );
   }
@@ -205,8 +217,8 @@ export function OpenUICanvas({
       <OpenUICanvasProvider
         taskId={taskId}
         rootTitle={meta?.title || title || local("Overview", "总览")}
-        openuiProgram={program}
-        markdown={markdown}
+        openuiProgram={cleanProgram}
+        markdown={cleanMarkdown || undefined}
         localDir={localDir}
         onMutationProposal={handleMutationProposal}
         initialMood={meta?.mood || "neutral"}
@@ -224,7 +236,7 @@ export function OpenUICanvas({
           data-streaming={isStreaming ? "true" : "false"}
         >
           <Renderer
-            response={program}
+            response={cleanProgram}
             library={unappLibrary}
             isStreaming={isStreaming}
             initialState={initialState}

@@ -2718,67 +2718,98 @@ export function App() {
       surfaceRunningJob?.text ?? surfaceTask.building?.prompt;
     const latestTurnPrompt =
       surfaceTask.turns?.at(-1)?.user ?? surfaceTask.building?.prompt;
+    const baseTask =
+      (isPaneStreaming ? s.tasks.find((t) => t.id === surfaceTask.id) : undefined) ??
+      surfaceTask;
     const hasCommittedCanvas =
-      surfaceTask.kind === "canvas" &&
-      Boolean(surfaceTask.openuiProgram?.trim() || surfaceTask.markdown?.trim());
+      baseTask.kind === "canvas" &&
+      Boolean(baseTask.openuiProgram?.trim() || baseTask.markdown?.trim());
     const liveStreamingCanvas =
       isPaneStreaming && surfaceStreaming?.task.kind === "canvas"
         ? surfaceStreaming.task
         : null;
+    const activeCanvasMode =
+      (isPaneStreaming ? surfaceStreaming?.canvasMode : undefined) ??
+      queue.getCanvasModeFor(surfaceTask.id);
+    const isRedrawStreaming = Boolean(
+      hasCommittedCanvas &&
+        (surfaceRunningJob || liveStreamingCanvas) &&
+        activeCanvasMode === "redraw",
+    );
+    const hasFreshRedrawContent = Boolean(
+      liveStreamingCanvas &&
+        (liveStreamingCanvas.mode === "openui"
+          ? liveStreamingCanvas.openuiProgram?.trim()
+          : liveStreamingCanvas.markdown?.trim()),
+    );
     const isInitialBuildingStage =
       Boolean(surfaceTask.building) &&
       !hasCommittedCanvas &&
       !liveStreamingCanvas;
 
-    if (isInitialBuildingStage) {
+    if (isInitialBuildingStage || (isRedrawStreaming && !hasFreshRedrawContent)) {
       return (
         <Lazy>
-          <LiveExecutionStage
-            task={surfaceTask}
-            building={surfaceTask.building}
-            liveStages={queue.buildingStages[surfaceTask.id]}
-            activitySteps={effectiveActivitySteps}
-            computerUseSnapshot={effectiveCuSnapshot}
-            pendingProposal={effectivePendingProposal}
-            startedAt={effectiveStartedAt}
-            activePrompt={activeRunPrompt}
-            isFollowUp={false}
-            isActivelyRunning={Boolean(surfaceRunningJob)}
-            isQueued={queue.isTaskRunning(surfaceTask.id)}
-            onStop={
-              surfaceRunningJob ? () => queue.stop(surfaceTask.id) : undefined
-            }
-            onRetry={() => queue.retryBuildingTask(surfaceTask.id)}
-            onDelete={() => requestDeletePApp(surfaceTask)}
-            onTaskRunsUpdated={refreshTaskRunBadges}
-          />
+          <div
+            className="canvasSurfaceHost"
+            data-canvas-evolution-mode={isRedrawStreaming ? "redraw" : undefined}
+            data-canvas-redraw-clearing={isRedrawStreaming ? "true" : undefined}
+          >
+            <LiveExecutionStage
+              task={surfaceTask}
+              building={surfaceTask.building}
+              liveStages={queue.buildingStages[surfaceTask.id]}
+              activitySteps={effectiveActivitySteps}
+              computerUseSnapshot={effectiveCuSnapshot}
+              pendingProposal={effectivePendingProposal}
+              startedAt={effectiveStartedAt}
+              activePrompt={activeRunPrompt}
+              isFollowUp={isRedrawStreaming}
+              isActivelyRunning={Boolean(surfaceRunningJob || isRedrawStreaming)}
+              isQueued={queue.isTaskRunning(surfaceTask.id)}
+              onStop={
+                surfaceRunningJob ? () => queue.stop(surfaceTask.id) : undefined
+              }
+              onRetry={() => queue.retryBuildingTask(surfaceTask.id)}
+              onDelete={() => requestDeletePApp(surfaceTask)}
+              onTaskRunsUpdated={refreshTaskRunBadges}
+            />
+          </div>
         </Lazy>
       );
     }
 
     if (surfaceTask.kind === "canvas" || liveStreamingCanvas) {
       const committedCanvas =
-        surfaceTask.kind === "canvas" ? surfaceTask : undefined;
+        baseTask.kind === "canvas" ? baseTask : undefined;
       const effectiveMode = liveStreamingCanvas
         ? liveStreamingCanvas.mode
         : committedCanvas!.mode;
       const effectiveProgram = liveStreamingCanvas
-        ? liveStreamingCanvas.openuiProgram || committedCanvas?.openuiProgram
+        ? isRedrawStreaming
+          ? liveStreamingCanvas.openuiProgram
+          : liveStreamingCanvas.openuiProgram || committedCanvas?.openuiProgram
         : committedCanvas?.openuiProgram;
       const effectiveMarkdown = liveStreamingCanvas
-        ? liveStreamingCanvas.mode === "openui"
+        ? isRedrawStreaming
           ? liveStreamingCanvas.markdown
-          : liveStreamingCanvas.markdown || committedCanvas?.markdown
+          : liveStreamingCanvas.mode === "openui"
+            ? liveStreamingCanvas.markdown
+            : liveStreamingCanvas.markdown || committedCanvas?.markdown
         : committedCanvas?.markdown;
       const effectiveTitle = liveStreamingCanvas
-        ? liveStreamingCanvas.title || committedCanvas?.title
+        ? liveStreamingCanvas.title ||
+          (isRedrawStreaming ? activeRunPrompt?.slice(0, 48) : committedCanvas?.title)
         : committedCanvas?.title;
-      const effectiveState = liveStreamingCanvas
-        ? (liveStreamingCanvas.openuiState ?? committedCanvas?.openuiState)
-        : committedCanvas?.openuiState;
+      const effectiveState = isRedrawStreaming
+        ? undefined
+        : liveStreamingCanvas
+          ? (liveStreamingCanvas.openuiState ?? committedCanvas?.openuiState)
+          : committedCanvas?.openuiState;
       const isFollowUpRunning = Boolean(
         hasCommittedCanvas && (surfaceRunningJob || liveStreamingCanvas),
       );
+      const redrawEpoch = queue.getRedrawEpochFor(surfaceTask.id);
       const showCompactLiveStage =
         Boolean(surfaceRunningJob) ||
         Boolean(
@@ -2855,16 +2886,19 @@ export function App() {
               "canvasSurfaceHost" + (isFollowUpRunning ? " is-updating" : "")
             }
             data-canvas-updating={isFollowUpRunning ? "true" : "false"}
+            data-canvas-evolution-mode={
+              isFollowUpRunning ? (activeCanvasMode ?? "patch") : undefined
+            }
           >
             {topStageBanner}
             <OpenUICanvas
-              key={panePrefix + surfaceTask.id}
+              key={`${panePrefix}${surfaceTask.id}:${redrawEpoch}`}
               taskId={surfaceTask.id}
               mode={effectiveMode}
               program={effectiveProgram}
               markdown={effectiveMarkdown}
               title={effectiveTitle}
-              paNote={committedCanvas?.paNote}
+              paNote={isRedrawStreaming ? undefined : committedCanvas?.paNote}
               localDir={surfaceTask.localDir || effectiveLocalDir}
               initialState={effectiveState}
               isStreaming={Boolean(liveStreamingCanvas)}

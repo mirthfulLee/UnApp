@@ -15,6 +15,19 @@ import {
   unappLibraryJSONSchema,
   type UnAppCanvasMood,
 } from "./spec.ts";
+import {
+  detectOpenUIEvolutionMode,
+  stripOpenUIModeDirective,
+  type DetectedOpenUIEvolutionMode,
+  type OpenUICanvasEvolutionMode,
+} from "./modeDirective.ts";
+
+export {
+  detectOpenUIEvolutionMode,
+  stripOpenUIModeDirective,
+  type DetectedOpenUIEvolutionMode,
+  type OpenUICanvasEvolutionMode,
+};
 
 // Isomorphic OpenUI Lang 1.0 stream classifier, incremental patch merger, and metadata extractor.
 // ZERO React DOM imports.
@@ -29,6 +42,7 @@ export type ClassifiedOutput =
       paNote?: string;
       paQuestions?: PAQuestion[];
       isPatch: boolean;
+      evolutionMode?: OpenUICanvasEvolutionMode;
     }
   | {
       kind: "markdown";
@@ -36,6 +50,7 @@ export type ClassifiedOutput =
       title?: string;
       paNote?: string;
       paQuestions?: PAQuestion[];
+      evolutionMode?: OpenUICanvasEvolutionMode;
     };
 
 export type OpenUICanvasMeta = {
@@ -81,6 +96,7 @@ export type LiveOpenUIMergeResult = {
   heldBase: boolean;
   isRedesign: boolean;
   updatedIds: string[];
+  evolutionMode: DetectedOpenUIEvolutionMode;
 };
 
 /**
@@ -411,7 +427,7 @@ function extractRootCanvasProps(parseRes: ParseResult): {
  */
 export function extractOpenUIMeta(program: string): OpenUICanvasMeta {
   const parser = getUnAppOpenUIParser();
-  const parsed = parser.parse(program);
+  const parsed = parser.parse(stripOpenUIModeDirective(program));
   const props = extractRootCanvasProps(parsed);
   return {
     ...props,
@@ -436,21 +452,26 @@ export function classifyStreamedOutput(
   } = {},
 ): ClassifiedOutput {
   const { body, paQuestions, paNote: metaNote } = extractMetaTrailer(rawText, opts);
-  const trimmed = body.trim();
+  const detectedMode = detectOpenUIEvolutionMode(body);
+  const evolutionMode: OpenUICanvasEvolutionMode =
+    detectedMode === "redraw" ? "redraw" : "patch";
+  const directiveStripped = stripOpenUIModeDirective(body);
+  const trimmed = directiveStripped.trim();
   if (!trimmed) {
     return {
       kind: "markdown",
       markdown: "",
       ...(opts.fallbackTitle ? { title: opts.fallbackTitle } : {}),
+      evolutionMode,
     };
   }
 
   // 1. Check `]]>openui:` protocol envelope
   if (/^\s*\]\]>openui\b/i.test(trimmed)) {
     const msg = parseMessage(trimmed, { streaming: opts.streaming });
-    const inner = msg.content.trim();
+    const inner = stripOpenUIModeDirective(msg.content).trim();
     const parsedMeta = inner ? extractOpenUIMeta(inner) : undefined;
-    const isPatch = !/^\s*root\s*=/m.test(inner);
+    const isPatch = evolutionMode !== "redraw" && !/^\s*root\s*=/m.test(inner);
     return {
       kind: "openui",
       program: inner,
@@ -462,16 +483,18 @@ export function classifyStreamedOutput(
         : {}),
       ...(paQuestions ? { paQuestions } : {}),
       isPatch,
+      evolutionMode,
     };
   }
 
   // 2. Strip outer ```openui-lang / ```openui fence if present
-  const { text: unfenced, wasFenced } = stripOuterOpenUIFence(trimmed);
+  const { text: unfencedRaw, wasFenced } = stripOuterOpenUIFence(trimmed);
+  const unfenced = stripOpenUIModeDirective(unfencedRaw).trim();
 
   // 3. Determine whether content is OpenUI Lang
   if (wasFenced || looksLikeOpenUILang(unfenced)) {
-    const program = unfenced.trim();
-    const isPatch = !/^\s*root\s*=/m.test(program);
+    const program = unfenced;
+    const isPatch = evolutionMode !== "redraw" && !/^\s*root\s*=/m.test(program);
     const meta = program ? extractOpenUIMeta(program) : undefined;
     return {
       kind: "openui",
@@ -482,6 +505,7 @@ export function classifyStreamedOutput(
       ...(meta?.paNote || metaNote ? { paNote: meta?.paNote ?? metaNote } : {}),
       ...(paQuestions ? { paQuestions } : {}),
       isPatch,
+      evolutionMode,
     };
   }
 
@@ -493,6 +517,7 @@ export function classifyStreamedOutput(
     ...(title ? { title } : {}),
     ...(metaNote ? { paNote: metaNote } : {}),
     ...(paQuestions ? { paQuestions } : {}),
+    evolutionMode,
   };
 }
 
@@ -500,6 +525,8 @@ export function classifyStreamedOutput(
  * Applies an incoming OpenUI Lang statement patch onto an existing program using
  * `@openuidev/lang-core`'s `mergeStatements`.
  *
+ * - In explicit `"redraw"` mode (`# mode: redraw` or `evolutionMode === "redraw"`),
+ *   replaces `existingProgram` cleanly with zero old/orphan statements carried over.
  * - If `incoming` does NOT define `root = ...`, merges it directly as a statement patch.
  * - If `incoming` defines `root = ...` AND still references statements defined in `existing`
  *   (i.e. `incoming` alone has unresolved refs), merges it via `mergeStatements` so referenced
@@ -510,9 +537,17 @@ export function classifyStreamedOutput(
 export function applyOpenUIPatch(
   existingProgram: string | undefined,
   incomingProgram: string,
+  evolutionMode?: OpenUICanvasEvolutionMode,
 ): { program: string; merged: boolean } {
-  const incoming = incomingProgram.trim();
-  const existing = existingProgram?.trim();
+  const detected = evolutionMode ?? detectOpenUIEvolutionMode(incomingProgram);
+  const incoming = stripOpenUIModeDirective(incomingProgram).trim();
+  const existing = existingProgram
+    ? stripOpenUIModeDirective(existingProgram).trim()
+    : "";
+
+  if (detected === "redraw") {
+    return { program: incoming, merged: false };
+  }
   if (!existing || !incoming) {
     return { program: incoming || existing || "", merged: false };
   }
@@ -542,29 +577,77 @@ export function applyOpenUIPatch(
 }
 
 /**
- * Live streaming OpenUI Lang merger (R85):
- * Merges incoming `text_delta` buffers onto `baseOpenuiLang` statement-by-statement
- * without ever blanking the existing canvas or flickering half-typed blocks:
- * - Completed/balanced statements in `incomingStreamBuffer` update matching
- *   identifiers in `baseOpenuiLang` in place while untouched siblings and `root`
- *   remain intact.
- * - Incomplete trailing statements (e.g. `checklist = Checklist(`) are skipped
- *   until balanced/parseable, keeping the prior valid version of that block visible.
- * - Deliberate full redesigns (`root = Canvas(...)` referencing only brand-new
- *   identifiers) hold `baseOpenuiLang` until the new `root` and at least one
- *   referenced child (or all inline children) are ready to render.
+ * Live streaming OpenUI Lang resolver (R85 + R87):
+ * - `"pending"`: keeps existing `baseOpenuiLang` mounted while the opening `# mode: ...`
+ *   directive prefix is still arriving (zero flash / zero directive leak).
+ * - `"redraw"`: immediately disconnects `baseOpenuiLang`; returns empty `""` until the
+ *   fresh `root = ...` statement is parseable, then progressively streams ONLY the new
+ *   program from scratch with zero old blocks mixed in.
+ * - `"patch"`: merges balanced statements in place onto `baseOpenuiLang`, guarding
+ *   incomplete trailing lines so untouched blocks stay continuously mounted.
  */
 export function mergeLiveOpenUIStream(
   baseOpenuiLang: string | undefined,
   incomingStreamBuffer: string,
+  explicitMode?: DetectedOpenUIEvolutionMode,
 ): LiveOpenUIMergeResult {
-  const base = (baseOpenuiLang ?? "").trim();
+  const base = baseOpenuiLang ? stripOpenUIModeDirective(baseOpenuiLang).trim() : "";
   const { body } = extractMetaTrailer(incomingStreamBuffer, { streaming: true });
-  let cleaned = body.trim();
-  if (/^\s*\]\]>openui\b/i.test(cleaned)) {
-    cleaned = parseMessage(cleaned, { streaming: true }).content.trim();
+  const detectedMode = explicitMode ?? detectOpenUIEvolutionMode(body);
+
+  if (detectedMode === "pending") {
+    return {
+      program: base,
+      merged: false,
+      heldBase: Boolean(base),
+      isRedesign: false,
+      updatedIds: [],
+      evolutionMode: "pending",
+    };
   }
-  cleaned = stripOuterOpenUIFence(cleaned).text.trim();
+
+  let cleaned = stripOpenUIModeDirective(body).trim();
+  if (/^\s*\]\]>openui\b/i.test(cleaned)) {
+    cleaned = stripOpenUIModeDirective(
+      parseMessage(cleaned, { streaming: true }).content,
+    ).trim();
+  }
+  cleaned = stripOpenUIModeDirective(stripOuterOpenUIFence(cleaned).text).trim();
+
+  if (detectedMode === "redraw") {
+    if (!cleaned) {
+      return {
+        program: "",
+        merged: false,
+        heldBase: false,
+        isRedesign: true,
+        updatedIds: [],
+        evolutionMode: "redraw",
+      };
+    }
+    const redrawStmts = splitOpenUIStatements(cleaned);
+    const hasBalancedRoot = redrawStmts.some((s) => s.id === "root" && s.balanced);
+    const parser = getUnAppOpenUIParser();
+    const parsed = hasBalancedRoot ? parser.parse(cleaned) : undefined;
+    if (!hasBalancedRoot || !parsed?.root) {
+      return {
+        program: "",
+        merged: false,
+        heldBase: false,
+        isRedesign: true,
+        updatedIds: [],
+        evolutionMode: "redraw",
+      };
+    }
+    return {
+      program: cleaned,
+      merged: false,
+      heldBase: false,
+      isRedesign: true,
+      updatedIds: extractOpenUIStatementIds(cleaned),
+      evolutionMode: "redraw",
+    };
+  }
 
   if (!cleaned) {
     return {
@@ -573,6 +656,7 @@ export function mergeLiveOpenUIStream(
       heldBase: Boolean(base),
       isRedesign: false,
       updatedIds: [],
+      evolutionMode: "patch",
     };
   }
   if (!base) {
@@ -582,6 +666,7 @@ export function mergeLiveOpenUIStream(
       heldBase: false,
       isRedesign: false,
       updatedIds: [],
+      evolutionMode: "patch",
     };
   }
 
@@ -594,6 +679,7 @@ export function mergeLiveOpenUIStream(
       heldBase: true,
       isRedesign: false,
       updatedIds: [],
+      evolutionMode: "patch",
     };
   }
 
@@ -613,6 +699,7 @@ export function mergeLiveOpenUIStream(
         heldBase: true,
         isRedesign: false,
         updatedIds: [],
+        evolutionMode: "patch",
       };
     }
     return {
@@ -621,6 +708,7 @@ export function mergeLiveOpenUIStream(
       heldBase: false,
       isRedesign: false,
       updatedIds,
+      evolutionMode: "patch",
     };
   }
 
@@ -633,6 +721,7 @@ export function mergeLiveOpenUIStream(
       heldBase: true,
       isRedesign: false,
       updatedIds: [],
+      evolutionMode: "patch",
     };
   }
 
@@ -655,6 +744,7 @@ export function mergeLiveOpenUIStream(
       heldBase: false,
       isRedesign: false,
       updatedIds,
+      evolutionMode: "patch",
     };
   }
 
@@ -666,6 +756,7 @@ export function mergeLiveOpenUIStream(
       heldBase: false,
       isRedesign: true,
       updatedIds,
+      evolutionMode: "patch",
     };
   }
 
@@ -680,6 +771,7 @@ export function mergeLiveOpenUIStream(
       heldBase: false,
       isRedesign: true,
       updatedIds,
+      evolutionMode: "patch",
     };
   }
 
@@ -690,7 +782,63 @@ export function mergeLiveOpenUIStream(
     heldBase: true,
     isRedesign: true,
     updatedIds: [],
+    evolutionMode: "patch",
   };
+}
+
+/**
+ * Resets stale per-canvas `$var` and widget state keys on a full `"redraw"` so
+ * keys that do not belong to the brand-new program never leak across screens.
+ */
+export function pruneOpenUIStateForRedraw(
+  prevState: Record<string, unknown> | undefined,
+  nextProgram: string,
+): Record<string, unknown> | undefined {
+  if (!prevState || typeof prevState !== "object") return undefined;
+  const cleanProgram = stripOpenUIModeDirective(nextProgram).trim();
+  if (!cleanProgram) return undefined;
+
+  const declaredVars = new Set<string>();
+  for (const id of extractOpenUIStatementIds(cleanProgram)) {
+    if (id.startsWith("$")) {
+      declaredVars.add(id);
+      declaredVars.add(id.slice(1));
+    }
+  }
+
+  const next: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(prevState)) {
+    if (key === "__activeScenario") continue;
+    if (key === "__checklists" && value && typeof value === "object") {
+      const kept: Record<string, unknown> = {};
+      for (const [cid, state] of Object.entries(value as Record<string, unknown>)) {
+        if (cleanProgram.includes(`"${cid}"`)) kept[cid] = state;
+      }
+      if (Object.keys(kept).length > 0) next.__checklists = kept;
+      continue;
+    }
+    if (key === "__drafts" && value && typeof value === "object") {
+      const kept: Record<string, unknown> = {};
+      for (const [did, text] of Object.entries(value as Record<string, unknown>)) {
+        if (cleanProgram.includes(`"${did}"`)) kept[did] = text;
+      }
+      if (Object.keys(kept).length > 0) next.__drafts = kept;
+      continue;
+    }
+    if (key === "__approvals" && value && typeof value === "object") {
+      const kept: Record<string, unknown> = {};
+      for (const [pid, receipt] of Object.entries(value as Record<string, unknown>)) {
+        if (cleanProgram.includes(`"${pid}"`)) kept[pid] = receipt;
+      }
+      if (Object.keys(kept).length > 0) next.__approvals = kept;
+      continue;
+    }
+    if (!key.startsWith("__") && declaredVars.has(key)) {
+      next[key] = value;
+    }
+  }
+
+  return Object.keys(next).length > 0 ? next : undefined;
 }
 
 /**
@@ -705,13 +853,128 @@ export function buildProvisionalCanvasTask(opts: {
   existingProgram?: string;
   existingMarkdown?: string;
   existingState?: Record<string, unknown>;
+  canvasMode?: DetectedOpenUIEvolutionMode;
 }): import("../model.ts").CanvasTask {
-  const existingProgram = opts.existingProgram?.trim();
-  const existingMarkdown = opts.existingMarkdown?.trim();
+  const existingProgram = opts.existingProgram
+    ? stripOpenUIModeDirective(opts.existingProgram).trim()
+    : "";
+  const existingMarkdown = opts.existingMarkdown
+    ? stripOpenUIModeDirective(opts.existingMarkdown).trim()
+    : "";
+  const detectedMode = opts.canvasMode ?? detectOpenUIEvolutionMode(opts.rawStream);
+
+  // Pending directive line (e.g. `#`, `# mode`, `# mode: red`): keep existing canvas mounted with zero flash
+  if (detectedMode === "pending") {
+    if (existingProgram) {
+      const meta = extractOpenUIMeta(existingProgram);
+      return {
+        kind: "canvas",
+        id: opts.surfaceId,
+        title: meta.title || opts.fallbackTitle,
+        input: "",
+        note: "",
+        mode: "openui",
+        openuiProgram: existingProgram,
+        ...(opts.existingState ? { openuiState: opts.existingState } : {}),
+        source: opts.sourceLabel,
+      };
+    }
+    return {
+      kind: "canvas",
+      id: opts.surfaceId,
+      title: opts.fallbackTitle,
+      input: "",
+      note: "",
+      mode: "markdown",
+      markdown: existingMarkdown,
+      ...(opts.existingState ? { openuiState: opts.existingState } : {}),
+      source: opts.sourceLabel,
+    };
+  }
+
+  const strippedStream = stripOpenUIModeDirective(opts.rawStream);
+
+  // Explicit `redraw`: immediately clear old canvas and stream ONLY the fresh screen from scratch
+  if (detectedMode === "redraw") {
+    if (!strippedStream.trim()) {
+      return {
+        kind: "canvas",
+        id: opts.surfaceId,
+        title: opts.fallbackTitle,
+        input: "",
+        note: "",
+        mode: "openui",
+        openuiProgram: "",
+        source: opts.sourceLabel,
+      };
+    }
+
+    if (looksLikeEarlyOpenUIPrefix(strippedStream)) {
+      const fresh = mergeLiveOpenUIStream(undefined, opts.rawStream, "redraw");
+      const meta = fresh.program ? extractOpenUIMeta(fresh.program) : undefined;
+      return {
+        kind: "canvas",
+        id: opts.surfaceId,
+        title: meta?.title || opts.fallbackTitle,
+        input: "",
+        note: "",
+        mode: "openui",
+        openuiProgram: fresh.program,
+        source: opts.sourceLabel,
+      };
+    }
+
+    const cls = classifyStreamedOutput(strippedStream, {
+      streaming: true,
+      lang: opts.lang,
+      fallbackTitle: opts.fallbackTitle,
+    });
+    if (cls.kind === "openui") {
+      const fresh = mergeLiveOpenUIStream(undefined, opts.rawStream, "redraw");
+      const meta = fresh.program ? extractOpenUIMeta(fresh.program) : undefined;
+      return {
+        kind: "canvas",
+        id: opts.surfaceId,
+        title: meta?.title || cls.title || opts.fallbackTitle,
+        input: "",
+        note: "",
+        mode: "openui",
+        openuiProgram: fresh.program,
+        source: opts.sourceLabel,
+      };
+    }
+
+    return {
+      kind: "canvas",
+      id: opts.surfaceId,
+      title: cls.title || opts.fallbackTitle,
+      input: "",
+      note: "",
+      mode: "markdown",
+      markdown: cls.markdown,
+      source: opts.sourceLabel,
+    };
+  }
+
+  // `patch` mode (default): keep existing subject mounted and stream partial updates in place
+  if (existingProgram && !strippedStream.trim()) {
+    const meta = extractOpenUIMeta(existingProgram);
+    return {
+      kind: "canvas",
+      id: opts.surfaceId,
+      title: meta.title || opts.fallbackTitle,
+      input: "",
+      note: "",
+      mode: "openui",
+      openuiProgram: existingProgram,
+      ...(opts.existingState ? { openuiState: opts.existingState } : {}),
+      source: opts.sourceLabel,
+    };
+  }
 
   // Never flash an existing OpenUI canvas into raw Markdown while opening tokens arrive
-  if (existingProgram && looksLikeEarlyOpenUIPrefix(opts.rawStream)) {
-    const merged = mergeLiveOpenUIStream(existingProgram, opts.rawStream);
+  if (existingProgram && looksLikeEarlyOpenUIPrefix(strippedStream)) {
+    const merged = mergeLiveOpenUIStream(existingProgram, opts.rawStream, "patch");
     const meta = extractOpenUIMeta(merged.program);
     return {
       kind: "canvas",
@@ -726,7 +989,7 @@ export function buildProvisionalCanvasTask(opts: {
     };
   }
 
-  const cls = classifyStreamedOutput(opts.rawStream, {
+  const cls = classifyStreamedOutput(strippedStream, {
     streaming: true,
     lang: opts.lang,
     fallbackTitle: opts.fallbackTitle,
@@ -734,7 +997,7 @@ export function buildProvisionalCanvasTask(opts: {
 
   if (cls.kind === "openui") {
     const program = existingProgram
-      ? mergeLiveOpenUIStream(existingProgram, opts.rawStream).program
+      ? mergeLiveOpenUIStream(existingProgram, opts.rawStream, "patch").program
       : cls.program;
     const meta = program ? extractOpenUIMeta(program) : undefined;
     return {
@@ -799,6 +1062,7 @@ export function commitCanvasToWorkspace(opts: {
     openuiProgram?: string;
     markdown?: string;
     title?: string;
+    canvasMode?: OpenUICanvasEvolutionMode;
     executionTrace?: TaskExecutionTrace;
   };
   createdId: string;
@@ -818,21 +1082,50 @@ export function commitCanvasToWorkspace(opts: {
   const effectiveContextUsage =
     opts.contextUsage ?? opts.backendSession?.contextUsage;
 
+  const rawIncomingProgram = opts.canvasCommit.openuiProgram ?? "";
+  const rawIncomingMarkdown = opts.canvasCommit.markdown ?? "";
+  const resolvedCanvasMode: OpenUICanvasEvolutionMode =
+    opts.canvasCommit.canvasMode ??
+    (detectOpenUIEvolutionMode(
+      opts.canvasCommit.mode === "openui"
+        ? rawIncomingProgram
+        : rawIncomingMarkdown,
+    ) === "redraw"
+      ? "redraw"
+      : "patch");
+  const cleanIncomingProgram = stripOpenUIModeDirective(rawIncomingProgram).trim();
+  const cleanIncomingMarkdown = stripOpenUIModeDirective(rawIncomingMarkdown).trim();
+
   if (!opts.fresh && current?.kind === "canvas") {
     if (opts.canvasCommit.mode === "openui") {
       current.mode = "openui";
-      const incomingProgram = opts.canvasCommit.openuiProgram ?? "";
-      current.openuiProgram = current.openuiProgram
-        ? applyOpenUIPatch(current.openuiProgram, incomingProgram).program
-        : incomingProgram;
+      if (resolvedCanvasMode === "redraw") {
+        current.openuiProgram = cleanIncomingProgram;
+        const nextState = pruneOpenUIStateForRedraw(
+          current.openuiState,
+          cleanIncomingProgram,
+        );
+        if (nextState) current.openuiState = nextState;
+        else delete current.openuiState;
+      } else {
+        current.openuiProgram = current.openuiProgram
+          ? applyOpenUIPatch(current.openuiProgram, cleanIncomingProgram, "patch")
+              .program
+          : cleanIncomingProgram;
+      }
       delete current.markdown;
+    } else if (resolvedCanvasMode === "redraw") {
+      current.mode = "markdown";
+      current.markdown = cleanIncomingMarkdown;
+      delete current.openuiProgram;
+      delete current.openuiState;
     } else if (current.mode === "openui" && current.openuiProgram?.trim()) {
       // Pure conversational follow-up on an existing OpenUI canvas:
       // preserve the interactive OpenUI canvas intact and attach the answer note!
-      current.markdown = opts.canvasCommit.markdown ?? "";
+      current.markdown = cleanIncomingMarkdown;
     } else {
       current.mode = "markdown";
-      current.markdown = opts.canvasCommit.markdown ?? "";
+      current.markdown = cleanIncomingMarkdown;
       delete current.openuiProgram;
     }
     if (opts.canvasCommit.title?.trim()) {
@@ -867,8 +1160,8 @@ export function commitCanvasToWorkspace(opts: {
     note: "",
     mode: opts.canvasCommit.mode,
     ...(opts.canvasCommit.mode === "openui"
-      ? { openuiProgram: opts.canvasCommit.openuiProgram ?? "" }
-      : { markdown: opts.canvasCommit.markdown ?? "" }),
+      ? { openuiProgram: cleanIncomingProgram }
+      : { markdown: cleanIncomingMarkdown }),
     ...(opts.canvasCommit.executionTrace
       ? { executionTrace: opts.canvasCommit.executionTrace }
       : {}),

@@ -163,6 +163,12 @@ import {
   type HttpGuardOptions,
 } from "./http.ts";
 import { getWorkspaceDb } from "./workspaceDb.ts";
+import {
+  detectOpenUIEvolutionMode,
+  extractOpenUIMeta,
+  stripOpenUIModeDirective,
+  type OpenUICanvasEvolutionMode,
+} from "../src/openui/runtime.ts";
 import { closeHosts, handleMcp, resetServiceLinks } from "./host.ts";
 import {
   DEFAULT_COMPANION_PORT,
@@ -3491,6 +3497,22 @@ export const privateBridge: Plugin = {
               let capturedBackendSession: BackendSessionRef | undefined;
               let streamedInitialRowCount = 0;
               let streamedTitle = "";
+              let emittedCanvasMode: OpenUICanvasEvolutionMode | undefined;
+              const hasExistingCanvas = Boolean(
+                cmd.openuiContext?.program?.trim() ||
+                  cmd.openuiContext?.markdown?.trim(),
+              );
+              const existingCanvasTitle =
+                smartTruncate(
+                  (
+                    cmd.surfaceContext?.title ||
+                    (cmd.openuiContext?.program
+                      ? extractOpenUIMeta(cmd.openuiContext.program).title
+                      : undefined) ||
+                    ""
+                  ).trim(),
+                  28,
+                ) || undefined;
               const accumulatedResponseParts: string[] = [];
               let accumulatedResponseChars = 0;
               const appendAccumulatedResponse = (chunk: string) => {
@@ -3537,9 +3559,38 @@ export const privateBridge: Plugin = {
                   if (ev.type === "start") {
                     if (ev.title) streamedTitle = ev.title;
                   }
+                  if (ev.type === "canvas_mode") {
+                    emittedCanvasMode = ev.mode;
+                  }
                   if (ev.type === "text_delta") {
                     providerEmittedTextDeltas += 1;
                     appendAccumulatedResponse(ev.delta);
+                    if (
+                      hasExistingCanvas &&
+                      !emittedCanvasMode &&
+                      !hasFaultInjection
+                    ) {
+                      const detected = detectOpenUIEvolutionMode(
+                        accumulatedResponseParts.join(""),
+                      );
+                      if (detected === "patch" || detected === "redraw") {
+                        emittedCanvasMode = detected;
+                        const modeSeq = ++lastSeq;
+                        writeSse(
+                          res,
+                          "canvas_mode",
+                          {
+                            type: "canvas_mode",
+                            runId,
+                            surfaceId,
+                            baseRevision,
+                            seq: modeSeq,
+                            mode: detected,
+                          },
+                          modeSeq,
+                        );
+                      }
+                    }
                   }
                   if (ev.type === "op") {
                     providerEmittedOps += 1;
@@ -3706,18 +3757,36 @@ export const privateBridge: Plugin = {
                     ev.type === "commit" &&
                     (typeof ev.openuiProgram === "string" ||
                       typeof ev.markdown === "string");
+                  const resolvedCanvasMode: OpenUICanvasEvolutionMode | undefined =
+                    isOpenUIOrMarkdown
+                      ? (ev.canvasMode ??
+                        emittedCanvasMode ??
+                        (detectOpenUIEvolutionMode(
+                          accumulatedResponseParts.join(""),
+                        ) === "redraw"
+                          ? "redraw"
+                          : "patch"))
+                      : undefined;
+                  const cleanCommitOpenUIProgram =
+                    ev.type === "commit" && typeof ev.openuiProgram === "string"
+                      ? stripOpenUIModeDirective(ev.openuiProgram).trim()
+                      : undefined;
+                  const cleanCommitMarkdown =
+                    ev.type === "commit" && typeof ev.markdown === "string"
+                      ? stripOpenUIModeDirective(ev.markdown).trim()
+                      : undefined;
                   let boundOpenUIProgram: string | undefined;
                   if (
                     ev.type === "commit" &&
-                    typeof ev.openuiProgram === "string" &&
-                    (ev.openuiProgram.includes("ActionConfirmCard") ||
-                      ev.openuiProgram.includes("TaskProgress"))
+                    cleanCommitOpenUIProgram !== undefined &&
+                    (cleanCommitOpenUIProgram.includes("ActionConfirmCard") ||
+                      cleanCommitOpenUIProgram.includes("TaskProgress"))
                   ) {
                     const bound = taskRegistry.bindOpenUIProgramProposals({
                       taskId: cmd.pappId || surfaceId,
                       runId,
                       title: ev.title || streamedTitle || smartTruncate(cmd.text, 40) || "Task",
-                      openuiProgram: ev.openuiProgram,
+                      openuiProgram: cleanCommitOpenUIProgram,
                       env: process.env,
                     });
                     boundOpenUIProgram = bound.openuiProgram;
@@ -3807,17 +3876,60 @@ export const privateBridge: Plugin = {
                             ...commitOverrides,
                             ...(boundOpenUIProgram !== undefined
                               ? { openuiProgram: boundOpenUIProgram }
+                              : cleanCommitOpenUIProgram !== undefined
+                                ? { openuiProgram: cleanCommitOpenUIProgram }
+                                : {}),
+                            ...(cleanCommitMarkdown !== undefined
+                              ? { markdown: cleanCommitMarkdown }
                               : {}),
                           },
                           accumulatedResponseText:
                             accumulatedResponseParts.join(""),
                         })
                       : null;
+                  const effectiveCanvasRedraw = Boolean(
+                    isOpenUIOrMarkdown &&
+                      hasExistingCanvas &&
+                      resolvedCanvasMode === "redraw",
+                  );
+                  const effectiveEvolutionExtras =
+                    ev.type === "commit"
+                      ? isOpenUIOrMarkdown && hasExistingCanvas
+                        ? effectiveCanvasRedraw
+                          ? {
+                              evolutionMode: "morph" as const,
+                              ...(cmd.enableSnapshots === true &&
+                              (proactiveSnapshotTitle || existingCanvasTitle)
+                                ? {
+                                    proactiveSnapshotTitle:
+                                      proactiveSnapshotTitle ||
+                                      existingCanvasTitle,
+                                  }
+                                : {}),
+                            }
+                          : { evolutionMode: "refine" as const }
+                        : isMorphTurn
+                          ? {
+                              evolutionMode: "morph" as const,
+                              ...(proactiveSnapshotTitle
+                                ? { proactiveSnapshotTitle }
+                                : {}),
+                            }
+                          : {}
+                      : {};
                   const commitExtras =
                     ev.type === "commit"
                       ? {
                           ...(boundOpenUIProgram !== undefined
                             ? { openuiProgram: boundOpenUIProgram }
+                            : cleanCommitOpenUIProgram !== undefined
+                              ? { openuiProgram: cleanCommitOpenUIProgram }
+                              : {}),
+                          ...(cleanCommitMarkdown !== undefined
+                            ? { markdown: cleanCommitMarkdown }
+                            : {}),
+                          ...(resolvedCanvasMode !== undefined
+                            ? { canvasMode: resolvedCanvasMode }
                             : {}),
                           ...(canAttachResearch
                             ? { research: research!.prefetched }
@@ -3831,14 +3943,7 @@ export const privateBridge: Plugin = {
                           ...(detectedRoutine
                             ? { detectedRoutine }
                             : {}),
-                          ...(isMorphTurn
-                            ? {
-                                evolutionMode: "morph" as const,
-                                ...(proactiveSnapshotTitle
-                                  ? { proactiveSnapshotTitle }
-                                  : {}),
-                              }
-                            : {}),
+                          ...effectiveEvolutionExtras,
                           ...commitOverrides,
                         }
                       : {};

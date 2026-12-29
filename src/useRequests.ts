@@ -42,6 +42,7 @@ import {
   isSafeFollowupProsePreview,
   reduceSequentialActivityStep,
 } from "./liveExecutionHelpers";
+import type { DetectedOpenUIEvolutionMode } from "./openui/modeDirective";
 import type { PendingApprovalProposalDto } from "./taskRunnerClient";
 import {
   commitRun,
@@ -78,6 +79,18 @@ function omitRecordKey<T>(rec: Record<string, T>, key: string): Record<string, T
   return copy;
 }
 
+function omitRecordKeys<T>(rec: Record<string, T>, keys: Set<string>): Record<string, T> {
+  let changed = false;
+  const copy = { ...rec };
+  for (const id of keys) {
+    if (id in copy) {
+      delete copy[id];
+      changed = true;
+    }
+  }
+  return changed ? copy : rec;
+}
+
 export function useRequests(
   agent: Session,
   ready: boolean,
@@ -107,6 +120,12 @@ export function useRequests(
   >({});
   const [streamProgressByTarget, setStreamProgressByTarget] = useState<
     Record<string, string>
+  >({});
+  const [canvasModeByTarget, setCanvasModeByTarget] = useState<
+    Record<string, DetectedOpenUIEvolutionMode>
+  >({});
+  const [redrawEpochByTarget, setRedrawEpochByTarget] = useState<
+    Record<string, number>
   >({});
   const [buildingStages, setBuildingStages] = useState<
     Record<string, PAppBuildingStageEntry[]>
@@ -272,6 +291,23 @@ export function useRequests(
     return true;
   }
 
+  type RecordSetter = React.Dispatch<React.SetStateAction<Record<string, unknown>>>;
+  const transientRunSetters = [
+    setStreamingByTarget,
+    setStreamProgressByTarget,
+    setCanvasModeByTarget,
+    setActivityStepsByTarget,
+    setComputerUseLiveByTarget,
+    setRunStartedAtByTarget,
+    setLiveProposalByTarget,
+  ] as unknown as readonly RecordSetter[];
+  const clearTargetRunState = (targetId: string) => {
+    for (const setter of transientRunSetters) setter((prev) => omitRecordKey(prev, targetId));
+  };
+  const clearAllRunState = () => {
+    for (const setter of transientRunSetters) setter({});
+  };
+
   function cancelRunner(jobId: string, targetId?: string) {
     const runner = activeRunnersRef.current.get(jobId);
     activeRunnersRef.current.delete(jobId);
@@ -279,14 +315,7 @@ export function useRequests(
       prev.includes(jobId) ? prev.filter((id) => id !== jobId) : prev,
     );
     dirtyTrackersRef.current.delete(jobId);
-    if (targetId !== undefined) {
-      setStreamingByTarget((prev) => omitRecordKey(prev, targetId));
-      setStreamProgressByTarget((prev) => omitRecordKey(prev, targetId));
-      setActivityStepsByTarget((prev) => omitRecordKey(prev, targetId));
-      setComputerUseLiveByTarget((prev) => omitRecordKey(prev, targetId));
-      setRunStartedAtByTarget((prev) => omitRecordKey(prev, targetId));
-      setLiveProposalByTarget((prev) => omitRecordKey(prev, targetId));
-    }
+    if (targetId !== undefined) clearTargetRunState(targetId);
     if (early.active?.id === jobId) early.end();
     if (runner) {
       runner.abortRun();
@@ -296,12 +325,7 @@ export function useRequests(
 
   function cancelAllRunners() {
     early.end();
-    setStreamingByTarget({});
-    setStreamProgressByTarget({});
-    setActivityStepsByTarget({});
-    setComputerUseLiveByTarget({});
-    setRunStartedAtByTarget({});
-    setLiveProposalByTarget({});
+    clearAllRunState();
     clearDirtyFor();
     const entries = Array.from(activeRunnersRef.current.entries());
     activeRunnersRef.current.clear();
@@ -569,46 +593,18 @@ export function useRequests(
       ask(undefined);
     }
 
-    setBuildingStages((prev) => {
-      let changed = false;
-      const copy = { ...prev };
-      for (const id of idSet) {
-        if (id in copy) {
-          delete copy[id];
-          changed = true;
-        }
-      }
-      return changed ? copy : prev;
-    });
     for (const setter of [
+      setBuildingStages,
+      setCanvasModeByTarget,
+      setRedrawEpochByTarget,
       setActivityStepsByTarget,
       setComputerUseLiveByTarget,
       setRunStartedAtByTarget,
       setLiveProposalByTarget,
-    ] as const) {
-      (setter as React.Dispatch<React.SetStateAction<Record<string, unknown>>>)((prev) => {
-        let changed = false;
-        const copy = { ...prev };
-        for (const id of idSet) {
-          if (id in copy) {
-            delete copy[id];
-            changed = true;
-          }
-        }
-        return changed ? copy : prev;
-      });
+      setErrorByTarget,
+    ] as unknown as readonly RecordSetter[]) {
+      setter((prev) => omitRecordKeys(prev, idSet));
     }
-    setErrorByTarget((prev) => {
-      let changed = false;
-      const copy = { ...prev };
-      for (const id of idSet) {
-        if (id in copy) {
-          delete copy[id];
-          changed = true;
-        }
-      }
-      return changed ? copy : prev;
-    });
 
     const remaining: Job[] = [];
     let droppedAny = false;
@@ -731,20 +727,10 @@ export function useRequests(
     );
     dirtyTrackersRef.current.delete(job.id);
     if (early.active?.id === job.id) early.end();
-    setStreamingByTarget((prev) => omitRecordKey(prev, targetId));
-    setStreamProgressByTarget((prev) => omitRecordKey(prev, targetId));
-    setActivityStepsByTarget((prev) => omitRecordKey(prev, targetId));
-    setComputerUseLiveByTarget((prev) => omitRecordKey(prev, targetId));
-    setRunStartedAtByTarget((prev) => omitRecordKey(prev, targetId));
-    setLiveProposalByTarget((prev) => omitRecordKey(prev, targetId));
+    clearTargetRunState(targetId);
     if (job.shellTaskId && !message) {
       const doneId = job.shellTaskId;
-      setBuildingStages((prev) => {
-        if (!(doneId in prev)) return prev;
-        const copy = { ...prev };
-        delete copy[doneId];
-        return copy;
-      });
+      setBuildingStages((prev) => omitRecordKey(prev, doneId));
     }
     let restored = true;
     if (message) {
@@ -753,12 +739,7 @@ export function useRequests(
       if (job.shellTaskId) {
         const failedShellId = job.shellTaskId;
         if (opts?.removeShellOnCancel) {
-          setBuildingStages((prev) => {
-            if (!(failedShellId in prev)) return prev;
-            const copy = { ...prev };
-            delete copy[failedShellId];
-            return copy;
-          });
+          setBuildingStages((prev) => omitRecordKey(prev, failedShellId));
           edit((s) => {
             s.tasks = s.tasks.filter((t) => t.id !== failedShellId);
             if (s.active === failedShellId) s.active = "";
@@ -954,12 +935,7 @@ export function useRequests(
       }
     }
     markUi(id, "render");
-    setStreamingByTarget((prev) => omitRecordKey(prev, targetId));
-    setStreamProgressByTarget((prev) => omitRecordKey(prev, targetId));
-    setActivityStepsByTarget((prev) => omitRecordKey(prev, targetId));
-    setComputerUseLiveByTarget((prev) => omitRecordKey(prev, targetId));
-    setRunStartedAtByTarget((prev) => omitRecordKey(prev, targetId));
-    setLiveProposalByTarget((prev) => omitRecordKey(prev, targetId));
+    clearTargetRunState(targetId);
     const persisted = publish(next);
     if (persisted && applied) early.drop(id);
     if (routineSyncPayload) {
@@ -1051,11 +1027,8 @@ export function useRequests(
       markUi(job.id, "route");
       const dirtyTracker = new DirtyStateTracker();
       dirtyTrackersRef.current.set(job.id, dirtyTracker);
-      setStreamingByTarget((prev) => omitRecordKey(prev, targetId));
-      setStreamProgressByTarget((prev) => omitRecordKey(prev, targetId));
-      setActivityStepsByTarget((prev) => omitRecordKey(prev, targetId));
-      setComputerUseLiveByTarget((prev) => omitRecordKey(prev, targetId));
-      setLiveProposalByTarget((prev) => omitRecordKey(prev, targetId));
+      clearTargetRunState(targetId);
+      if (job.source) setCanvasModeByTarget((prev) => ({ ...prev, [targetId]: "pending" }));
       setRunStartedAtByTarget((prev) => ({ ...prev, [targetId]: Date.now() }));
 
       if (job.mode !== mode) {
@@ -1087,10 +1060,25 @@ export function useRequests(
         liveSurfaceRef.current?.taskId === targetId
           ? liveSurfaceRef.current
           : undefined;
+      let bumpedRedrawEpoch = false;
+      client.onCanvasMode = (nextMode) => {
+        if (activeRunnersRef.current.get(job.id) !== client) return;
+        setCanvasModeByTarget((prev) =>
+          prev[targetId] === nextMode ? prev : { ...prev, [targetId]: nextMode },
+        );
+        if (nextMode === "redraw" && !bumpedRedrawEpoch) {
+          bumpedRedrawEpoch = true;
+          setRedrawEpochByTarget((prev) => ({
+            ...prev,
+            [targetId]: (prev[targetId] ?? 0) + 1,
+          }));
+        }
+      };
       client.onStreamPreview = (preview) => {
         if (activeRunnersRef.current.get(job.id) !== client) return;
         let safePreview = preview;
-        if (safePreview && safePreview.task.kind === "canvas") {
+        const isRedrawPreview = safePreview?.canvasMode === "redraw";
+        if (safePreview && safePreview.task.kind === "canvas" && !isRedrawPreview) {
           const liveTask = liveWorkspaceRef.current.tasks.find(
             (t) => t.id === targetId,
           );
@@ -1226,6 +1214,7 @@ export function useRequests(
               newGoal: !job.source,
               mode: job.mode,
               streamMode,
+              enableSnapshots: enableSnapshotsRef.current,
               ...(job.shellTaskId ? { shellTaskId: job.shellTaskId } : {}),
               ...(job.agentId ? { agentId: job.agentId } : {}),
               ...(job.modelId ? { modelId: job.modelId } : {}),
@@ -1280,6 +1269,12 @@ export function useRequests(
     selectScopedComposerState(jobs, activeJobIdSet, targetTaskId).queuedJobs;
   const getStreamProgressFor = (targetTaskId: string): string =>
     targetTaskId ? (streamProgressByTarget[targetTaskId] ?? "") : "";
+  const getCanvasModeFor = (
+    targetTaskId: string,
+  ): DetectedOpenUIEvolutionMode | undefined =>
+    targetTaskId ? canvasModeByTarget[targetTaskId] : undefined;
+  const getRedrawEpochFor = (targetTaskId: string): number =>
+    targetTaskId ? (redrawEpochByTarget[targetTaskId] ?? 0) : 0;
   const getActivityStepsFor = (targetTaskId: string): ActivityStep[] =>
     targetTaskId ? (activityStepsByTarget[targetTaskId] ?? []) : [];
   const getComputerUseLiveFor = (
@@ -1321,6 +1316,8 @@ export function useRequests(
     getRunningFor,
     getQueuedFor,
     getStreamProgressFor,
+    getCanvasModeFor,
+    getRedrawEpochFor,
     getActivityStepsFor,
     getComputerUseLiveFor,
     getRunStartedAtFor,
