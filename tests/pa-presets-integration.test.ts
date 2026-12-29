@@ -164,7 +164,7 @@ test("buildOpenUIPrompt integrates active PA Harness^2 fragment, plugin/tool ran
   assert.match(continuation, /coding_session_inspect/);
 });
 
-test("HTTP /api/pa-presets, POST /api/pas, GET /api/pas/:id, and POST /api/pas/:id/reset-preset persist to SQLite and preserve user tasks", async () => {
+test("HTTP /api/pa-presets, POST /api/pas, and GET /api/pas/:id persist to SQLite, preserve user tasks, and do not expose removed reset-preset route", async () => {
   const tempDir = mkdtempSync(join(tmpdir(), "unapp-pa-presets-http-"));
   const dbPath = join(tempDir, "workspace.sqlite");
   const prevEnv = {
@@ -313,22 +313,14 @@ test("HTTP /api/pa-presets, POST /api/pas, GET /api/pas/:id, and POST /api/pas/:
       inspectDb.close();
     }
 
-    // 4. POST /api/pas/:id/reset-preset restores role baseline while preserving tasks!
+    // 4. Removed POST /api/pas/:id/reset-preset route is rejected fail-closed (403) and leaves tasks & seed intact
     const resetRes = await callApi("POST", `/api/pas/${paId}/reset-preset`, {
       resetProfile: true,
       locale: "zh-CN",
     });
-    assert.equal(resetRes.status, 200);
-    assert.equal(resetRes.body.ok, true);
-    const resetRec = resetRes.body.record as {
-      profile: { name: string; avatar: string };
-      presetId: string;
-    };
-    assert.equal(resetRec.presetId, "fullstack-builder");
-    assert.equal(resetRec.profile.name, "全栈开发搭档");
-    assert.equal(resetRec.profile.avatar, "pa-astro-beaver");
+    assert.equal(resetRes.status, 403);
 
-    // Verify user tasks survived reset untouched
+    // Verify user tasks and persisted seed remain untouched
     const verifyDb = new WorkspaceDatabase(dbPath);
     try {
       const snapAfter = verifyDb.readState({ paId });
@@ -338,6 +330,8 @@ test("HTTP /api/pa-presets, POST /api/pas, GET /api/pas/:id, and POST /api/pas/:
       const persistedSeed = loadPersistedPaSeedRecord(verifyDb, paId);
       assert.ok(persistedSeed);
       assert.equal(persistedSeed.presetId, "fullstack-builder");
+      assert.equal(persistedSeed.profile.name, "全栈重构搭档");
+      assert.equal(persistedSeed.profile.avatar, "pa-scholar-owl");
     } finally {
       verifyDb.close();
     }
@@ -379,9 +373,9 @@ test("Bilingual PA presets docs exist, are cross-linked, and contain zero person
   const docsIdxZh = readFileSync(join(root, "docs/README.zh-CN.md"), "utf8");
 
   assert.match(enDoc, /fullstack-builder/);
-  assert.match(enDoc, /resetPaHarnessToPreset/);
+  assert.doesNotMatch(enDoc, /resetPaHarnessToPreset|\/reset-preset/);
   assert.match(zhDoc, /全栈开发搭档/);
-  assert.match(zhDoc, /resetPaHarnessToPreset/);
+  assert.doesNotMatch(zhDoc, /resetPaHarnessToPreset|\/reset-preset/);
   assert.match(readmeEn, /docs\/PA_PRESETS_HARNESS\.md/);
   assert.match(readmeZh, /docs\/PA_PRESETS_HARNESS\.zh-CN\.md/);
   assert.match(docsIdxEn, /PA_PRESETS_HARNESS\.md/);

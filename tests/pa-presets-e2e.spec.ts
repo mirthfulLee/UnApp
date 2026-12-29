@@ -32,7 +32,7 @@ function apiHeaders(json = false): Record<string, string> {
   };
 }
 
-test.describe("Stage U1: Categorized PA Preset Picker, Harness^2 Seeding & Edit-Mode One-Click Reset", () => {
+test.describe("Stage U1: Categorized PA Preset Picker, Harness^2 Seeding & Minimal Edit Mode", () => {
   let serverProc: ChildProcess | null = null;
   let tempDir = "";
 
@@ -83,7 +83,7 @@ test.describe("Stage U1: Categorized PA Preset Picker, Harness^2 Seeding & Edit-
     }
   });
 
-  test("Create Full-Stack Builder PA from categorized picker with zero jargon, verify Harness^2 L1/L2 seed & one-click reset in edit mode", async ({
+  test("Create Full-Stack Builder PA from categorized picker with zero jargon, verify Harness^2 L1/L2 seed & clean edit modal without reset button", async ({
     page,
   }) => {
     // Set Chinese UI language before first load so category/role copy renders in zh-CN
@@ -228,7 +228,7 @@ test.describe("Stage U1: Categorized PA Preset Picker, Harness^2 Seeding & Edit-
     ).toBe(true);
     expect(serverDetail.compiled.cacheKey.startsWith("pa_h2_")).toBe(true);
 
-    // 5. Open Edit Assistant modal and test one-click "Reset to role defaults"
+    // 5. Open Edit Assistant modal and verify NO "Reset to role defaults" button is rendered
     await editTrigger.click();
     const editModal = page.locator('[data-pa-modal="edit"][data-pa-preset-picker="1"]');
     await expect(editModal).toBeVisible({ timeout: 10_000 });
@@ -236,36 +236,28 @@ test.describe("Stage U1: Categorized PA Preset Picker, Harness^2 Seeding & Edit-
       editModal.locator('[data-pa-origin-preset="fullstack-builder"]'),
     ).toBeVisible({ timeout: 10_000 });
 
-    const resetBtn = editModal.locator("[data-pa-reset-preset-btn]");
-    await expect(resetBtn).toBeVisible();
-    await resetBtn.click();
+    await expect(editModal.locator("[data-pa-reset-preset-btn]")).toHaveCount(0);
+    await expect(editModal.locator("[data-pa-reset-section]")).toHaveCount(0);
+    await expect(editModal.locator("[data-pa-reset-preset-confirm]")).toHaveCount(0);
+    const editModalText = (await editModal.innerText()).trim();
+    expect(/Reset to role defaults|恢复.*初始设定/i.test(editModalText)).toBe(false);
 
-    const confirmResetBtn = editModal.locator("[data-pa-reset-preset-confirm]");
-    await expect(confirmResetBtn).toBeVisible();
-    await confirmResetBtn.click();
-
-    // Verify form fields restored to role defaults & notice displayed
-    await expect(editModal.locator("[data-pa-reset-notice]")).toBeVisible({
-      timeout: 10_000,
-    });
-    await expect(editModal.locator("[data-pa-name-input]")).toHaveValue(
-      "全栈开发搭档",
-    );
-
-    // Save changes and confirm sidebar updates to restored default name & avatar
+    // Edit assistant name cleanly and confirm save updates sidebar
+    const editNameInput = editModal.locator("[data-pa-name-input]");
+    await editNameInput.fill("全栈核心搭档");
     await editModal.locator("[data-pa-submit]").click();
     await expect(editModal).toHaveCount(0);
-    await expect(editTrigger).toContainText("全栈开发搭档");
+    await expect(editTrigger).toContainText("全栈核心搭档");
 
-    const afterResetRes = await fetch(
-      `${ORIGIN}/api/pas/${encodeURIComponent(browserState.selectedId)}?lang=zh`,
-      { method: "GET", headers: apiHeaders(false) },
+    // Verify removed /api/pas/:id/reset-preset endpoint is rejected fail-closed (403)
+    const removedResetRes = await fetch(
+      `${ORIGIN}/api/pas/${encodeURIComponent(browserState.selectedId)}/reset-preset`,
+      {
+        method: "POST",
+        headers: apiHeaders(true),
+        body: JSON.stringify({ resetProfile: true }),
+      },
     );
-    expect(afterResetRes.status).toBe(200);
-    const afterReset = (await afterResetRes.json()) as {
-      record: { profile: { name: string; avatar: string } };
-    };
-    expect(afterReset.record.profile.name).toBe("全栈开发搭档");
-    expect(afterReset.record.profile.avatar).toBe("pa-astro-beaver");
+    expect(removedResetRes.status).toBe(403);
   });
 });

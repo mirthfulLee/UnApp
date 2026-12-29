@@ -141,7 +141,6 @@ const CODING_SESSION_CONTROL_RE =
   /^\/api\/coding-sessions\/([a-zA-Z0-9_.:-]{4,80})\/control$/;
 
 const PA_DETAIL_RE = /^\/api\/pas\/([a-zA-Z0-9._-]{1,64})$/;
-const PA_RESET_PRESET_RE = /^\/api\/pas\/([a-zA-Z0-9._-]{1,64})\/reset-preset$/;
 
 export function isPaPresetsApiUrl(url?: string): boolean {
   if (!url || url.length > 512) return false;
@@ -152,23 +151,18 @@ export function isPaPresetsApiUrl(url?: string): boolean {
   if (PA_DETAIL_RE.test(path)) {
     return !query || /^[a-zA-Z0-9_=%&.:-]+$/.test(query);
   }
-  if (PA_RESET_PRESET_RE.test(path)) {
-    return !query || /^[a-zA-Z0-9_=%&.:-]+$/.test(query);
-  }
   return false;
 }
 
 export function extractPaPresetsRoute(url?: string): {
-  kind: "presets" | "collection" | "detail" | "reset-preset";
+  kind: "presets" | "collection" | "detail";
   paId?: string;
 } | null {
   if (!url) return null;
   const path = url.split("?")[0];
   if (path === "/api/pa-presets") return { kind: "presets" };
   if (path === "/api/pas") return { kind: "collection" };
-  let m = path.match(PA_RESET_PRESET_RE);
-  if (m) return { kind: "reset-preset", paId: m[1] };
-  m = path.match(PA_DETAIL_RE);
+  const m = path.match(PA_DETAIL_RE);
   if (m) return { kind: "detail", paId: m[1] };
   return null;
 }
@@ -816,10 +810,7 @@ export function allowedPaPresetsApi(
   if (req.method === "DELETE" && route.kind === "detail") {
     return sameOriginReadGuard(req.headers, env, opts);
   }
-  if (
-    req.method === "POST" &&
-    (route.kind === "collection" || route.kind === "reset-preset")
-  ) {
+  if (req.method === "POST" && route.kind === "collection") {
     return sameOriginJsonPost(req.headers, maxBytes, env, opts);
   }
   return false;

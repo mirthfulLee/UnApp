@@ -3,10 +3,7 @@ import { currentId } from "../../identity";
 import { blankWorkspace, type Workspace } from "../../model";
 import { defaultHarnessHook } from "../../extensions/harnessEvolution";
 import type { Language } from "../../i18n";
-import type {
-  PaPresetResetPayload,
-  PaPresetSubmitPayload,
-} from "./paPresetCatalogView";
+import type { PaPresetSubmitPayload } from "./paPresetCatalogView";
 
 function scopedKeyForPa(base: string, paId: string): string {
   return paId === "default" ? base : `${base}.${paId}`;
@@ -118,44 +115,6 @@ export async function seedAssistantOnServer(
     }
   } catch {
     /* best-effort server sync; local profile already saved */
-  }
-}
-
-export async function resetAssistantOnServer(
-  payload: PaPresetResetPayload,
-  activeLang: Language,
-): Promise<void> {
-  try {
-    const res = await apiFetch(
-      `/api/pas/${encodeURIComponent(payload.paId)}/reset-preset`,
-      {
-        method: "POST",
-        credentials: "same-origin",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Personal-Agent": "1",
-          "X-UnApp-Language": activeLang,
-        },
-        body: JSON.stringify({
-          presetId: payload.presetId,
-          resetProfile: true,
-          locale: activeLang === "zh" ? "zh-CN" : "en",
-        }),
-      },
-    );
-    if (!res.ok) return;
-    const json = (await res.json()) as {
-      ok?: boolean;
-      record?: {
-        soul?: { identity: string; tone: string; principles: string };
-        harnessState?: unknown;
-      };
-    };
-    if (json?.ok && json.record) {
-      writeSeedToBrowserStorage(payload.paId, json.record);
-    }
-  } catch {
-    /* best-effort server reset */
   }
 }
 

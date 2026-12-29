@@ -692,58 +692,6 @@ export function forgetPaHarnessEntry(
   return store.set(updated);
 }
 
-/**
- * One-click rollback of a PA's Harness^2 state back to its original `seed:<presetId>` baseline.
- * By default preserves the PA's user-chosen name/avatar/role while resetting Soul, L1, L2,
- * traces, and evolved ledger entries cleanly back to the preset baseline (pass `resetProfile: true`
- * to also restore the preset's default profile name/avatar/role).
- */
-export function resetPaHarnessToPreset(
-  paId: string,
-  opts?: {
-    store?: PaHarnessStore;
-    presetId?: PaPresetId;
-    resetProfile?: boolean;
-    now?: number;
-  },
-): PaSeedRecord {
-  const store = opts?.store ?? defaultPaHarnessStore;
-  const existing = store.get(paId);
-  if (!existing) {
-    throw new HarnessKernelError(`PA "${paId}" is not seeded in store`, "validation_error");
-  }
-  const targetPresetId = opts?.presetId ?? existing.presetId;
-  const preset = resolvePresetOrThrow(targetPresetId);
-  const now = opts?.now ?? Date.now();
-
-  const preservedOverrides: PaPresetSeedOverrides | undefined = opts?.resetProfile
-    ? { locale: existing.locale }
-    : {
-        locale: existing.locale,
-        name: existing.profile.name,
-        role: existing.profile.role,
-        avatar: existing.profile.avatar,
-      };
-
-  const resetRecord = buildSeedRecordFromPreset(
-    existing.paId,
-    preset,
-    preservedOverrides,
-    now,
-  );
-
-  // Preserve original seededAt timestamp & lastAutoRunAt cooldown marker
-  const finalRecord: PaSeedRecord = {
-    ...resetRecord,
-    seededAt: existing.seededAt,
-    harnessState: {
-      ...resetRecord.harnessState,
-      lastAutoRunAt: existing.harnessState.lastAutoRunAt,
-    },
-  };
-  return store.set(finalRecord);
-}
-
 export function getPaSeedRecord(
   paId: string,
   store: PaHarnessStore = defaultPaHarnessStore,

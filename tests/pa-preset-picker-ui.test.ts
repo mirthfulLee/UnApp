@@ -8,8 +8,6 @@ import {
   PA_PRESET_CATEGORIES,
   PA_PRESET_UI_COPY,
   applyPresetSelection,
-  applyResetToDefaults,
-  buildResetToDefaultsPayload,
   buildSubmitPayload,
   countPresetsByCategory,
   createInitialFormState,
@@ -222,7 +220,7 @@ test("Switching to Custom Blank clears preset binding and yields null presetId o
   }
 });
 
-test("Edit mode constructs Reset to role defaults payload and restores preset fields cleanly", () => {
+test("Edit mode preserves originPresetId, updates profile fields cleanly, and omits any reset-to-defaults action", () => {
   const editedExisting: PaProfileWithPreset = {
     id: "11111111-1111-4111-8111-111111111111",
     name: "My Custom Trip Bot",
@@ -245,45 +243,34 @@ test("Edit mode constructs Reset to role defaults payload and restores preset fi
   assert.equal(editState.name, "My Custom Trip Bot");
   assert.equal(editState.avatar, "pa-cozy-cat");
 
-  const resetPayload = buildResetToDefaultsPayload({
-    currentProfile: editedExisting,
-    presetId: "life-travel-planner",
-    presets: DEFAULT_PA_PRESET_CARDS,
-    profiles,
-    lang: "zh",
-  });
-  assert.ok(resetPayload);
-  assert.equal(resetPayload.paId, editedExisting.id);
-  assert.equal(resetPayload.presetId, "life-travel-planner");
-  assert.equal(resetPayload.defaults.name, "旅行规划师");
-  assert.equal(resetPayload.defaults.avatar, "pa-explorer-shiba");
-  assert.ok(resetPayload.defaults.role.includes("地图"));
-
-  const restored = applyResetToDefaults(editState, resetPayload);
-  assert.equal(restored.name, "旅行规划师");
-  assert.equal(restored.avatar, "pa-explorer-shiba");
-  assert.equal(restored.role, resetPayload.defaults.role);
-  assert.equal(isFormCustomizedFromPreset(restored), false);
-
-  const submitAfterReset = buildSubmitPayload(restored, {
+  const updated = updateFormField(
+    updateFormField(editState, "name", "京都周末行"),
+    "role",
+    "专注京都漫步与雨天备选路线",
+  );
+  const submitEdited = buildSubmitPayload(updated, {
     currentProfile: editedExisting,
     lang: "zh",
   });
-  assert.equal(submitAfterReset.ok, true);
-  if (submitAfterReset.ok) {
-    assert.equal(submitAfterReset.payload.mode, "edit");
-    assert.equal(submitAfterReset.payload.presetId, "life-travel-planner");
-    assert.equal(submitAfterReset.payload.customized, false);
-    assert.deepEqual(submitAfterReset.payload.profile.grants, [
+  assert.equal(submitEdited.ok, true);
+  if (submitEdited.ok) {
+    assert.equal(submitEdited.payload.mode, "edit");
+    assert.equal(submitEdited.payload.presetId, "life-travel-planner");
+    assert.equal(submitEdited.payload.profile.name, "京都周末行");
+    assert.equal(submitEdited.payload.profile.role, "专注京都漫步与雨天备选路线");
+    assert.deepEqual(submitEdited.payload.profile.grants, [
       "budget",
       "duration",
     ]);
     // previousProfile is stripped to strict Profile shape for saveProfile optimistic locking
-    const prev: Profile | undefined = submitAfterReset.payload.previousProfile;
+    const prev: Profile | undefined = submitEdited.payload.previousProfile;
     assert.ok(prev);
     assert.equal("presetId" in prev, false);
     assert.deepEqual(profileSchema.parse(prev), prev);
   }
+
+  // Edit mode UI copy and modal must not expose any "Reset to role defaults" entry
+  assert.equal("resetToDefaultsCta" in PA_PRESET_UI_COPY, false);
 });
 
 test("Server /api/pa-presets adapter handles aliases, fallback, and strips technical jargon from external responses", async () => {
@@ -435,6 +422,9 @@ test("PaPresetPickerModal supports React.lazy default and named exports with sel
   assert.match(modalSource, /export default PaPresetPickerModal\b/);
   assert.match(modalSource, /import "\.\/paPresetPicker\.css";/);
   assert.match(modalSource, /data-pa-blank-custom/);
-  assert.match(modalSource, /data-pa-reset-preset-btn/);
-  assert.match(modalSource, /data-pa-reset-preset-confirm/);
+  assert.doesNotMatch(modalSource, /data-pa-reset-preset-btn/);
+  assert.doesNotMatch(modalSource, /data-pa-reset-preset-confirm/);
+  assert.doesNotMatch(modalSource, /data-pa-reset-section/);
+  assert.doesNotMatch(modalSource, /onResetToPresetDefaults/);
+  assert.doesNotMatch(modalSource, /Reset to role defaults|恢复该角色初始设定/);
 });

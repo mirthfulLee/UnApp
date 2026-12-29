@@ -2,7 +2,7 @@
 
 [Back to README](../README.md) · [Docs Index](README.md) · [简体中文](PA_PRESETS_HARNESS.zh-CN.md) · [Harness Self-Evolution](HARNESS_EVOLUTION.md) · [Coding Sessions](CODING_SESSIONS.md)
 
-UnApp lets every user spin up purpose-built **Personal Assistants (`PA`)** in seconds through a categorized role picker — while powering each role underneath with a structured **`Harness^2` Personalization Seed** (`Soul + L1 Tool Routing + L2 Canvas Recipes`) that co-evolves with your habits and stays one click away from restoring its role defaults.
+UnApp lets every user spin up purpose-built **Personal Assistants (`PA`)** in seconds through a categorized role picker — injecting a structured **`Harness^2` Personalization Seed** (`Soul + L1 Tool Routing + L2 Canvas Recipes`) at PA creation that continuously self-evolves with your habits through everyday usage.
 
 ---
 
@@ -40,13 +40,13 @@ All three layers compile deterministically via `compilePaHarnessPromptFragment` 
 
 ---
 
-## 3. User Self-Evolution Overlay & One-Click Reset to Role Defaults
+## 3. Continuous Self-Evolution Overlay & Surgical Forget
 
-Role presets are **starting points, never rigid cages**:
+Role presets serve as the **initial `Harness^2` seed when creating a PA**, and each assistant continuously self-evolves as you use it:
 
 - **Natural Precedence**: Seed ledger entries (`provenance: "seed:<presetId>"`) carry lower baseline priority (`40`) than habits learned from your real usage via Shadow Replay (`provenance: "user-evolved"`, priority `60`), so your corrections always win.
 - **Surgical Forget**: Individual evolved or seed rules can be forgotten cleanly via `forgetPaHarnessEntry`, deterministically rebuilding `effectiveSpec` from remaining active entries.
-- **One-Click Role Reset (Edit Mode)**: Opening **Edit Assistant** on any preset-backed PA exposes **Reset to role defaults** (`POST /api/pas/:id/reset-preset`). Confirming invokes `resetPaHarnessToPreset`, cleanly restoring the role's initial Soul, L1 routing, and L2 canvas baseline while **strictly preserving all user tasks, events, and conversation history**.
+- **Clean Edit Mode & Fresh Start**: Editing an existing PA stays focused on its avatar, name, and everyday preference notes. Whenever you want to start fresh from a clean preset role, simply create a new PA from the role picker.
 
 ---
 
@@ -67,5 +67,4 @@ Every preset, user override, and evolved proposal is validated against `IMMUTABL
 | `/api/pas` | `GET` | List persisted PA seed records in the current workspace scope. |
 | `/api/pas` | `POST` | Seed a new PA (`paId`, optional `presetId`, and user overrides for `name`, `role`, `avatar`, `soul`) via `seedPaFromPreset` and persist to SQLite. |
 | `/api/pas/:id` | `GET` | Inspect a PA's persisted `PaSeedRecord` and compiled `Harness^2` prompt fragment. |
-| `/api/pas/:id/reset-preset` | `POST` | Restore a PA's Soul/L1/L2 seed to its originating preset baseline (`resetPaHarnessToPreset`) while preserving all tasks and events. |
 | `/api/pas/:id` | `DELETE` | Remove a deleted PA's persisted seed record. |

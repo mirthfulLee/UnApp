@@ -6,14 +6,11 @@ import { compilePaHarnessPromptFragment, type CompiledPaHarnessPrompt } from "./
 import {
   defaultPaHarnessStore,
   PaHarnessStore,
-  resetPaHarnessToPreset,
   seedPaFromPreset,
 } from "./seedEngine.ts";
 import {
   CUSTOM_BLANK_PRESET_ID,
-  normalizePaPresetLocale,
   type PaPresetId,
-  type PaPresetLocaleInput,
   type PaSeedRecord,
 } from "./types.ts";
 
@@ -134,58 +131,5 @@ export function seedAndPersistPa(
   syncWorkspaceSnapshotForPaSeed(db, record, input.scopeId);
 
   const compiled = compilePaHarnessPromptFragment(record, record.locale);
-  return { record, compiled };
-}
-
-export function resetAndPersistPa(
-  db: WorkspaceDatabase,
-  input: {
-    scopeId?: string;
-    paId: string;
-    presetId?: string | null;
-    resetProfile?: boolean;
-    locale?: PaPresetLocaleInput | null;
-    now?: number;
-  },
-): {
-  record: PaSeedRecord;
-  compiled: CompiledPaHarnessPrompt;
-} {
-  const isolatedStore = new PaHarnessStore();
-  const existing = loadPersistedPaSeedRecord(db, input.paId, input.scopeId);
-  const requestedPresetId = input.presetId
-    ? resolvePaPresetIdAlias(input.presetId) ?? (input.presetId as PaPresetId)
-    : undefined;
-
-  let record: PaSeedRecord;
-  if (existing) {
-    isolatedStore.set(existing);
-    record = resetPaHarnessToPreset(input.paId, {
-      store: isolatedStore,
-      presetId: requestedPresetId,
-      resetProfile: input.resetProfile ?? false,
-      now: input.now,
-    });
-  } else {
-    const fallbackPreset = requestedPresetId ?? CUSTOM_BLANK_PRESET_ID;
-    const locale = normalizePaPresetLocale(input.locale);
-    record = seedPaFromPreset(
-      input.paId,
-      fallbackPreset,
-      { locale },
-      { store: isolatedStore, now: input.now },
-    );
-  }
-
-  db.writePaSeedRecord({
-    scopeId: input.scopeId,
-    paId: record.paId,
-    presetId: record.presetId,
-    record,
-  });
-  // Sync Soul + Harness into workspace snapshot while keeping all user tasks & events untouched!
-  syncWorkspaceSnapshotForPaSeed(db, record, input.scopeId);
-
-  const compiled = compilePaHarnessPromptFragment(record, input.locale ?? record.locale);
   return { record, compiled };
 }

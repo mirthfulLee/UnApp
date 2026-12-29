@@ -13,7 +13,6 @@ import {
   Code2,
   Compass,
   Plus,
-  RotateCcw,
   Sparkles,
   Trash2,
   Upload,
@@ -38,8 +37,6 @@ import {
   DEFAULT_PA_PRESET_CARDS,
   PA_PRESET_CATEGORIES,
   applyPresetSelection,
-  applyResetToDefaults,
-  buildResetToDefaultsPayload,
   buildSubmitPayload,
   countPresetsByCategory,
   createInitialFormState,
@@ -55,7 +52,6 @@ import {
   type PaPresetCard,
   type PaPresetFilterTab,
   type PaPresetFormState,
-  type PaPresetResetPayload,
   type PaPresetSubmitPayload,
   type PaProfileWithPreset,
   type RawPaPresetInput,
@@ -63,7 +59,6 @@ import {
 import {
   deleteAssistantOnServer,
   fetchAssistantOriginPreset,
-  resetAssistantOnServer,
   seedAssistantOnServer,
 } from "./paPresetClient";
 import "./paPresetPicker.css";
@@ -84,10 +79,6 @@ export type PaPresetPickerModalProps = {
   initialPresetId?: string | null;
   /** Optional submit callback receiving both strict Profile and presetId metadata. */
   onSubmitProfile?: (payload: PaPresetSubmitPayload) => Promise<void> | void;
-  /** Optional callback triggered after confirming "Reset to role defaults" in edit mode. */
-  onResetToPresetDefaults?: (
-    payload: PaPresetResetPayload,
-  ) => Promise<void> | void;
   /** Optional fetch implementation override (for offline/unit testing). */
   fetchImpl?: typeof fetch;
   /** Optional language override ("en" | "zh"). Defaults to active UI language. */
@@ -122,7 +113,6 @@ export function PaPresetPickerModal({
   presetsEndpoint = "/api/pa-presets",
   initialPresetId,
   onSubmitProfile,
-  onResetToPresetDefaults,
   fetchImpl,
   lang: langOverride,
 }: PaPresetPickerModalProps) {
@@ -200,8 +190,6 @@ export function PaPresetPickerModal({
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(!isCreate);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [confirmReset, setConfirmReset] = useState(false);
-  const [resetNotice, setResetNotice] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -252,14 +240,12 @@ export function PaPresetPickerModal({
       }),
     );
     setError("");
-    setResetNotice("");
   };
 
   const handleChooseBlank = () => {
     setForm((prev) => switchToBlankCustom(prev, { profiles }));
     setAvatarPickerOpen(true);
     setError("");
-    setResetNotice("");
   };
 
   const handleUpload = async (file: File | undefined) => {
@@ -277,38 +263,6 @@ export function PaPresetPickerModal({
       );
     } finally {
       setUploading(false);
-    }
-  };
-
-  const handleConfirmReset = async () => {
-    if (!form.originPresetId) return;
-    const payload = buildResetToDefaultsPayload({
-      currentProfile,
-      presetId: form.originPresetId,
-      presets: catalog,
-      profiles,
-      lang: activeLang,
-    });
-    if (!payload) return;
-    setSaving(true);
-    setError("");
-    try {
-      if (onResetToPresetDefaults) {
-        await onResetToPresetDefaults(payload);
-      } else {
-        await resetAssistantOnServer(payload, activeLang);
-      }
-      setForm((prev) => applyResetToDefaults(prev, payload));
-      setConfirmReset(false);
-      setResetNotice(presetUiText("resetDoneNotice", activeLang));
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : presetUiText("errNameInvalid", activeLang),
-      );
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -511,7 +465,6 @@ export function PaPresetPickerModal({
           onChange={(e) => {
             setForm((prev) => updateFormField(prev, "name", e.target.value));
             setError("");
-            setResetNotice("");
           }}
         />
       </label>
@@ -533,7 +486,6 @@ export function PaPresetPickerModal({
           onChange={(e) => {
             setForm((prev) => updateFormField(prev, "role", e.target.value));
             setError("");
-            setResetNotice("");
           }}
         />
       </label>
@@ -812,66 +764,6 @@ export function PaPresetPickerModal({
           )}
 
           {renderFormFields()}
-
-          {originCard && (
-            <div className="paPresetResetBox" data-pa-reset-section="">
-              {!confirmReset ? (
-                <button
-                  type="button"
-                  className="paPresetResetBtn"
-                  disabled={saving}
-                  data-pa-reset-preset-btn=""
-                  onClick={() => {
-                    setConfirmReset(true);
-                    setResetNotice("");
-                  }}
-                >
-                  <RotateCcw aria-hidden="true" />
-                  <span>{presetUiText("resetToDefaultsCta", activeLang)}</span>
-                </button>
-              ) : (
-                <div
-                  className="paPresetResetConfirm"
-                  data-pa-reset-preset-confirm-box=""
-                >
-                  <span>
-                    {presetUiText("resetConfirmPrefix", activeLang)}{" "}
-                    <strong>{originCard.name}</strong>{" "}
-                    {presetUiText("resetConfirmSuffix", activeLang)}
-                  </span>
-                  <div className="paPresetResetActions">
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={saving}
-                      onClick={() => setConfirmReset(false)}
-                    >
-                      {presetUiText("cancelCta", activeLang)}
-                    </button>
-                    <button
-                      type="button"
-                      className="primary"
-                      disabled={saving}
-                      data-pa-reset-preset-confirm=""
-                      onClick={() => void handleConfirmReset()}
-                    >
-                      {presetUiText("resetConfirmCta", activeLang)}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {resetNotice && (
-            <p
-              className="paPresetNotice"
-              role="status"
-              data-pa-reset-notice=""
-            >
-              {resetNotice}
-            </p>
-          )}
 
           {error && (
             <p className="paPresetError" role="alert" data-pa-modal-error="">

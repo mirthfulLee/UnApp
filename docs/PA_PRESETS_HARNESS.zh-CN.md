@@ -2,7 +2,7 @@
 
 [返回 README](../README.zh-CN.md) · [文档索引](README.zh-CN.md) · [English](PA_PRESETS_HARNESS.md) · [声明式 Harness 自演化](HARNESS_EVOLUTION.zh-CN.md) · [独立开发子会话](CODING_SESSIONS.zh-CN.md)
 
-UnApp 通过清爽的**分类角色选择器**让用户几秒钟即可创建称手的**个人助手（`PA`）**，并在底层为每位角色自动注入结构化的 **`Harness^2` 个性化种子**（`Soul 人格 + L1 工具路由 + L2 画布配方`）——既能开箱即用，又能在日常使用中自然叠合用户自演化习惯，并随时支持一键恢复角色初始设定。
+UnApp 通过清爽的**分类角色选择器**让用户几秒钟即可创建称手的**个人助手（`PA`）**，并在新建 PA 时于底层自动注入结构化的 **`Harness^2` 个性化种子**（`Soul 人格 + L1 工具路由 + L2 画布配方`）——开箱即用，创建后随日常使用自然持续自演化。
 
 ---
 
@@ -40,13 +40,13 @@ UnApp 通过清爽的**分类角色选择器**让用户几秒钟即可创建称�
 
 ---
 
-## 3. 用户自演化叠加与一键恢复初始设定
+## 3. 创建后持续自演化叠加与按条精准遗忘
 
-角色预设是**高质量起点，而非僵化牢笼**：
+角色预设作为**新建 PA 时的初始 `Harness^2` 种子**，创建后将随日常使用自然持续自演化：
 
 - **自然优先级叠加**：角色初始种子账本条目（`provenance: "seed:<presetId>"`）优先级为 `40`，低于用户日常使用中通过 Shadow Replay 习得的自演化偏好（`provenance: "user-evolved"`，优先级 `60`），因此你的真实纠偏永远优先生效。
 - **按条精准遗忘**：通过 `forgetPaHarnessEntry` 可精准撤销任意单条自演化规则或初始基线规则，并从剩余生效条目确定性重建 `effectiveSpec`。
-- **编辑态一键恢复角色初始设定**：打开基于角色创建的 PA 的 **编辑当前助手** 弹窗时，可点击 **恢复该角色初始设定**（`POST /api/pas/:id/reset-preset`），确认后调用 `resetPaHarnessToPreset` 干净回滚 Soul、L1 与 L2 种子至该角色出厂基线，同时 **100% 保留该 PA 下的全部任务数据、日程与对话历史**。
+- **极简编辑态与按需新建**：编辑已有 PA 时仅聚焦调整头像、名称与日常偏好说明，界面清爽无冗余噪音；若希望体验一套全新的初始角色设定，直接新建一个 PA 即可。
 
 ---
 
@@ -67,5 +67,4 @@ UnApp 通过清爽的**分类角色选择器**让用户几秒钟即可创建称�
 | `/api/pas` | `GET` | 列出当前工作区作用域内所有已注入种子的 PA 记录。 |
 | `/api/pas` | `POST` | 按 `presetId` 及用户微调项（`name`、`role`、`avatar`、`soul`）调用 `seedPaFromPreset` 初始化 PA 种子并持久化至本地 SQLite。 |
 | `/api/pas/:id` | `GET` | 查询指定 PA 的 `PaSeedRecord` 与编译后的 `Harness^2` 提示词片段。 |
-| `/api/pas/:id/reset-preset` | `POST` | 调用 `resetPaHarnessToPreset` 将指定 PA 恢复至其初始角色基线（保留全部任务与日程）。 |
 | `/api/pas/:id` | `DELETE` | 删除已移除 PA 对应的持久化种子记录。 |

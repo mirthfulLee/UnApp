@@ -174,7 +174,6 @@ import {
   compilePaHarnessPromptFragment,
   loadPersistedPaSeedRecord,
   PaSecurityKernelError,
-  resetAndPersistPa,
   seedAndPersistPa,
   setActivePaSeedResolver,
 } from "./paPresets/index.ts";
@@ -2771,34 +2770,6 @@ export const privateBridge: Plugin = {
             presetId: seeded.record.presetId,
             record: seeded.record,
             compiled: seeded.compiled,
-          });
-        }
-
-        if (route.kind === "reset-preset" && req.method === "POST") {
-          const paId = decodeURIComponent(route.paId!);
-          const presetId =
-            typeof body.presetId === "string" && body.presetId.trim()
-              ? body.presetId.trim()
-              : undefined;
-          const resetProfile = body.resetProfile === true;
-          const locale =
-            typeof body.locale === "string" && body.locale.trim()
-              ? body.locale.trim()
-              : reqLang;
-
-          const resetRes = resetAndPersistPa(db, {
-            scopeId: bodyScopeId,
-            paId,
-            presetId,
-            resetProfile,
-            locale,
-          });
-          return send(res, {
-            ok: true,
-            paId: resetRes.record.paId,
-            presetId: resetRes.record.presetId,
-            record: resetRes.record,
-            compiled: resetRes.compiled,
           });
         }
 

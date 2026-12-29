@@ -95,16 +95,6 @@ export type PaPresetSubmitPayload = {
   preferenceSummary: string;
 };
 
-export type PaPresetResetPayload = {
-  paId: string;
-  presetId: string;
-  defaults: {
-    name: string;
-    avatar: PaAvatarId;
-    role: string;
-  };
-};
-
 export type RawPaPresetInput = {
   id?: string;
   presetId?: string;
@@ -552,20 +542,6 @@ export const PA_PRESET_UI_COPY = Object.freeze({
   saveCta: { en: "Save changes", zh: "保存修改" },
   cancelCta: { en: "Cancel", zh: "取消" },
   inboxCta: { en: "Team inbox", zh: "助手协作" },
-  resetToDefaultsCta: { en: "Reset to role defaults", zh: "恢复该角色初始设定" },
-  resetConfirmPrefix: {
-    en: "Restore name, avatar, and preference notes back to",
-    zh: "将名称、头像与偏好说明恢复为",
-  },
-  resetConfirmSuffix: {
-    en: "defaults?",
-    zh: "的初始设定？",
-  },
-  resetConfirmCta: { en: "Confirm reset", zh: "确认恢复" },
-  resetDoneNotice: {
-    en: "Restored role defaults. Click Save changes to apply.",
-    zh: "已恢复该角色的初始设定，点击「保存修改」即可生效。",
-  },
   deleteTrigger: { en: "Delete this assistant", zh: "删除当前助手" },
   deleteConfirmPrefix: { en: "Delete", zh: "确认删除" },
   deleteKeepCta: { en: "Keep", zh: "保留" },
@@ -1305,53 +1281,6 @@ export function buildSubmitPayload(
       presetId: state.isBlankCustom ? null : state.selectedPresetId,
       customized: isFormCustomizedFromPreset(state),
       preferenceSummary: validated.data.role,
-    },
-  };
-}
-
-export function buildResetToDefaultsPayload(opts: {
-  currentProfile: PaProfileWithPreset;
-  presetId: string;
-  presets: readonly PaPresetCard[];
-  profiles: readonly PaProfileWithPreset[];
-  lang?: Language;
-}): PaPresetResetPayload | null {
-  const preset = opts.presets.find((item) => item.id === opts.presetId);
-  if (!preset) return null;
-  const activeLang = opts.lang ?? getLanguage();
-  const nextName = uniquePresetName(
-    preset.name[activeLang],
-    opts.profiles,
-    opts.currentProfile.id,
-  );
-  return {
-    paId: opts.currentProfile.id,
-    presetId: preset.id,
-    defaults: {
-      name: nextName,
-      avatar: preset.avatar,
-      role: preset.defaultRole[activeLang],
-    },
-  };
-}
-
-export function applyResetToDefaults(
-  state: PaPresetFormState,
-  payload: PaPresetResetPayload,
-): PaPresetFormState {
-  return {
-    ...state,
-    selectedPresetId: payload.presetId,
-    isBlankCustom: false,
-    name: payload.defaults.name,
-    avatar: payload.defaults.avatar,
-    role: payload.defaults.role,
-    touchedFields: { name: false, avatar: false, role: false },
-    appliedDefaults: {
-      presetId: payload.presetId,
-      name: payload.defaults.name,
-      avatar: payload.defaults.avatar,
-      role: payload.defaults.role,
     },
   };
 }

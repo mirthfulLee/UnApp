@@ -24,7 +24,6 @@ import {
   recordPaCorrectionTrace,
   REPRESENTATIVE_PA_PRESETS,
   REPRESENTATIVE_PA_PRESET_IDS,
-  resetPaHarnessToPreset,
   resolveEffectiveChannelOrder,
   seedPaFromPreset,
   type RankablePlugin,
@@ -394,7 +393,7 @@ test("2. seedPaFromPreset initializes Soul + L1 + L2 + seed:<presetId> provenanc
   );
 });
 
-test("3. User Shadow Replay evolution overlays seed baseline with higher priority; forget & resetPaHarnessToPreset roll back cleanly", () => {
+test("3. User Shadow Replay evolution overlays seed baseline with higher priority; single-entry forget rolls back cleanly", () => {
   const store = new PaHarnessStore();
   const baseTime = Date.UTC(2026, 5, 1, 10, 0, 0);
 
@@ -518,25 +517,6 @@ test("3. User Shadow Replay evolution overlays seed baseline with higher priorit
   );
   assert.equal(afterForgetMatch.layoutOverride, "cards");
   assert.equal(afterForgetMatch.matchedRule?.priority, 40);
-
-  // One-click resetPaHarnessToPreset clears all evolved entries & traces while keeping custom profile name/avatar
-  const reset = resetPaHarnessToPreset("pa-trip-1", {
-    store,
-    now: baseTime + 300_000,
-  });
-  assert.equal(reset.harnessState.traces.length, 0);
-  assert.ok(reset.ledger.every((e) => e.provenance === "seed:trip-route-planner"));
-  assert.equal(reset.profile.name, "My Weekend Guide");
-  assert.equal(reset.profile.avatar, "pa-zen-sprout");
-
-  // Optional full profile reset restores preset's default name/avatar
-  const fullReset = resetPaHarnessToPreset("pa-trip-1", {
-    store,
-    resetProfile: true,
-    now: baseTime + 360_000,
-  });
-  assert.equal(fullReset.profile.name, "Trip Route Planner");
-  assert.equal(fullReset.profile.avatar, "pa-explorer-shiba");
 });
 
 test("4. Hard-locked security kernel cannot be downgraded by preset overrides or Harness evolution proposals", () => {
