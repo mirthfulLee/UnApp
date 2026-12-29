@@ -10,7 +10,10 @@ import {
   FilePenLine,
   GitPullRequest,
   Globe,
+  Hand,
   LoaderCircle,
+  Monitor,
+  OctagonX,
   Pause,
   Play,
   ShieldAlert,
@@ -19,6 +22,11 @@ import {
   XCircle,
 } from "lucide-react";
 import { local } from "../../i18n.ts";
+import {
+  controlComputerUseSession,
+  type ActionVerificationDto,
+  type ComputerUseSessionStatusDto,
+} from "../../computerUseClient.ts";
 import {
   controlTaskRun,
   decideTaskApproval,
@@ -366,6 +374,8 @@ export function ActionConfirmCardView({
   actionKind,
   riskLevel = "normal",
   confirmLabel,
+  previewFrameUrl: propPreviewFrameUrl,
+  targetElementLabel: propTargetElementLabel,
   onResolved,
 }: {
   proposalId: string;
@@ -375,6 +385,8 @@ export function ActionConfirmCardView({
   actionKind?: string;
   riskLevel?: "normal" | "high";
   confirmLabel?: string;
+  previewFrameUrl?: string;
+  targetElementLabel?: string;
   onResolved?: () => void;
 }) {
   const {
@@ -382,6 +394,7 @@ export function ActionConfirmCardView({
     recordApprovalReceipt,
     liveRuns,
     refreshLiveRuns,
+    refreshComputerUseSessions,
     notifyTaskRunsUpdated,
   } = useOpenUICanvas();
 
@@ -439,6 +452,15 @@ export function ActionConfirmCardView({
   const settledResult = savedReceipt?.result || liveProposal?.result;
 
   const badge = actionKindBadge(actionKind || liveProposal?.actionKind);
+  const rawFrameUrl =
+    liveProposal?.previewFrameUrl || propPreviewFrameUrl || "";
+  const safePreviewFrameUrl = rawFrameUrl.startsWith(
+    "/api/computer-use/screenshots/",
+  )
+    ? rawFrameUrl
+    : undefined;
+  const targetElementLabel =
+    liveProposal?.targetElementLabel || propTargetElementLabel;
 
   if (settledStatus === "approved") {
     const savedPath =
@@ -545,7 +567,9 @@ export function ActionConfirmCardView({
         ...(outcome.result ? { result: outcome.result } : {}),
       });
       await refreshLiveRuns();
+      await refreshComputerUseSessions();
       notifyTaskRunsUpdated();
+      window.dispatchEvent(new CustomEvent("unapp:computer-use-updated"));
       onResolved?.();
     } catch (err) {
       setErrorMsg(
@@ -581,6 +605,29 @@ export function ActionConfirmCardView({
         <h3 className="ouiActionTitle">{title}</h3>
         <p className="ouiActionSummary">{summary}</p>
       </div>
+
+      {safePreviewFrameUrl && (
+        <div className="ouiActionPreviewBox" data-action-preview-frame="">
+          <img
+            src={safePreviewFrameUrl}
+            alt={
+              targetElementLabel
+                ? local(
+                    `Target window preview: ${targetElementLabel}`,
+                    `目标窗口预览：${targetElementLabel}`,
+                  )
+                : local("Target window preview", "目标窗口预览")
+            }
+            className="ouiActionPreviewImg"
+          />
+          {targetElementLabel && (
+            <div className="ouiActionPreviewCaption">
+              <span>{local("Target control:", "将要操作：")}</span>
+              <strong>{targetElementLabel}</strong>
+            </div>
+          )}
+        </div>
+      )}
 
       {effectiveFields.length > 0 && (
         <div className="ouiActionFields">
@@ -675,6 +722,248 @@ export function ActionConfirmCardView({
           )}
         </button>
       </div>
+    </section>
+  );
+}
+
+function cuStatusLabel(
+  status: ComputerUseSessionStatusDto,
+  gateDetected?: "captcha" | "password" | null,
+): string {
+  if (status === "takeover" && gateDetected) {
+    return local("Human step needed", "需要人工验证");
+  }
+  switch (status) {
+    case "active":
+      return local("Active", "操控中");
+    case "takeover":
+      return local("Taken over", "我已接管");
+    case "paused":
+      return local("Paused", "已暂停");
+    case "waiting_approval":
+      return local("Needs confirmation", "待确认");
+    case "completed":
+      return local("Completed", "已完成");
+    case "stopped":
+      return local("Stopped", "已急停");
+  }
+}
+
+function cuVerificationLabel(v?: ActionVerificationDto): string | null {
+  switch (v) {
+    case "verified":
+      return local("Verified ✓", "已读回校验 ✓");
+    case "unverified_synthetic":
+      return local("Synthetic input", "已模拟输入");
+    case "unverified_mismatch":
+      return local("Read-back mismatch", "读回值不一致");
+    case "unverified_noop":
+      return local("No change detected", "未检测到状态变更");
+    default:
+      return null;
+  }
+}
+
+export function ComputerUseViewportView({
+  sessionId,
+  appName,
+  windowTitle: propWindowTitle,
+  status: propStatus,
+  lastAction: propLastAction,
+  verification: propVerification,
+  frameUrl: propFrameUrl,
+  note: propNote,
+}: {
+  sessionId: string;
+  appName: string;
+  windowTitle?: string;
+  status?: ComputerUseSessionStatusDto;
+  lastAction?: string;
+  verification?: ActionVerificationDto;
+  frameUrl?: string;
+  note?: string;
+}) {
+  const {
+    computerUseSessions,
+    refreshComputerUseSessions,
+    refreshLiveRuns,
+    notifyTaskRunsUpdated,
+  } = useOpenUICanvas();
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [localOverride, setLocalOverride] = useState<{
+    status?: ComputerUseSessionStatusDto;
+    frameUrl?: string;
+    note?: string;
+  } | null>(null);
+
+  const liveSession = useMemo(
+    () => computerUseSessions.find((s) => s.sessionId === sessionId),
+    [computerUseSessions, sessionId],
+  );
+
+  const effectiveApp = liveSession?.appName || appName;
+  const effectiveWindowTitle = liveSession?.windowTitle || propWindowTitle;
+  const effectiveStatus: ComputerUseSessionStatusDto =
+    liveSession?.status || localOverride?.status || propStatus || "active";
+  const effectiveLastAction = liveSession?.lastAction || propLastAction;
+  const effectiveVerification = liveSession?.verification || propVerification;
+  const effectiveNote =
+    liveSession?.note ?? localOverride?.note ?? propNote ?? undefined;
+  const rawFrame =
+    liveSession?.frameUrl || localOverride?.frameUrl || propFrameUrl || "";
+  const safeFrameUrl = rawFrame.startsWith("/api/computer-use/screenshots/")
+    ? rawFrame
+    : undefined;
+
+  const canTakeOver =
+    effectiveStatus === "active" ||
+    effectiveStatus === "paused" ||
+    effectiveStatus === "waiting_approval";
+  const canResume =
+    effectiveStatus === "takeover" || effectiveStatus === "paused";
+  const canStop =
+    effectiveStatus !== "completed" && effectiveStatus !== "stopped";
+
+  const handleControl = async (
+    action: "takeover" | "resume" | "emergency_stop",
+  ) => {
+    if (busyAction) return;
+    setBusyAction(action);
+    setErrorMsg("");
+    try {
+      const res = await controlComputerUseSession(sessionId, action);
+      setLocalOverride({
+        status: res.session.status,
+        frameUrl: res.frame?.url || res.session.frameUrl,
+        note: res.session.note,
+      });
+      await refreshComputerUseSessions();
+      await refreshLiveRuns();
+      notifyTaskRunsUpdated();
+      window.dispatchEvent(new CustomEvent("unapp:computer-use-updated"));
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : local(
+              "Could not update Computer Use session.",
+              "更新电脑操控会话失败。",
+            ),
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const verLabel = cuVerificationLabel(effectiveVerification);
+
+  return (
+    <section
+      className={`ouiComputerUseViewport status-${effectiveStatus}`}
+      data-computer-use-viewport={sessionId}
+      data-cu-status={effectiveStatus}
+    >
+      <div className="ouiCuHeader">
+        <div className="ouiCuAppMeta">
+          <span className="ouiCuAppIcon" aria-hidden="true">
+            <Monitor size={15} />
+          </span>
+          <div className="ouiCuAppTitles">
+            <div className="ouiCuTitleRow">
+              <strong className="ouiCuAppName">{effectiveApp}</strong>
+              <span
+                className={`ouiCuStatusPill status-${effectiveStatus}`}
+                data-cu-status-badge=""
+              >
+                {cuStatusLabel(effectiveStatus, liveSession?.gateDetected)}
+              </span>
+            </div>
+            {effectiveWindowTitle && (
+              <small className="ouiCuWindowTitle">{effectiveWindowTitle}</small>
+            )}
+          </div>
+        </div>
+
+        <div className="ouiCuControls">
+          {canTakeOver && (
+            <button
+              type="button"
+              className="ouiBtn secondary ouiBtnSm"
+              disabled={busyAction !== null}
+              data-cu-action="takeover"
+              onClick={() => void handleControl("takeover")}
+            >
+              <Hand size={13} />
+              {local("Take over", "我来接管")}
+            </button>
+          )}
+          {canResume && (
+            <button
+              type="button"
+              className="ouiBtn primary ouiBtnSm"
+              disabled={busyAction !== null}
+              data-cu-action="resume"
+              onClick={() => void handleControl("resume")}
+            >
+              <Play size={13} />
+              {local("Resume", "交回继续")}
+            </button>
+          )}
+          {canStop && (
+            <button
+              type="button"
+              className="ouiBtn ghost ouiBtnSm ouiCuStopBtn"
+              disabled={busyAction !== null}
+              data-cu-action="stop"
+              onClick={() => void handleControl("emergency_stop")}
+            >
+              <OctagonX size={13} />
+              {local("Stop", "停止")}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {safeFrameUrl && (
+        <div className="ouiCuFrameBox" data-cu-frame-box="">
+          <img
+            src={safeFrameUrl}
+            alt={local(
+              `${effectiveApp} live window preview`,
+              `${effectiveApp} 实时窗口预览`,
+            )}
+            className="ouiCuFrameImg"
+          />
+        </div>
+      )}
+
+      {(effectiveLastAction || verLabel) && (
+        <div className="ouiCuActionRow">
+          {effectiveLastAction && (
+            <span className="ouiCuLastAction" data-cu-last-action="">
+              {effectiveLastAction}
+            </span>
+          )}
+          {verLabel && (
+            <span
+              className={`ouiCuVerificationBadge v-${effectiveVerification}`}
+              data-cu-verification={effectiveVerification}
+            >
+              {verLabel}
+            </span>
+          )}
+        </div>
+      )}
+
+      {effectiveNote && <p className="ouiCuNote">{effectiveNote}</p>}
+
+      {errorMsg && (
+        <p className="ouiActionError" role="alert">
+          <AlertTriangle size={14} />
+          <span>{errorMsg}</span>
+        </p>
+      )}
     </section>
   );
 }

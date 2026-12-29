@@ -80,12 +80,14 @@ export type ShareSnapshotPayload = {
 const SENSITIVE_PATH_RE =
   /(?:file:\/\/[^\s"'<>|;,)}\]]+|\/(?:Users|home|private\/var|var\/folders|Volumes|root|etc|tmp)\/[^\s"'<>|;,)}\]]+|[A-Za-z]:\\[^\s"'<>|;,)}\]]+)/gi;
 const LOCAL_MEDIA_PROXY_RE = /\/api\/media\/image\?[^\s"'<>|;,)}\]]+/gi;
+const COMPUTER_USE_SCREENSHOT_RE =
+  /\/api\/computer-use\/screenshots\/[^\s"'<>|;,)}\]]+/gi;
 const SENSITIVE_TOKEN_RE =
-  /(?:\bBearer\s+[A-Za-z0-9._~+/=-]{8,}|\b(?:sk|pk|rk|ghp|gho|ghu|ghs|glpat|xox[baprs])-[A-Za-z0-9_-]{8,}|\bghp_[A-Za-z0-9]{10,}|\bprop_[A-Za-z0-9_-]{8,}|\b(?:api[_-]?key|access[_-]?token|secret|cookie|authorization)\s*[:=]\s*\S+|\b(?:javascript|vbscript):[^\s"'<>|;,)}\]]+)/gi;
+  /(?:\bBearer\s+[A-Za-z0-9._~+/=-]{8,}|\b(?:sk|pk|rk|ghp|gho|ghu|ghs|glpat|xox[baprs])-[A-Za-z0-9_-]{8,}|\bghp_[A-Za-z0-9]{10,}|\bprop_[A-Za-z0-9_-]{8,}|\bcu_(?:sess|frame)_[A-Za-z0-9_-]{4,}|\b(?:api[_-]?key|access[_-]?token|secret|cookie|authorization)\s*[:=]\s*\S+|\b(?:javascript|vbscript):[^\s"'<>|;,)}\]]+)/gi;
 
 /**
- * Strips any local filesystem paths, local media proxy paths, auth tokens, cookies, or secrets from
- * arbitrary text before embedding into a shareable HTML snapshot.
+ * Strips any local filesystem paths, local media proxy paths, Computer Use screenshot URLs/session IDs,
+ * auth tokens, cookies, or secrets from arbitrary text before embedding into a shareable HTML snapshot.
  */
 export function scrubSensitiveText(raw: unknown): string {
   if (raw === null || raw === undefined) return "";
@@ -93,6 +95,7 @@ export function scrubSensitiveText(raw: unknown): string {
   return str
     .replace(SENSITIVE_PATH_RE, "[redacted]")
     .replace(LOCAL_MEDIA_PROXY_RE, "[offline-art-cover]")
+    .replace(COMPUTER_USE_SCREENSHOT_RE, "[window-capture-omitted]")
     .replace(SENSITIVE_TOKEN_RE, "[redacted]")
     .trim();
 }
@@ -1046,6 +1049,43 @@ function buildCanvasPayload(
             category: statusLabel,
             done: receipt?.status === "approved",
             summary: scrubSensitiveText(receipt?.summary || p.summary || ""),
+            fields: cleanFields,
+          });
+        } else if (el.typeName === "ComputerUseViewport") {
+          // Strip private window screenshot URLs & session IDs completely for share snapshot privacy!
+          const appName =
+            scrubSensitiveText(p.appName) ||
+            (lang === "zh" ? "桌面应用" : "Desktop App");
+          const privacyReceipt =
+            lang === "zh"
+              ? "已通过电脑操控完成 · 窗口画面已脱敏隐藏"
+              : "Completed via Computer Use · Window capture omitted for privacy";
+          const cleanFields: ShareFieldEntry[] = [
+            {
+              label: lang === "zh" ? "应用" : "Application",
+              value: appName,
+            },
+            ...(typeof p.lastAction === "string" && p.lastAction.trim()
+              ? [
+                  {
+                    label: lang === "zh" ? "最近操作" : "Last action",
+                    value: scrubSensitiveText(p.lastAction),
+                  },
+                ]
+              : []),
+            {
+              label: lang === "zh" ? "隐私保护" : "Privacy",
+              value: privacyReceipt,
+            },
+          ];
+          items.push({
+            id: `computer-use-receipt-${items.length + 1}`,
+            title: `${appName} · ${lang === "zh" ? "电脑操控回执" : "Computer Use Receipt"}`,
+            badge:
+              lang === "zh" ? "画面已脱敏" : "Capture omitted",
+            category: lang === "zh" ? "电脑操控" : "Computer Use",
+            done: p.status === "completed",
+            summary: privacyReceipt,
             fields: cleanFields,
           });
         } else if (el.typeName === "Markdown" || el.typeName === "Callout") {

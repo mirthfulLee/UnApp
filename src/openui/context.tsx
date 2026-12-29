@@ -30,6 +30,10 @@ import {
   type ApprovalReceipt,
   type TaskRunSnapshotDto,
 } from "../taskRunnerClient.ts";
+import {
+  fetchComputerUseSessions,
+  type ComputerUseSessionDto,
+} from "../computerUseClient.ts";
 import type { UnAppCanvasMood } from "./spec.ts";
 
 export interface OpenUIDrilldownSpec {
@@ -109,6 +113,8 @@ export interface OpenUICanvasContextValue {
   liveRuns: TaskRunSnapshotDto[];
   refreshLiveRuns: () => Promise<void>;
   notifyTaskRunsUpdated: () => void;
+  computerUseSessions: ComputerUseSessionDto[];
+  refreshComputerUseSessions: () => Promise<void>;
   // Follow-up assistant dispatch
   dispatchToAssistant: (prompt: string, context?: Record<string, unknown>) => void;
 }
@@ -168,6 +174,9 @@ export function OpenUICanvasProvider({
     () => (persistedState?.__approvals ? structuredClone(persistedState.__approvals) : {}),
   );
   const [liveRuns, setLiveRuns] = useState<TaskRunSnapshotDto[]>([]);
+  const [computerUseSessions, setComputerUseSessions] = useState<
+    ComputerUseSessionDto[]
+  >([]);
 
   // Sync external persistedState changes (e.g. switching tasks or history checkpoint preview)
   useEffect(() => {
@@ -194,9 +203,31 @@ export function OpenUICanvasProvider({
     }
   }, [taskId]);
 
+  const refreshComputerUseSessions = useCallback(async () => {
+    try {
+      const list = await fetchComputerUseSessions(
+        taskId ? { taskId } : undefined,
+      );
+      setComputerUseSessions(list);
+    } catch {
+      /* ignore hydration error on offline / preview */
+    }
+  }, [taskId]);
+
   useEffect(() => {
     void refreshLiveRuns();
-  }, [refreshLiveRuns]);
+    void refreshComputerUseSessions();
+  }, [refreshLiveRuns, refreshComputerUseSessions]);
+
+  useEffect(() => {
+    const onGlobalRefresh = () => {
+      void refreshLiveRuns();
+      void refreshComputerUseSessions();
+    };
+    window.addEventListener("unapp:computer-use-updated", onGlobalRefresh);
+    return () =>
+      window.removeEventListener("unapp:computer-use-updated", onGlobalRefresh);
+  }, [refreshLiveRuns, refreshComputerUseSessions]);
 
   const notifyTaskRunsUpdated = useCallback(() => {
     onTaskRunsUpdatedRef.current?.();
@@ -469,6 +500,8 @@ export function OpenUICanvasProvider({
       liveRuns,
       refreshLiveRuns,
       notifyTaskRunsUpdated,
+      computerUseSessions,
+      refreshComputerUseSessions,
       dispatchToAssistant,
     }),
     [
@@ -502,6 +535,8 @@ export function OpenUICanvasProvider({
       liveRuns,
       refreshLiveRuns,
       notifyTaskRunsUpdated,
+      computerUseSessions,
+      refreshComputerUseSessions,
       dispatchToAssistant,
     ],
   );

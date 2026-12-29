@@ -51,6 +51,9 @@ export interface PendingApprovalProposalDto {
   expiresAt: string;
   status: "pending" | "approved" | "rejected" | "expired" | "failed";
   stepId?: string;
+  previewFrameUrl?: string;
+  targetElementLabel?: string;
+  sessionId?: string;
   decisionSummary?: string;
   result?: Record<string, unknown>;
   error?: string;

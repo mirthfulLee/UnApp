@@ -100,6 +100,45 @@ export function extractTaskApprovalProposalId(url?: string): string | null {
   return m ? m[1] : null;
 }
 
+const COMPUTER_USE_SESSION_CONTROL_RE =
+  /^\/api\/computer-use\/sessions\/([a-zA-Z0-9_.:-]{4,80})\/control$/;
+const COMPUTER_USE_SCREENSHOT_RE =
+  /^\/api\/computer-use\/screenshots\/(cu_frame_[a-zA-Z0-9_-]{6,64})$/;
+
+const COMPUTER_USE_STATIC_PATHS = new Set([
+  "/api/computer-use/permissions",
+  "/api/computer-use/permissions/open",
+  "/api/computer-use/windows",
+  "/api/computer-use/inspect",
+  "/api/computer-use/capture",
+  "/api/computer-use/act",
+  "/api/computer-use/sessions",
+  "/api/computer-use/emergency-stop",
+]);
+
+export function isComputerUseApiUrl(url?: string): boolean {
+  if (!url || url.length > 512) return false;
+  const [path, query] = url.split("?");
+  if (COMPUTER_USE_STATIC_PATHS.has(path)) {
+    return !query || /^[a-zA-Z0-9_=%&.:-]+$/.test(query);
+  }
+  if (COMPUTER_USE_SESSION_CONTROL_RE.test(path)) return !query;
+  if (COMPUTER_USE_SCREENSHOT_RE.test(path)) return !query;
+  return false;
+}
+
+export function extractComputerUseSessionId(url?: string): string | null {
+  if (!url) return null;
+  const m = url.split("?")[0].match(COMPUTER_USE_SESSION_CONTROL_RE);
+  return m ? m[1] : null;
+}
+
+export function extractComputerUseFrameId(url?: string): string | null {
+  if (!url) return null;
+  const m = url.split("?")[0].match(COMPUTER_USE_SCREENSHOT_RE);
+  return m ? m[1] : null;
+}
+
 export const isAgentModelsUrl = (url?: string): boolean => {
   if (!url || url.length > 256) return false;
   const [path, query] = url.split("?");
@@ -181,7 +220,8 @@ export function isDesktopHostOnlyApiUrl(
     path === "/api/plugins/update" ||
     path === "/api/auth/login" ||
     path === "/api/auth/logout" ||
-    path === "/api/auth/vault/clear"
+    path === "/api/auth/vault/clear" ||
+    path === "/api/computer-use/permissions/open"
   ) {
     return true;
   }
@@ -481,6 +521,53 @@ export function allowedTasksApi(
       TASK_APPROVAL_DECIDE_RE.test(path))
   ) {
     return sameOriginJsonPost(req.headers, maxWorkspaceBytes, env, opts);
+  }
+  return false;
+}
+
+export function allowedComputerUseApi(
+  req: Pick<IncomingMessage, "url" | "method" | "headers">,
+  env: NodeJS.ProcessEnv = process.env,
+  opts?: HttpGuardOptions,
+): boolean {
+  if (
+    !isComputerUseApiUrl(req.url) ||
+    !isAllowedRequestHost(req.headers.host, env, opts)
+  ) {
+    return false;
+  }
+  const path = req.url!.split("?")[0];
+  if (COMPUTER_USE_SCREENSHOT_RE.test(path) && req.method === "GET") {
+    if (opts?.isBearerAuth) return true;
+    if (
+      req.headers.origin &&
+      !isAllowedRequestOrigin(req.headers.origin, req.headers.host, env, opts)
+    ) {
+      return false;
+    }
+    return (
+      req.headers["sec-fetch-site"] === "same-origin" ||
+      req.headers["x-personal-agent"] === "1"
+    );
+  }
+  if (
+    req.method === "GET" &&
+    (path === "/api/computer-use/permissions" ||
+      path === "/api/computer-use/windows" ||
+      path === "/api/computer-use/sessions")
+  ) {
+    return sameOriginReadGuard(req.headers, env, opts);
+  }
+  if (
+    req.method === "POST" &&
+    (path === "/api/computer-use/permissions/open" ||
+      path === "/api/computer-use/inspect" ||
+      path === "/api/computer-use/capture" ||
+      path === "/api/computer-use/act" ||
+      path === "/api/computer-use/emergency-stop" ||
+      COMPUTER_USE_SESSION_CONTROL_RE.test(path))
+  ) {
+    return sameOriginJsonPost(req.headers, maxBytes, env, opts);
   }
   return false;
 }

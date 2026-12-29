@@ -1858,6 +1858,218 @@
   overflow-wrap: anywhere;
 }
 
+.ouiActionPreviewBox {
+  border: 1px solid var(--oui-line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--oui-surface);
+  display: grid;
+}
+
+.ouiActionPreviewImg {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  object-fit: contain;
+  background: #0f172a;
+}
+
+.ouiActionPreviewCaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  font-size: 12px;
+  color: var(--oui-sub);
+  border-top: 1px solid var(--oui-line);
+}
+
+.ouiActionPreviewCaption strong {
+  color: var(--oui-ink);
+}
+
+/* Layer 4 · ComputerUseViewport */
+.ouiComputerUseViewport {
+  border: 1px solid var(--oui-line);
+  border-radius: 14px;
+  background: var(--oui-surface);
+  padding: 14px 16px;
+  display: grid;
+  gap: 11px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.ouiComputerUseViewport.status-active {
+  border-color: color-mix(in srgb, var(--oui-accent) 44%, var(--oui-line));
+}
+
+.ouiComputerUseViewport.status-takeover,
+.ouiComputerUseViewport.status-waiting_approval {
+  border-color: color-mix(in srgb, #d97706 45%, var(--oui-line));
+}
+
+.ouiComputerUseViewport.status-stopped {
+  border-color: color-mix(in srgb, #dc2626 38%, var(--oui-line));
+}
+
+.ouiCuHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ouiCuAppMeta {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.ouiCuAppIcon {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--oui-accent-soft);
+  color: var(--oui-accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.ouiCuAppTitles {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ouiCuTitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.ouiCuAppName {
+  font-size: 14.5px;
+  color: var(--oui-ink);
+}
+
+.ouiCuWindowTitle {
+  font-size: 12px;
+  color: var(--oui-sub);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.ouiCuStatusPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--oui-surface-alt);
+  color: var(--oui-sub);
+}
+
+.ouiCuStatusPill.status-active {
+  background: var(--oui-accent-soft);
+  color: var(--oui-accent);
+}
+
+.ouiCuStatusPill.status-takeover,
+.ouiCuStatusPill.status-waiting_approval {
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+}
+
+.ouiCuStatusPill.status-completed {
+  background: rgba(22, 163, 74, 0.14);
+  color: #15803d;
+}
+
+.ouiCuStatusPill.status-stopped {
+  background: rgba(220, 38, 38, 0.14);
+  color: #b91c1c;
+}
+
+.ouiCuControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ouiCuStopBtn {
+  color: #b91c1c;
+}
+
+.ouiCuFrameBox {
+  border: 1px solid var(--oui-line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #0f172a;
+  max-width: 100%;
+}
+
+.ouiCuFrameImg {
+  display: block;
+  width: 100%;
+  max-height: 260px;
+  object-fit: contain;
+}
+
+.ouiCuActionRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.ouiCuLastAction {
+  color: var(--oui-ink);
+  font-weight: 500;
+  word-break: break-word;
+}
+
+.ouiCuVerificationBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--oui-surface-alt);
+  color: var(--oui-sub);
+}
+
+.ouiCuVerificationBadge.v-verified {
+  background: rgba(22, 163, 74, 0.14);
+  color: #15803d;
+}
+
+.ouiCuVerificationBadge.v-unverified_mismatch,
+.ouiCuVerificationBadge.v-unverified_noop {
+  background: rgba(245, 158, 11, 0.15);
+  color: #b45309;
+}
+
+.ouiCuNote {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--oui-sub);
+  line-height: 1.5;
+}
+
 /* Mobile Responsive (390x844 — zero horizontal overflow) */
 @media (max-width: 640px) {
   .ouiActionButtons {

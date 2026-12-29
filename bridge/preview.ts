@@ -26,10 +26,18 @@ import { classifyMultiTurnEvolution } from "../src/pappEvolution.ts";
 import { reflectionInput } from "../src/reflection.ts";
 import { BridgeError } from "./codex.ts";
 import { BridgeConcurrencyScheduler } from "./concurrencyScheduler.ts";
+import { registerExecutionPolicyClassifier } from "./executionPolicy.ts";
 import {
+  registerHostActionDriver,
   TaskExecutionRegistry,
   TaskRunnerError,
 } from "./taskRunner.ts";
+import {
+  classifyComputerUseAction,
+  ComputerUseController,
+  type ComputerUseActionType,
+  type ComputerUseSessionControlAction,
+} from "./computerUse/index.ts";
 import { disposeAllCodexSessions, evictCodexSession } from "./codexAppServer.ts";
 import { disposeAllAcpSessions, evictAcpSession } from "./acp.ts";
 import { smartTruncate } from "../src/smartTruncate.ts";
@@ -70,6 +78,7 @@ import {
   allowedAgentUsage,
   allowedAuth,
   allowedCompanion,
+  allowedComputerUseApi,
   allowedPlugins,
   allowedRuntimeSettings,
   allowedTasksApi,
@@ -77,12 +86,15 @@ import {
   applyCompanionCorsHeaders,
   beginSse,
   extractCompanionDeviceIdFromUrl,
+  extractComputerUseFrameId,
+  extractComputerUseSessionId,
   extractTaskApprovalProposalId,
   extractTaskRunControlId,
   isAgentModelsUrl,
   isAgentUsageUrl,
   isAuthUrl,
   isCompanionUrl,
+  isComputerUseApiUrl,
   isCrossOriginRequest,
   isDesktopHostOnlyApiUrl,
   isMediaImageUrl,
@@ -108,6 +120,7 @@ import {
   RuntimeConfigError,
   effectiveAllowedLocalDirs,
   effectiveLocalFilesRoot,
+  readComputerUseConfig,
   readExecutionPolicyConfig,
   readMobileCompanionConfig,
   readRuntimeConfig,
@@ -575,6 +588,7 @@ async function buildRuntimeSettingsResponse(
       source: effRoot.source,
     },
     executionPolicy: readExecutionPolicyConfig(env),
+    computerUse: readComputerUseConfig(env),
     isRemoteCompanion: Boolean(opts?.isRemoteCompanion),
     accessSecurity: {
       mode: isAccessAuthRequired(env) ? ("token" as const) : ("loopback" as const),
@@ -791,6 +805,17 @@ export const privateBridge: Plugin = {
     const activeControllers = new Set<AbortController>();
     const scheduler = new BridgeConcurrencyScheduler();
     const taskRegistry = new TaskExecutionRegistry({ scheduler });
+    const computerUseController = new ComputerUseController({
+      getConfig: () => readComputerUseConfig(process.env),
+      taskRegistry,
+    });
+    const unregisterCuPolicy = registerExecutionPolicyClassifier((req) =>
+      classifyComputerUseAction(req, readComputerUseConfig(process.env)),
+    );
+    const unregisterCuDriver = registerHostActionDriver(
+      "computer_use.",
+      computerUseController.createHostActionDriver(),
+    );
     const distIndexPath = resolve(
       server.config.root,
       server.config.build.outDir,
@@ -800,6 +825,9 @@ export const privateBridge: Plugin = {
     server.httpServer?.once("close", () => {
       for (const c of activeControllers) c.abort();
       activeControllers.clear();
+      unregisterCuPolicy();
+      unregisterCuDriver();
+      computerUseController.dispose();
       taskRegistry.dispose();
       void disposeAllCodexSessions();
       void disposeAllAcpSessions();
@@ -888,6 +916,29 @@ export const privateBridge: Plugin = {
             env: process.env,
             signal: controller.signal,
           });
+          if (
+            outcome.proposal.family === "computer_use" &&
+            outcome.proposal.sessionId
+          ) {
+            const curSess = computerUseController.getSession(
+              outcome.proposal.sessionId,
+            );
+            if (curSess) {
+              computerUseController.ensureSession({
+                sessionId: curSess.sessionId,
+                taskId: curSess.taskId,
+                runId: outcome.run.runId,
+                appName: curSess.appName,
+                status:
+                  decision === "reject"
+                    ? "paused"
+                    : outcome.run.status === "completed"
+                      ? "completed"
+                      : "active",
+                note: outcome.proposal.decisionSummary,
+              });
+            }
+          }
           return send(res, {
             ok: true,
             proposal: outcome.proposal,
@@ -916,6 +967,31 @@ export const privateBridge: Plugin = {
           const summary =
             typeof body.summary === "string" ? body.summary.trim() : undefined;
 
+          // Enrich computer_use.* proposals with latest window preview thumbnail if available
+          if (toolName.startsWith("computer_use.")) {
+            const sid =
+              typeof args.sessionId === "string" ? args.sessionId.trim() : "";
+            const appArg =
+              typeof args.app === "string"
+                ? args.app
+                : typeof args.appName === "string"
+                  ? args.appName
+                  : "";
+            const matchedSess =
+              (sid ? computerUseController.getSession(sid) : undefined) ??
+              (appArg
+                ? computerUseController
+                    .listSessions({ taskId })
+                    .find((s) => s.appName.toLowerCase() === appArg.toLowerCase())
+                : undefined);
+            if (matchedSess?.frameUrl && !args.previewFrameUrl) {
+              args.previewFrameUrl = matchedSess.frameUrl;
+            }
+            if (matchedSess?.sessionId && !args.sessionId) {
+              args.sessionId = matchedSess.sessionId;
+            }
+          }
+
           const mutationResult = await taskRegistry.submitMutation({
             taskId,
             runId,
@@ -930,6 +1006,21 @@ export const privateBridge: Plugin = {
             env: process.env,
             signal: controller.signal,
           });
+          if (
+            mutationResult.status === "requires_approval" &&
+            toolName.startsWith("computer_use.") &&
+            typeof args.sessionId === "string" &&
+            args.sessionId.trim()
+          ) {
+            computerUseController.ensureSession({
+              sessionId: args.sessionId.trim(),
+              taskId,
+              runId: mutationResult.run.runId,
+              appName: String(args.app ?? args.appName ?? "Desktop"),
+              status: "waiting_approval",
+              note: mutationResult.proposal.summary,
+            });
+          }
           return send(res, { ok: true, ...mutationResult });
         }
 
@@ -954,6 +1045,267 @@ export const privateBridge: Plugin = {
               err instanceof SyntaxError
                 ? "Invalid JSON body."
                 : "Invalid task runner request.",
+          },
+          400,
+        );
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    async function handleComputerUseRoute(
+      req: IncomingMessage,
+      res: ServerResponse,
+      opts?: { isRemoteCompanion?: boolean; httpOpts?: HttpGuardOptions },
+    ) {
+      if (
+        !remoteAllowed(req, opts?.isRemoteCompanion) ||
+        !allowedComputerUseApi(req, process.env, opts?.httpOpts)
+      ) {
+        return send(res, { error: "input" }, 403);
+      }
+      if (
+        !opts?.isRemoteCompanion &&
+        isAccessAuthRequired() &&
+        !accessAuth.isAuthenticated(req)
+      ) {
+        return send(res, { error: "unauthorized", authRequired: true }, 401);
+      }
+      res.setHeader("X-Unapp-Usage", "none");
+
+      const frameId = extractComputerUseFrameId(req.url);
+      if (frameId && req.method === "GET") {
+        const frame = computerUseController.getScreenshotStore().get(frameId);
+        if (!frame) {
+          return send(res, { ok: false, error: "not_found" }, 404);
+        }
+        res.writeHead(200, {
+          "Content-Type": frame.mimeType,
+          "Content-Length": String(frame.buffer.byteLength),
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+        });
+        res.end(frame.buffer);
+        return;
+      }
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15_000);
+      timeout.unref?.();
+      res.once("close", () => controller.abort());
+
+      try {
+        const parsedUrl = new URL(req.url!, "http://127.0.0.1:4217");
+        const pathname = parsedUrl.pathname;
+
+        if (pathname === "/api/computer-use/permissions" && req.method === "GET") {
+          const permissions = await computerUseController.checkPermissions();
+          return send(res, {
+            ok: true,
+            permissions,
+            config: readComputerUseConfig(process.env),
+          });
+        }
+
+        if (pathname === "/api/computer-use/windows" && req.method === "GET") {
+          const app = parsedUrl.searchParams.get("app")?.trim() || undefined;
+          const windows = await computerUseController.listWindows({
+            app,
+            signal: controller.signal,
+          });
+          return send(res, { ok: true, windows });
+        }
+
+        if (pathname === "/api/computer-use/sessions" && req.method === "GET") {
+          const taskId = parsedUrl.searchParams.get("taskId")?.trim() || undefined;
+          const activeOnly = parsedUrl.searchParams.get("activeOnly") === "1";
+          const sessions = computerUseController.listSessions({
+            taskId,
+            activeOnly,
+          });
+          return send(res, { ok: true, sessions });
+        }
+
+        const raw = await readBody(req, maxBytes);
+        const body = raw.trim() ? (JSON.parse(raw) as Record<string, unknown>) : {};
+
+        if (
+          pathname === "/api/computer-use/permissions/open" &&
+          req.method === "POST"
+        ) {
+          const target =
+            body.target === "screenRecording"
+              ? "screenRecording"
+              : "accessibility";
+          const result = await computerUseController.openPermissionSettings(target);
+          return send(res, { ok: true, ...result });
+        }
+
+        if (pathname === "/api/computer-use/inspect" && req.method === "POST") {
+          const inspected = await computerUseController.inspectWindow({
+            app: typeof body.app === "string" ? body.app : undefined,
+            windowId: typeof body.windowId === "string" ? body.windowId : undefined,
+            windowIndex:
+              typeof body.windowIndex === "number" ? body.windowIndex : undefined,
+            maxElements:
+              typeof body.maxElements === "number" ? body.maxElements : undefined,
+            sessionId:
+              typeof body.sessionId === "string" ? body.sessionId : undefined,
+            taskId: typeof body.taskId === "string" ? body.taskId : undefined,
+            runId: typeof body.runId === "string" ? body.runId : undefined,
+            capturePreview: body.capturePreview !== false,
+            signal: controller.signal,
+          });
+          return send(res, { ok: true, ...inspected });
+        }
+
+        if (pathname === "/api/computer-use/capture" && req.method === "POST") {
+          const captured = await computerUseController.captureWindow({
+            app: typeof body.app === "string" ? body.app : undefined,
+            windowId: typeof body.windowId === "string" ? body.windowId : undefined,
+            windowIndex:
+              typeof body.windowIndex === "number" ? body.windowIndex : undefined,
+            sessionId:
+              typeof body.sessionId === "string" ? body.sessionId : undefined,
+            taskId: typeof body.taskId === "string" ? body.taskId : undefined,
+            runId: typeof body.runId === "string" ? body.runId : undefined,
+            signal: controller.signal,
+          });
+          return send(res, { ok: true, ...captured });
+        }
+
+        if (pathname === "/api/computer-use/act" && req.method === "POST") {
+          const action = (
+            typeof body.action === "string" ? body.action.trim() : ""
+          ) as ComputerUseActionType;
+          const validActions = new Set([
+            "click_element",
+            "set_value",
+            "scroll",
+            "press_key",
+            "hotkey",
+            "type_text",
+            "click_xy",
+            "activate_window",
+          ]);
+          if (!validActions.has(action)) {
+            return send(
+              res,
+              { ok: false, error: "invalid_input", detail: "Invalid Computer Use action." },
+              400,
+            );
+          }
+          const taskId =
+            typeof body.taskId === "string" && body.taskId.trim()
+              ? body.taskId.trim()
+              : "default";
+          const toolName = `computer_use.${action}`;
+          const args = { ...body, action, taskId };
+          // Route through unified TaskExecutionRegistry 3-tier execution policy!
+          const mut = await taskRegistry.submitMutation({
+            taskId,
+            runId: typeof body.runId === "string" ? body.runId : undefined,
+            toolName,
+            args,
+            title: typeof body.title === "string" ? body.title : undefined,
+            summary: typeof body.summary === "string" ? body.summary : undefined,
+            originContext: {
+              authenticated: true,
+              isRemoteCompanion: Boolean(opts?.isRemoteCompanion),
+            },
+            env: process.env,
+            signal: controller.signal,
+          });
+          if (mut.status === "requires_approval") {
+            const sid =
+              typeof body.sessionId === "string" && body.sessionId.trim()
+                ? body.sessionId.trim()
+                : undefined;
+            const sess = computerUseController.ensureSession({
+              sessionId: sid,
+              taskId,
+              runId: mut.run.runId,
+              appName: String(body.app ?? body.appName ?? "Desktop"),
+              windowId:
+                typeof body.windowId === "string" ? body.windowId : undefined,
+              status: "waiting_approval",
+              note: mut.proposal.summary,
+            });
+            return send(res, {
+              ok: true,
+              status: "requires_approval",
+              tier: 2,
+              proposal: {
+                ...mut.proposal,
+                ...(sess.frameUrl && !mut.proposal.previewFrameUrl
+                  ? { previewFrameUrl: sess.frameUrl }
+                  : {}),
+                sessionId: sess.sessionId,
+              },
+              run: mut.run,
+              session: sess,
+            });
+          }
+          return send(res, { ok: true, ...mut });
+        }
+
+        if (
+          pathname === "/api/computer-use/emergency-stop" &&
+          req.method === "POST"
+        ) {
+          const stopped = await computerUseController.emergencyStopAll();
+          return send(res, { ok: true, ...stopped });
+        }
+
+        const sessionId = extractComputerUseSessionId(req.url);
+        if (sessionId && req.method === "POST") {
+          const action = body.action as ComputerUseSessionControlAction;
+          if (
+            action !== "pause" &&
+            action !== "takeover" &&
+            action !== "resume" &&
+            action !== "emergency_stop"
+          ) {
+            return send(
+              res,
+              {
+                ok: false,
+                error: "invalid_input",
+                detail: "Action must be pause, takeover, resume, or emergency_stop.",
+              },
+              400,
+            );
+          }
+          const result = await computerUseController.controlSession(
+            sessionId,
+            action,
+            {
+              focusWindow: body.focusWindow !== false,
+              signal: controller.signal,
+            },
+          );
+          return send(res, { ok: true, ...result });
+        }
+
+        return send(res, { ok: false, error: "not_found" }, 404);
+      } catch (err) {
+        if ((err as { status?: number })?.status === 413) {
+          return send(res, { ok: false, error: "payload_too_large" }, 413);
+        }
+        if (err instanceof TaskRunnerError) {
+          return send(
+            res,
+            { ok: false, error: err.code, detail: err.message },
+            err.status,
+          );
+        }
+        return send(
+          res,
+          {
+            ok: false,
+            error: "execution_failed",
+            detail:
+              err instanceof Error ? err.message : "Computer Use request failed.",
           },
           400,
         );
@@ -1734,6 +2086,8 @@ export const privateBridge: Plugin = {
           return handleRuntimeSettingsRoute(req, res, routeCtx);
         if (isTasksApiUrl(req.url))
           return handleTasksApiRoute(req, res, routeCtx);
+        if (isComputerUseApiUrl(req.url))
+          return handleComputerUseRoute(req, res, routeCtx);
         if (
           !remoteAllowed(req, companionRequired) ||
           !allowed(req, process.env, httpOpts)

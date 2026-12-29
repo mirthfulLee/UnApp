@@ -8,6 +8,7 @@ import {
   selectRelevantPluginsForIntent,
 } from "./promptOptimizer.ts";
 import { listServicePlugins } from "./servicePlugins.ts";
+import { readComputerUseConfig } from "./runtimeConfig.ts";
 
 // Phase 22A: OpenUI Lang 1.0 System Prompt Synthesis (Prefix-Cache Friendly, Zero React DOM)
 
@@ -146,6 +147,20 @@ function buildDynamicPayload(
   });
   if (topPlugins.length > 0) {
     payload.availablePlugins = topPlugins;
+  }
+
+  const cuCfg = readComputerUseConfig(env);
+  if (cuCfg.enabled) {
+    payload.computerUse = {
+      enabled: true,
+      scopeMode: cuCfg.scopeMode,
+      ...(cuCfg.scopeMode === "allowlist"
+        ? { allowedApps: cuCfg.allowedApps }
+        : {}),
+      approvalMode: cuCfg.approvalMode,
+      guidance:
+        "Prefer direct plugins, local files, or CLI whenever possible. Use Computer Use Accessibility refs (inspect_window -> click_element / set_value) for GUI apps; render ComputerUseViewport(...) for live status & 1-click takeover; pause on ActionConfirmCard before any final send/submit/pay/delete; request human takeover immediately on login, 2FA, or CAPTCHA.",
+    };
   }
 
   return payload;

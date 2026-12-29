@@ -19,10 +19,13 @@ import {
   LoaderCircle,
   Mail,
   MapPinned,
+  Monitor,
+  OctagonX,
   PanelLeft,
   PanelsTopLeft,
   Pause,
   Pin,
+  Play,
   Plus,
   RefreshCw,
   Route,
@@ -42,6 +45,12 @@ import { extensions } from "./extensions/index";
 import { Composer } from "./Composer";
 import { useRequests, type PersistOptions } from "./useRequests";
 import { fetchTaskRuns } from "./taskRunnerClient";
+import {
+  controlComputerUseSession,
+  fetchComputerUseSessions,
+  triggerGlobalComputerUseEmergencyStop,
+  type ComputerUseSessionDto,
+} from "./computerUseClient";
 import { Hotkeys, hint, type Action } from "./Commands";
 import {
   archive,
@@ -524,6 +533,20 @@ export function App() {
   const [backgroundRunningByTask, setBackgroundRunningByTask] = useState<
     Record<string, boolean>
   >({});
+  const [activeCuSessions, setActiveCuSessions] = useState<
+    ComputerUseSessionDto[]
+  >([]);
+  const [cuBannerBusy, setCuBannerBusy] = useState(false);
+
+  const refreshActiveCuSessions = useCallback(() => {
+    void fetchComputerUseSessions({ activeOnly: true })
+      .then((sessions) => {
+        setActiveCuSessions(sessions);
+      })
+      .catch(() => {
+        /* ignore offline/unauth */
+      });
+  }, []);
 
   const refreshTaskRunBadges = useCallback(() => {
     void fetchTaskRuns()
@@ -545,7 +568,63 @@ export function App() {
       .catch(() => {
         /* ignore offline/unauth badge fetch */
       });
-  }, []);
+    refreshActiveCuSessions();
+  }, [refreshActiveCuSessions]);
+
+  const handleGlobalEmergencyStop = useCallback(async () => {
+    setCuBannerBusy(true);
+    try {
+      await triggerGlobalComputerUseEmergencyStop();
+      refreshTaskRunBadges();
+      window.dispatchEvent(new CustomEvent("unapp:computer-use-updated"));
+    } catch {
+      /* ignore */
+    } finally {
+      setCuBannerBusy(false);
+    }
+  }, [refreshTaskRunBadges]);
+
+  const handleBannerCuControl = useCallback(
+    async (
+      sessionId: string,
+      action: "takeover" | "resume" | "emergency_stop",
+    ) => {
+      setCuBannerBusy(true);
+      try {
+        await controlComputerUseSession(sessionId, action);
+        refreshTaskRunBadges();
+        window.dispatchEvent(new CustomEvent("unapp:computer-use-updated"));
+      } catch {
+        /* ignore */
+      } finally {
+        setCuBannerBusy(false);
+      }
+    },
+    [refreshTaskRunBadges],
+  );
+
+  useEffect(() => {
+    const onCuUpdated = () => refreshActiveCuSessions();
+    window.addEventListener("unapp:computer-use-updated", onCuUpdated);
+    return () =>
+      window.removeEventListener("unapp:computer-use-updated", onCuUpdated);
+  }, [refreshActiveCuSessions]);
+
+  useEffect(() => {
+    const onEmergencyKeyDown = (e: KeyboardEvent) => {
+      const isEmergencyCombo =
+        (e.metaKey || e.ctrlKey) &&
+        e.shiftKey &&
+        (e.key === "." || e.key === ">" || e.code === "Period");
+      if (!isEmergencyCombo) return;
+      e.preventDefault();
+      e.stopPropagation();
+      void handleGlobalEmergencyStop();
+    };
+    window.addEventListener("keydown", onEmergencyKeyDown, true);
+    return () =>
+      window.removeEventListener("keydown", onEmergencyKeyDown, true);
+  }, [handleGlobalEmergencyStop]);
 
   const queue = useRequests(
     agent,
@@ -3085,6 +3164,85 @@ export function App() {
                 </Suspense>
               )}
             </div>
+            {activeCuSessions.length > 0 && (() => {
+              const primaryCu = activeCuSessions[0];
+              const isTakeover =
+                primaryCu.status === "takeover" ||
+                primaryCu.status === "paused";
+              return (
+                <div
+                  className={`cuLiveBanner status-${primaryCu.status}`}
+                  role="status"
+                  data-computer-use-banner={primaryCu.sessionId}
+                  data-cu-banner-status={primaryCu.status}
+                >
+                  <div className="cuLiveBannerInfo">
+                    <Monitor size={14} />
+                    <span>
+                      {isTakeover
+                        ? local(
+                            `You took over ${primaryCu.appName}`,
+                            `你已接管 ${primaryCu.appName}`,
+                          )
+                        : primaryCu.status === "waiting_approval"
+                          ? local(
+                              `Waiting for confirmation in ${primaryCu.appName}`,
+                              `${primaryCu.appName} 等待你确认操作`,
+                            )
+                          : local(
+                              `Controlling ${primaryCu.appName}`,
+                              `正在操控 ${primaryCu.appName}`,
+                            )}
+                    </span>
+                  </div>
+                  <div className="cuLiveBannerActions">
+                    {isTakeover ? (
+                      <button
+                        type="button"
+                        className="cuBannerBtn primary"
+                        disabled={cuBannerBusy}
+                        data-cu-banner-resume=""
+                        onClick={() =>
+                          void handleBannerCuControl(
+                            primaryCu.sessionId,
+                            "resume",
+                          )
+                        }
+                      >
+                        <Play size={12} />
+                        {local("Resume", "交回继续")}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="cuBannerBtn"
+                        disabled={cuBannerBusy}
+                        data-cu-banner-takeover=""
+                        onClick={() =>
+                          void handleBannerCuControl(
+                            primaryCu.sessionId,
+                            "takeover",
+                          )
+                        }
+                      >
+                        <Pause size={12} />
+                        {local("Take over", "我来接管")}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="cuBannerBtn danger"
+                      disabled={cuBannerBusy}
+                      data-cu-emergency-stop=""
+                      onClick={() => void handleGlobalEmergencyStop()}
+                    >
+                      <OctagonX size={12} />
+                      {local("Stop ⌘⇧.", "急停 ⌘⇧.")}
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
             {leftRenderedTask && <footer>{composer()}</footer>}
           </section>
           {!isSplitOpen && task?.kind === "plan" && (

@@ -51,6 +51,12 @@ import type { Policy } from "./queue";
 import type { Service } from "./services/contracts";
 import type { StorageControllerState } from "./storage/index";
 import { clearTemplates } from "./templates";
+import {
+  fetchComputerUsePermissions,
+  openComputerUsePermissionSettings,
+  type ComputerUseConfigDto,
+  type ComputerUsePermissionsDto,
+} from "./computerUseClient";
 import { IconButton, Modal, type Update } from "./ui";
 import { ChoiceSettings } from "./UiChoices.tsx";
 import "./runtimeSettings.css";
@@ -73,6 +79,7 @@ const MobileCompanionSettings = lazy(() =>
 export type SettingsTab =
   | "general"
   | "agents"
+  | "computer-use"
   | "usage"
   | "connections"
   | "mobile"
@@ -155,6 +162,7 @@ export type RuntimeSettingsSnapshot = {
     allowScopedWorkspaceWrites: boolean;
     enableBackgroundMultiStepTasks: boolean;
   };
+  computerUse?: ComputerUseConfigDto;
   isRemoteCompanion?: boolean;
   accessSecurity?: {
     mode: "loopback" | "token";
@@ -348,6 +356,10 @@ export function RuntimeSettingsPanel({
 
   // Remote/Custom: Custom Agent Command
   const [customCmd, setCustomCmd] = useState("");
+  const [cuPermissions, setCuPermissions] =
+    useState<ComputerUsePermissionsDto | null>(null);
+  const [cuPermLoading, setCuPermLoading] = useState(false);
+  const [cuAppDraft, setCuAppDraft] = useState("");
   const [customArgsText, setCustomArgsText] = useState("");
   const [customModel, setCustomModel] = useState("");
 
@@ -608,6 +620,25 @@ export function RuntimeSettingsPanel({
     return parts[parts.length - 1] || dirPath;
   };
 
+  const refreshCuPermissions = useCallback(async () => {
+    if (isRemoteCompanion || data?.isRemoteCompanion) return;
+    setCuPermLoading(true);
+    try {
+      const res = await fetchComputerUsePermissions();
+      setCuPermissions(res.permissions);
+    } catch {
+      /* ignore passive preflight failure */
+    } finally {
+      setCuPermLoading(false);
+    }
+  }, [isRemoteCompanion, data?.isRemoteCompanion]);
+
+  useEffect(() => {
+    if (tab === "computer-use" && !isRemoteCompanion && !data?.isRemoteCompanion) {
+      void refreshCuPermissions();
+    }
+  }, [tab, isRemoteCompanion, data?.isRemoteCompanion, refreshCuPermissions]);
+
   const tabs: Array<{
     id: SettingsTab;
     label: string;
@@ -623,6 +654,15 @@ export function RuntimeSettingsPanel({
       label: local("AI Assistants", "AI 助手"),
       icon: Cpu,
     },
+    ...(!(isRemoteCompanion || data?.isRemoteCompanion)
+      ? [
+          {
+            id: "computer-use" as const,
+            label: local("Computer Use", "电脑操控"),
+            icon: Monitor,
+          },
+        ]
+      : []),
     {
       id: "usage",
       label: local("Usage", "用量"),
@@ -1890,6 +1930,340 @@ export function RuntimeSettingsPanel({
               </div>
             </div>
           )}
+
+          {tab === "computer-use" && !(isRemoteCompanion || data?.isRemoteCompanion) && (() => {
+            const cu: ComputerUseConfigDto = data?.computerUse ?? {
+              enabled: false,
+              scopeMode: "allowlist",
+              allowedApps: [
+                "Safari",
+                "Google Chrome",
+                "Notes",
+                "Reminders",
+                "Calendar",
+              ],
+              approvalMode: "terminal_only",
+            };
+            const handleAddAllowedApp = async () => {
+              const name = cuAppDraft.trim();
+              if (!name) return;
+              const nextApps = Array.from(new Set([...cu.allowedApps, name]));
+              await submitPatch(
+                { computerUse: { allowedApps: nextApps } },
+                local(`Added "${name}" to allowed apps.`, `已添加「${name}」到允许操控列表。`),
+              );
+              setCuAppDraft("");
+            };
+            const handleRemoveAllowedApp = async (targetApp: string) => {
+              const nextApps = cu.allowedApps.filter((a) => a !== targetApp);
+              await submitPatch(
+                { computerUse: { allowedApps: nextApps } },
+                local(`Removed "${targetApp}".`, `已移除「${targetApp}」。`),
+              );
+            };
+            const handleOpenOsSettings = async (
+              target: "accessibility" | "screenRecording",
+            ) => {
+              try {
+                const res = await openComputerUsePermissionSettings(target);
+                setNotice(
+                  res.note ||
+                    local("Opened OS permission settings.", "已打开系统权限设置。"),
+                );
+              } catch (err) {
+                setError(
+                  err instanceof Error
+                    ? err.message
+                    : local("Failed to open OS settings.", "打开系统设置失败。"),
+                );
+              }
+            };
+            return (
+              <div className="rtPanel" data-computer-use-settings="">
+                <div className="rtSection">
+                  <div className="rtSectionHead">
+                    <h3>
+                      <Monitor size={15} />
+                      {local("Computer Use (Desktop Automation)", "电脑操控（跨平台桌面自动化）")}
+                    </h3>
+                    <span
+                      className={"rtBadge" + (cu.enabled ? " ok" : "")}
+                      data-cu-enabled-badge={cu.enabled ? "on" : "off"}
+                    >
+                      {cu.enabled
+                        ? local("Enabled", "已开启")
+                        : local("Off by default", "默认关闭")}
+                    </span>
+                  </div>
+                  <p className="rtHint">
+                    {local(
+                      "Accessibility-first background control on macOS and Windows. Password managers, Keychain, and OS security prompts are always blocked, and CAPTCHA/login gates automatically pause for human takeover.",
+                      "优先通过系统辅助功能 / UI 自动化在后台操控桌面应用，不抢占鼠标。密码管理器、钥匙串和系统认证弹窗永久屏蔽，遇到人机验证或登录自动暂停交由你接管。",
+                    )}
+                  </p>
+                  <label className="settingsPrefRow settingsToggleRow">
+                    <span className="settingsPrefLabelBlock">
+                      <span>
+                        {local("Enable Computer Use", "启用电脑操控")}
+                      </span>
+                      <small className="rtHint">
+                        {local(
+                          "Emergency stop shortcut: Cmd+Shift+. (macOS) or Ctrl+Shift+. (Windows).",
+                          "全局紧急停止快捷键：Cmd+Shift+.（macOS）或 Ctrl+Shift+.（Windows）。",
+                        )}
+                      </small>
+                    </span>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      disabled={saving || loading}
+                      aria-label={local("Enable Computer Use", "启用电脑操控")}
+                      data-settings-computer-use-toggle=""
+                      checked={Boolean(cu.enabled)}
+                      onChange={(e) =>
+                        void submitPatch(
+                          { computerUse: { enabled: e.target.checked } },
+                          e.target.checked
+                            ? local("Computer Use enabled.", "已开启电脑操控。")
+                            : local("Computer Use disabled.", "已关闭电脑操控。"),
+                        )
+                      }
+                    />
+                  </label>
+                </div>
+
+                <div className="rtSection" data-cu-permissions-section="">
+                  <div className="rtSectionHead">
+                    <h3>
+                      <ShieldCheck size={15} />
+                      {local("OS Permissions (Passive Check)", "系统权限状态")}
+                    </h3>
+                    <button
+                      type="button"
+                      className="rtMiniBtn"
+                      disabled={cuPermLoading}
+                      data-cu-refresh-perms=""
+                      onClick={() => void refreshCuPermissions()}
+                    >
+                      <RefreshCw size={12} />
+                      {local("Refresh", "刷新")}
+                    </button>
+                  </div>
+                  <div className="rtConnectors">
+                    <div className="rtConnectorRow">
+                      <span>
+                        <strong>
+                          {cuPermissions?.platform === "win32"
+                            ? local("Windows UI Automation", "Windows UI 自动化")
+                            : local("Accessibility", "辅助功能")}
+                        </strong>
+                      </span>
+                      <div className="rtRowActions">
+                        <span
+                          className={
+                            "rtBadge" +
+                            (cuPermissions?.accessibility === "granted" ? " ok" : "")
+                          }
+                          data-cu-perm-ax={cuPermissions?.accessibility ?? "unknown"}
+                        >
+                          {cuPermissions?.accessibility === "granted"
+                            ? local("Granted", "已授权")
+                            : cuPermissions?.accessibility === "denied"
+                              ? local("Not granted", "未授权")
+                              : local("Checking…", "检查中…")}
+                        </span>
+                        <button
+                          type="button"
+                          className="rtMiniBtn"
+                          data-cu-open-ax-settings=""
+                          onClick={() => void handleOpenOsSettings("accessibility")}
+                        >
+                          {local("Open System Settings", "打开系统设置")}
+                        </button>
+                      </div>
+                    </div>
+                    {cuPermissions?.platform !== "win32" && (
+                      <div className="rtConnectorRow">
+                        <span>
+                          <strong>
+                            {local("Screen Recording (Window Preview)", "屏幕录制（单窗口预览）")}
+                          </strong>
+                        </span>
+                        <div className="rtRowActions">
+                          <span
+                            className={
+                              "rtBadge" +
+                              (cuPermissions?.screenRecording === "granted" ? " ok" : "")
+                            }
+                            data-cu-perm-sr={cuPermissions?.screenRecording ?? "unknown"}
+                          >
+                            {cuPermissions?.screenRecording === "granted"
+                              ? local("Granted", "已授权")
+                              : cuPermissions?.screenRecording === "denied"
+                                ? local("Not granted", "未授权")
+                                : local("Checking…", "检查中…")}
+                          </span>
+                          <button
+                            type="button"
+                            className="rtMiniBtn"
+                            data-cu-open-sr-settings=""
+                            onClick={() => void handleOpenOsSettings("screenRecording")}
+                          >
+                            {local("Open System Settings", "打开系统设置")}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="rtSection" data-cu-scope-section="">
+                  <div className="rtSectionHead">
+                    <h3>{local("Allowed Applications", "允许操控的应用")}</h3>
+                  </div>
+                  <div className="rtInlineField">
+                    <select
+                      className="rtInput"
+                      aria-label={local("Application scope mode", "应用范围模式")}
+                      data-cu-scope-mode=""
+                      disabled={saving || loading}
+                      value={cu.scopeMode}
+                      onChange={(e) =>
+                        void submitPatch(
+                          {
+                            computerUse: {
+                              scopeMode: e.target.value as "allowlist" | "all_standard",
+                            },
+                          },
+                          local("Updated application scope.", "已更新允许操控的应用范围。"),
+                        )
+                      }
+                    >
+                      <option value="allowlist">
+                        {local(
+                          "Only apps in allowlist (Recommended)",
+                          "仅允许白名单中的应用（推荐）",
+                        )}
+                      </option>
+                      <option value="all_standard">
+                        {local(
+                          "All standard apps (password managers & OS auth still blocked)",
+                          "所有常规应用（密码管理器与系统安全弹窗仍永久屏蔽）",
+                        )}
+                      </option>
+                    </select>
+                  </div>
+
+                  {cu.scopeMode === "allowlist" && (
+                    <>
+                      <div
+                        className="rtChipList"
+                        style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "8px" }}
+                        data-cu-allowed-apps=""
+                      >
+                        {cu.allowedApps.map((app) => (
+                          <span
+                            key={app}
+                            className="rtBadge ok"
+                            style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}
+                            data-cu-allowed-app-chip={app}
+                          >
+                            <span>{app}</span>
+                            <button
+                              type="button"
+                              aria-label={local(`Remove ${app}`, `移除 ${app}`)}
+                              disabled={saving}
+                              style={{
+                                border: "none",
+                                background: "transparent",
+                                padding: 0,
+                                cursor: "pointer",
+                                color: "inherit",
+                                display: "inline-flex",
+                              }}
+                              onClick={() => void handleRemoveAllowedApp(app)}
+                            >
+                              <X size={11} />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                      <div
+                        className="rtInlineField"
+                        style={{ display: "flex", gap: "6px", marginTop: "8px" }}
+                      >
+                        <input
+                          type="text"
+                          className="rtInput"
+                          placeholder={local(
+                            "Add app name (e.g. WeChat, Slack, Excel)",
+                            "输入应用名称（如 WeChat、Slack、Notion）",
+                          )}
+                          data-cu-add-app-input=""
+                          value={cuAppDraft}
+                          onChange={(e) => setCuAppDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              void handleAddAllowedApp();
+                            }
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="rtMiniBtn"
+                          disabled={saving || !cuAppDraft.trim()}
+                          data-cu-add-app-btn=""
+                          onClick={() => void handleAddAllowedApp()}
+                        >
+                          <Plus size={12} />
+                          {local("Add", "添加")}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                <div className="rtSection" data-cu-approval-section="">
+                  <div className="rtSectionHead">
+                    <h3>{local("Confirmation Strictness", "操作确认严格度")}</h3>
+                  </div>
+                  <select
+                    className="rtInput"
+                    aria-label={local("Approval strictness", "确认严格度")}
+                    data-cu-approval-mode=""
+                    disabled={saving || loading}
+                    value={cu.approvalMode}
+                    onChange={(e) =>
+                      void submitPatch(
+                        {
+                          computerUse: {
+                            approvalMode: e.target.value as
+                              | "terminal_only"
+                              | "every_action",
+                          },
+                        },
+                        local("Updated confirmation rule.", "已更新电脑操控确认策略。"),
+                      )
+                    }
+                  >
+                    <option value="terminal_only">
+                      {local(
+                        "Confirm before send, submit, payment, or delete (Recommended)",
+                        "仅在发送、提交、删除、支付等关键动作前确认（推荐）",
+                      )}
+                    </option>
+                    <option value="every_action">
+                      {local(
+                        "Confirm before every click or input",
+                        "每一步点击或输入前均需确认",
+                      )}
+                    </option>
+                  </select>
+                </div>
+              </div>
+            );
+          })()}
 
           {tab === "usage" && (
             <div className="rtPanel">

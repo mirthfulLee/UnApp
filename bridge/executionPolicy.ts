@@ -455,7 +455,13 @@ const READ_ONLY_TIER0_TOOLS = new Set([
 
 const COMPUTER_USE_CONFIRM_PREFIXES = [
   "computer_use.click",
+  "computer_use.click_element",
+  "computer_use.click_xy",
   "computer_use.type",
+  "computer_use.type_text",
+  "computer_use.set_value",
+  "computer_use.scroll",
+  "computer_use.press_key",
   "computer_use.submit",
   "computer_use.hotkey",
   "computer_use.drag",
@@ -531,6 +537,18 @@ export function classifyActionPolicy(
         reason: `Blocked: access to sensitive path "${val}" is strictly denied.`,
         requiresApproval: false,
       };
+    }
+  }
+
+  // Computer Use family: ALWAYS evaluate registered custom Computer Use policy classifiers first
+  // (including read-only list_windows / inspect_window / capture_window so default-OFF & blacklist apply!)
+  if (
+    toolName.startsWith("computer_use.") ||
+    COMPUTER_USE_CONFIRM_PREFIXES.includes(toolName)
+  ) {
+    for (const custom of customPolicyClassifiers) {
+      const verdict = custom(req, settings);
+      if (verdict) return verdict;
     }
   }
 

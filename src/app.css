@@ -1461,3 +1461,66 @@ footer {
   color: var(--accent, #0f766e);
   font-size: 12px;
 }
+
+.cuLiveBanner {
+  margin: 0 auto 8px;
+  width: min(760px, calc(100% - 24px));
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--accent, #0f766e) 36%, var(--line, #e2e8f0));
+  background: color-mix(in srgb, var(--accent, #0f766e) 8%, var(--panel, #ffffff));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  box-sizing: border-box;
+}
+
+.cuLiveBanner.status-takeover,
+.cuLiveBanner.status-waiting_approval {
+  border-color: rgba(217, 119, 6, 0.45);
+  background: rgba(254, 243, 199, 0.55);
+}
+
+.cuLiveBannerInfo {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  color: var(--ink, #0f172a);
+}
+
+.cuLiveBannerActions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.cuBannerBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--line, #cbd5e1);
+  background: var(--panel, #ffffff);
+  color: var(--ink, #0f172a);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.cuBannerBtn.primary {
+  background: var(--accent, #0f766e);
+  border-color: var(--accent, #0f766e);
+  color: #ffffff;
+}
+
+.cuBannerBtn.danger {
+  border-color: rgba(220, 38, 38, 0.35);
+  color: #b91c1c;
+}
+

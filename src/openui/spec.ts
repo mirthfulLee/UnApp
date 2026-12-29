@@ -175,6 +175,35 @@ export const ActionConfirmCardSchema = z.object({
   actionKind: z.string().optional(),
   riskLevel: z.enum(["normal", "high"]).optional(),
   confirmLabel: z.string().optional(),
+  previewFrameUrl: z.string().optional(),
+  targetElementLabel: z.string().optional(),
+});
+
+export const ComputerUseViewportSchema = z.object({
+  sessionId: z.string(),
+  appName: z.string(),
+  windowTitle: z.string().optional(),
+  status: z
+    .enum([
+      "active",
+      "paused",
+      "takeover",
+      "waiting_approval",
+      "completed",
+      "stopped",
+    ])
+    .optional(),
+  lastAction: z.string().optional(),
+  verification: z
+    .enum([
+      "verified",
+      "unverified_noop",
+      "unverified_mismatch",
+      "unverified_synthetic",
+    ])
+    .optional(),
+  frameUrl: z.string().optional(),
+  note: z.string().optional(),
 });
 
 // --- Primary Block & Container Schemas ---
@@ -891,6 +920,12 @@ export const UNAPP_COMPONENT_SPECS: readonly UnAppComponentMeta[] = [
     description:
       "Key-value field inside ActionConfirmCard; set editable=true (and multiline=true for Markdown/messages) so the user can tweak values before confirming.",
   },
+  {
+    name: "ComputerUseViewport",
+    props: ComputerUseViewportSchema,
+    description:
+      'Live desktop automation viewport for Computer Use sessions (status: "active"|"paused"|"takeover"|"waiting_approval"|"completed"|"stopped", verification: "verified"|"unverified_noop"|"unverified_mismatch"|"unverified_synthetic"). Shows window preview frame, verified action badge, and 1-click Take Over / Resume / Stop controls.',
+  },
 ];
 
 export const unappComponentGroups: ComponentGroup[] = [
@@ -957,6 +992,7 @@ export const unappComponentGroups: ComponentGroup[] = [
       "TaskStep",
       "ActionConfirmCard",
       "ActionField",
+      "ComputerUseViewport",
     ],
   },
 ];

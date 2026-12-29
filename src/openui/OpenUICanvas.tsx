@@ -234,6 +234,8 @@ export function OpenUICanvas({
                   fields={proposal.fields}
                   actionKind={proposal.actionKind}
                   riskLevel={proposal.riskLevel}
+                  previewFrameUrl={proposal.previewFrameUrl}
+                  targetElementLabel={proposal.targetElementLabel}
                 />
               ))}
             </div>

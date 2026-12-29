@@ -33,6 +33,7 @@ Welcome to the **UnApp** documentation hub. Active guides are maintained in Engl
 | Guide | Summary | 中文 |
 | --- | --- | --- |
 | [Managed MCP Connectors](MCP_CONNECTORS.md) | 7-category 26+ Service Market, authorized read-only local folders, `local-files` and `github` connectors, `realpath`/symlink/secret guards, two-phase write confirmation (`write_preview` → `confirm`), and revoke-to-clear. | [受控 MCP 连接器](MCP_CONNECTORS.zh-CN.md) |
+| [Cross-Platform Computer Use](COMPUTER_USE.md) | Accessibility-first background desktop control on macOS & Windows, 3-tier safety guardrails, immutable credential blacklist, automatic CAPTCHA/2FA human takeover, `Cmd/Ctrl+Shift+.` emergency stop, built-in MCP tools, and OpenUI `ComputerUseViewport`. | [跨平台电脑操控](COMPUTER_USE.zh-CN.md) |
 | [Service Workflows & Custom HTTPS MCP](MCP.md) | Multi-service workflow composition, sample stdio services, live OSRM driving routes, and `~/.config/unapp/services.json` external HTTPS overrides. | [跨服务工作流与外部 MCP](MCP.zh-CN.md) |
 | [Google Workspace Connector](GOOGLE.md) | Read-only Google Workspace MCP endpoints, Web OAuth + PKCE setup, minimal scopes, and session token boundaries. | [Google Workspace 只读连接器](GOOGLE.zh-CN.md) |
 | [Google Offline Mock](GOOGLE-MOCK.md) | Zero-network fixture adapter (`/api/mock-google`) for deterministic testing and fault simulation. | [Google 离线 Mock](GOOGLE-MOCK.zh-CN.md) |

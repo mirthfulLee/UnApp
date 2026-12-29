@@ -36,6 +36,12 @@ import {
   type StoredServicePluginsConfig,
 } from "../src/servicePluginTypes.ts";
 import type { ModelProviderId } from "./providers/types.ts";
+import {
+  DEFAULT_ALLOWED_COMPUTER_USE_APPS,
+  isHardBlacklistedApp,
+  normalizeAppName,
+} from "./computerUse/guards.ts";
+import type { ComputerUseConfig } from "./computerUse/types.ts";
 
 export class RuntimeConfigError extends Error {
   readonly code: "invalid_input" | "invalid_root" | "invalid_url" | "config_io";
@@ -103,6 +109,15 @@ const storedExecutionPolicySchema = z.strictObject({
   enableBackgroundMultiStepTasks: z.boolean().optional(),
 });
 
+const storedComputerUseSchema = z.strictObject({
+  enabled: z.boolean().optional(),
+  scopeMode: z.enum(["allowlist", "all_standard"]).optional(),
+  allowedApps: z.array(z.string().trim().min(1).max(80)).max(64).optional(),
+  approvalMode: z.enum(["terminal_only", "every_action"]).optional(),
+});
+
+export type StoredComputerUseConfig = z.infer<typeof storedComputerUseSchema>;
+
 export type StoredExecutionPolicyConfig = z.infer<
   typeof storedExecutionPolicySchema
 >;
@@ -128,6 +143,7 @@ const storedRuntimeConfigSchema = z.strictObject({
   servicePlugins: storedServicePluginsConfigSchema.optional(),
   mobileCompanion: storedMobileCompanionSchema.optional(),
   executionPolicy: storedExecutionPolicySchema.optional(),
+  computerUse: storedComputerUseSchema.optional(),
 });
 
 export type StoredRuntimeConfig = z.infer<typeof storedRuntimeConfigSchema>;
@@ -206,6 +222,7 @@ export const runtimeSettingsUpdateSchema = z.strictObject({
   localFilesRoot: z.string().trim().max(1024).nullable().optional(),
   allowedLocalDirs: z.array(z.string().trim().min(1).max(1024)).max(16).optional(),
   executionPolicy: storedExecutionPolicySchema.optional(),
+  computerUse: storedComputerUseSchema.optional(),
 });
 export type RuntimeSettingsUpdate = z.infer<typeof runtimeSettingsUpdateSchema>;
 
@@ -478,6 +495,30 @@ export function readExecutionPolicyConfig(
     allowScopedWorkspaceWrites: cfg?.allowScopedWorkspaceWrites === true,
     enableBackgroundMultiStepTasks:
       cfg?.enableBackgroundMultiStepTasks !== false,
+  };
+}
+
+export function readComputerUseConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): ComputerUseConfig {
+  const cfg = readRuntimeConfigForEnv(env).computerUse;
+  const rawApps = Array.isArray(cfg?.allowedApps)
+    ? cfg.allowedApps
+    : [...DEFAULT_ALLOWED_COMPUTER_USE_APPS];
+  const allowedApps = Array.from(
+    new Set(
+      rawApps
+        .map((a) => normalizeAppName(a))
+        .filter((a) => a.length > 0 && !isHardBlacklistedApp(a)),
+    ),
+  );
+  return {
+    enabled: cfg?.enabled === true,
+    scopeMode:
+      cfg?.scopeMode === "all_standard" ? "all_standard" : "allowlist",
+    allowedApps,
+    approvalMode:
+      cfg?.approvalMode === "every_action" ? "every_action" : "terminal_only",
   };
 }
 
@@ -985,6 +1026,37 @@ export function updateRuntimeSettings(
     next.executionPolicy = ep;
   }
 
+  if (patch.computerUse !== undefined) {
+    const cu = { ...(next.computerUse ?? {}) };
+    if (patch.computerUse.enabled !== undefined) {
+      cu.enabled = Boolean(patch.computerUse.enabled);
+    }
+    if (patch.computerUse.scopeMode !== undefined) {
+      cu.scopeMode = patch.computerUse.scopeMode;
+    }
+    if (patch.computerUse.approvalMode !== undefined) {
+      cu.approvalMode = patch.computerUse.approvalMode;
+    }
+    if (patch.computerUse.allowedApps !== undefined) {
+      const cleaned: string[] = [];
+      for (const rawApp of patch.computerUse.allowedApps) {
+        const app = normalizeAppName(rawApp);
+        if (!app) continue;
+        if (isHardBlacklistedApp(app)) {
+          throw new RuntimeConfigError(
+            "invalid_input",
+            `Blocked: "${app}" is a protected credential/security app and cannot be added to Computer Use allowlist.`,
+          );
+        }
+        if (!cleaned.some((x) => x.toLowerCase() === app.toLowerCase())) {
+          cleaned.push(app);
+        }
+      }
+      cu.allowedApps = cleaned;
+    }
+    next.computerUse = cu;
+  }
+
   writeRuntimeConfig(next, env);
   return { config: next, localFilesRootChanged };
 }
@@ -1106,5 +1178,6 @@ export type PublicRuntimeSettings = {
     allowScopedWorkspaceWrites: boolean;
     enableBackgroundMultiStepTasks: boolean;
   };
+  computerUse?: ComputerUseConfig;
   mcpConnectors: ExternalMcpSummary[];
 };

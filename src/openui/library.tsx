@@ -34,6 +34,7 @@ import {
   CollapsibleSchema,
   CompareItemSchema,
   ComparisonArenaSchema,
+  ComputerUseViewportSchema,
   DataTableSchema,
   DraftEditorSchema,
   EntityCardSchema,
@@ -92,6 +93,7 @@ import {
 } from "./components/SecondaryScreens.tsx";
 import {
   ActionConfirmCardView,
+  ComputerUseViewportView,
   TaskProgressView,
   type TaskStepItemData,
 } from "./components/Layer4ActionBlocks.tsx";
@@ -1353,9 +1355,30 @@ const ActionConfirmCardComp = defineComponent({
         actionKind={props.actionKind}
         riskLevel={props.riskLevel}
         confirmLabel={props.confirmLabel}
+        previewFrameUrl={props.previewFrameUrl}
+        targetElementLabel={props.targetElementLabel}
       />
     );
   },
+});
+
+const ComputerUseViewportComp = defineComponent({
+  name: "ComputerUseViewport",
+  props: ComputerUseViewportSchema,
+  description:
+    "Live Computer Use viewport with window preview thumbnail, verified badge, and 1-click Take Over / Resume / Stop.",
+  component: ({ props }) => (
+    <ComputerUseViewportView
+      sessionId={props.sessionId}
+      appName={props.appName}
+      windowTitle={props.windowTitle}
+      status={props.status}
+      lastAction={props.lastAction}
+      verification={props.verification}
+      frameUrl={props.frameUrl}
+      note={props.note}
+    />
+  ),
 });
 
 /**
@@ -1414,6 +1437,7 @@ export const unappLibrary = createLibrary({
     TaskStepComp,
     ActionConfirmCardComp,
     ActionFieldComp,
+    ComputerUseViewportComp,
   ],
   componentGroups: unappComponentGroups,
   functions: unappFunctions,

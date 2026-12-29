@@ -91,6 +91,9 @@ export type PendingApprovalProposal = {
   expiresAt: string;
   status: ApprovalStatus;
   stepId?: string;
+  previewFrameUrl?: string;
+  targetElementLabel?: string;
+  sessionId?: string;
   decisionSummary?: string;
   result?: Record<string, unknown>;
   error?: string;
@@ -780,6 +783,36 @@ function buildDefaultFieldsForTool(
       },
     ];
   }
+  if (toolName.startsWith("computer_use.")) {
+    const out: ApprovalField[] = [];
+    const appVal = String(args.app ?? args.appName ?? "").trim();
+    if (appVal) {
+      out.push({ key: "app", label: "Application", value: appVal, editable: false });
+    }
+    const targetVal = String(args.elementLabel ?? args.target ?? args.label ?? "").trim();
+    if (targetVal) {
+      out.push({ key: "elementLabel", label: "Target control", value: targetVal, editable: false });
+    }
+    const valStr =
+      typeof args.value === "string"
+        ? args.value
+        : typeof args.text === "string"
+          ? args.text
+          : "";
+    if (valStr) {
+      out.push({
+        key: typeof args.value === "string" ? "value" : "text",
+        label: "Input text",
+        value: valStr,
+        editable: true,
+        multiline: valStr.length > 60,
+      });
+    }
+    if (typeof args.key === "string" && args.key.trim()) {
+      out.push({ key: "key", label: "Key", value: args.key.trim(), editable: false });
+    }
+    if (out.length > 0) return out;
+  }
   return Object.entries(args)
     .slice(0, 8)
     .map(([key, val]) => ({
@@ -801,6 +834,7 @@ function defaultActionTitle(toolName: string, verdict: ActionPolicyVerdict): str
   if (toolName === "github.create_issue") return "Create GitHub issue";
   if (toolName === "webhook_post") return "Send external webhook";
   if (toolName === "clipboard_or_export") return "Export content";
+  if (toolName.startsWith("computer_use.")) return "Confirm desktop action";
   return `Confirm ${toolName}`;
 }
 
@@ -910,6 +944,9 @@ export class TaskExecutionRegistry {
       expiresAt: p.expiresAt,
       status: p.status,
       ...(p.stepId ? { stepId: p.stepId } : {}),
+      ...(p.previewFrameUrl ? { previewFrameUrl: p.previewFrameUrl } : {}),
+      ...(p.targetElementLabel ? { targetElementLabel: p.targetElementLabel } : {}),
+      ...(p.sessionId ? { sessionId: p.sessionId } : {}),
       ...(p.decisionSummary ? { decisionSummary: p.decisionSummary } : {}),
       ...(p.result ? { result: { ...p.result } } : {}),
       ...(p.error ? { error: p.error } : {}),
@@ -1120,6 +1157,9 @@ export class TaskExecutionRegistry {
       allowedLocalDirs?: readonly string[];
       stepId?: string;
       stepLabel?: string;
+      previewFrameUrl?: string;
+      targetElementLabel?: string;
+      sessionId?: string;
       agentKey?: string;
       onSettled?: InternalProposal["onSettled"];
     },
@@ -1163,6 +1203,11 @@ export class TaskExecutionRegistry {
       expiresAtMs,
       status: "pending",
       ...(input.stepId ? { stepId: input.stepId } : {}),
+      ...(input.previewFrameUrl ? { previewFrameUrl: input.previewFrameUrl } : {}),
+      ...(input.targetElementLabel
+        ? { targetElementLabel: input.targetElementLabel }
+        : {}),
+      ...(input.sessionId ? { sessionId: input.sessionId } : {}),
       allowedLocalDirsSnapshot: [...(input.allowedLocalDirs ?? [])],
       agentKey: input.agentKey ?? run.agentKey,
       onSettled: input.onSettled,
@@ -1460,6 +1505,21 @@ export class TaskExecutionRegistry {
     const fields = buildDefaultFieldsForTool(opts.toolName, args, verdict);
     const title = opts.title?.trim() || defaultActionTitle(opts.toolName, verdict);
     const summary = opts.summary?.trim() || verdict.reason;
+    const previewFrameUrl =
+      typeof args.previewFrameUrl === "string" &&
+      args.previewFrameUrl.startsWith("/api/computer-use/screenshots/")
+        ? args.previewFrameUrl
+        : undefined;
+    const targetElementLabel =
+      typeof args.elementLabel === "string" && args.elementLabel.trim()
+        ? args.elementLabel.trim()
+        : typeof args.target === "string" && args.target.trim()
+          ? args.target.trim()
+          : undefined;
+    const sessionId =
+      typeof args.sessionId === "string" && args.sessionId.trim()
+        ? args.sessionId.trim()
+        : undefined;
     const suspended = this.suspendForApproval(runSnap.runId, {
       toolName: opts.toolName,
       actionKind: verdict.actionKind,
@@ -1472,6 +1532,9 @@ export class TaskExecutionRegistry {
       allowedLocalDirs,
       stepId,
       stepLabel: title,
+      previewFrameUrl,
+      targetElementLabel,
+      sessionId,
     });
 
     return {
@@ -1898,6 +1961,16 @@ export class TaskExecutionRegistry {
         allowedLocalDirs,
         stepId: waitingStep?.id,
         stepLabel: waitingStep?.label,
+        previewFrameUrl:
+          typeof card.previewFrameUrl === "string" &&
+          card.previewFrameUrl.startsWith("/api/computer-use/screenshots/")
+            ? card.previewFrameUrl
+            : undefined,
+        targetElementLabel:
+          typeof card.targetElementLabel === "string" &&
+          card.targetElementLabel.trim()
+            ? card.targetElementLabel.trim()
+            : undefined,
       });
 
       runSnap = suspended.run;

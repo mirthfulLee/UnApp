@@ -40,8 +40,16 @@ import {
   listPrs,
   searchRepos,
 } from "./githubMcp.ts";
+import { registerComputerUseMcpTools } from "./computerUse/mcpServer.ts";
 
-const id = service.parse(process.argv[2]);
+const rawServiceArg = process.argv[2];
+if (rawServiceArg === "computer-use") {
+  const cuServer = new McpServer({ name: "unapp-computer-use", version: "1.0.0" });
+  registerComputerUseMcpTools(cuServer);
+  await cuServer.connect(new StdioServerTransport());
+  // Stdio transport keeps process alive; exit early from legacy service setup
+} else {
+const id = service.parse(rawServiceArg);
 const server = new McpServer({ name: "unapp-" + id, version: "1.0.0" });
 const answer = (data: Record<string, unknown>) => ({
   content: [{ type: "text" as const, text: JSON.stringify(data) }],
@@ -340,3 +348,4 @@ if (id === "github") {
   );
 }
 await server.connect(new StdioServerTransport());
+}

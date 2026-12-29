@@ -1,5 +1,10 @@
 import { invokeZeroTokenPlugin } from "../pluginClient.ts";
 import {
+  captureComputerUseWindow,
+  fetchComputerUseWindows,
+  inspectComputerUseWindow,
+} from "../computerUseClient.ts";
+import {
   submitTaskMutation,
   type PendingApprovalProposalDto,
 } from "../taskRunnerClient.ts";
@@ -21,6 +26,14 @@ const MUTATION_TOOL_NAMES = [
   "github.create_issue",
   "clipboard_or_export",
   "webhook_post",
+  "computer_use.click_element",
+  "computer_use.set_value",
+  "computer_use.scroll",
+  "computer_use.press_key",
+  "computer_use.hotkey",
+  "computer_use.type_text",
+  "computer_use.click_xy",
+  "computer_use.submit",
 ] as const;
 
 /**
@@ -101,6 +114,26 @@ export function createUnAppToolProvider(
       );
       if (!res.ok) throw new Error(res.error || "Local files lookup unavailable");
       return res.data;
+    },
+
+    async computer_use(args) {
+      const op = String(args.op ?? args.mode ?? "windows").trim().toLowerCase();
+      if (op === "inspect" || op === "inspect_window") {
+        return await inspectComputerUseWindow({
+          ...args,
+          ...(opts.taskId ? { taskId: opts.taskId } : {}),
+        });
+      }
+      if (op === "screenshot" || op === "capture" || op === "capture_window") {
+        return await captureComputerUseWindow({
+          ...args,
+          ...(opts.taskId ? { taskId: opts.taskId } : {}),
+        });
+      }
+      const windows = await fetchComputerUseWindows(
+        typeof args.app === "string" ? args.app : undefined,
+      );
+      return { windows };
     },
   };
 
