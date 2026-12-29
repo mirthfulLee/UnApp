@@ -84,7 +84,7 @@ npm run preview
 - **桌面主宿主 + 移动端自定义连接链接与三层匹配验证**：在 Mac 或 Windows 上打开 **设置 → 移动端连接（Mobile Companion）** 即可零重启动态开启移动端连接端口（默认关闭，仅监听本机回环），支持配置可选外部自定义域名（如 `https://unapp.example.com`）与远程连接密钥；手机端既可扫码直连，也可主动填写域名、Tailscale 地址或 `<桌面IP>:<端口>` 并保存切换多台电脑。连接前先核验桌面 **4 位主机标识码**，并支持 **4 位双向匹配码桌面点击确认**、**一次性 6 位配对码 / 离线二维码** 以及 **远程连接密钥一次性挑战校验** 三种互补验证方式，随时实时同步全部任务并按需单点断开授权。详见 [桌面应用导出与移动端伴侣指南](docs/DEPLOYMENT.zh-CN.md#2-桌面主宿主mac-windows-移动端伴侣配对同步)。
 
 ### 开箱即用亮点
-- **动词优先极简壳层与单列表置顶侧栏**：最左侧 PA 侧轨以 8 款内置卡通头像（支持上传自定义头像、5 款一键预设及右键**编辑资料 / 暂停或恢复 PA / 确认删除 PA**）实现跨助手严格空间隔离，内置 **服务市场**（7 大分类、26+ 内置与自定义插件）；中栏采用干净的**单列表置顶**结构（`+ 新建`、一键 **置顶 / 取消置顶** 浮至顶部并带精巧置顶图标、统一的 `⋯` 与右键菜单、删除确认弹窗及 5 秒撤销提示条）；主画布无顶栏干扰、全高通透。
+- **动词优先极简壳层与单列表置顶侧栏**：最左侧 PA 侧轨以 8 款内置卡通头像（支持上传自定义头像、5 款一键预设及右键**编辑资料 / 暂停或恢复 PA / 确认删除 PA**）实现跨助手严格空间隔离，内置 **服务市场**（7 大分类、36 款内置服务覆盖搜索出行、有状态浏览器桥接、办公 IM、macOS 原生应用与自定义插件）；中栏采用干净的**单列表置顶**结构（`+ 新建`、一键 **置顶 / 取消置顶** 浮至顶部并带精巧置顶图标、统一的 `⋯` 与右键菜单、删除确认弹窗及 5 秒撤销提示条）；主画布无顶栏干扰、全高通透。
 - **OpenUI Lang 1.0 自适应交互画布与「最小充分界面」**：基于 MIT 协议 `@openuidev/lang-core` + `@openuidev/react-lang`（`publishObservability={false}`、`OPENUI_TELEMETRY_DISABLED=1`、`DO_NOT_TRACK=1`，零遥测），按任务复杂度自动匹配最合适的交互层级：
   - **第一层（叙事层）**：概念问答与代码解析直出清爽排版 Markdown（`SafeMarkdown`、`Callout`、`CodeBlock`），绝不硬套多余卡片或仪表盘外壳。
   - **第二层（视觉决策层）**：高紧凑流式渲染 `ScenarioPicks`、`ComparisonArena`（`Spec` 参数胶囊、主题色 `Rating` 评分条、动态维度排序、二级详情与并排对比页）、`MetricBento`、纯 SVG `Chart`（柱状/折线/面积/环形图）、`DataTable`、`Timeline` 及具备四向地名防重叠标签与触控板/移动端双指捏合放缩的 Leaflet `SpatialMap`。配图经 `/api/media/image` 校验，无图或加载失败时 `0px` 自动收起。
@@ -124,7 +124,7 @@ npm run preview
 - **活跃界面上下文注入**：在已有应用内多轮追问时，自动注入有界脱敏的当前骨架、子视图/覆盖层、选中项、生效筛选、`uiChoices` 偏好及最近最多 4 轮精简对话，覆盖所有支持的后端，不污染 `semanticCache` 且零原始行/凭据泄露。
 
 ### 4. 服务市场、本地授权目录与受控 MCP 连接器
-- **内置服务市场（7 大类 · 26+ 国内外服务插件）**：按需懒加载的服务市场覆盖全网检索、商品比价、地图出行、新闻知识、邮箱只读（纯 TLS IMAP 支持 QQ 邮箱、163 邮箱、Gmail、iCloud、Outlook）、效率协作与自定义服务插件，统一内建 SSRF 防护与 0-Token 详情/路线富化驱动。
+- **内置服务市场（7 大类 · 36 款国内外服务插件）与四层跨 App 操控**：按需懒加载的服务市场除覆盖全网检索、地图出行、邮箱只读（纯 TLS IMAP）外，全面集成 **有状态浏览器桥接**（零依赖 Chrome/Edge MV3 伴侣扩展、独立持久化登录 Profile、MIT `Agent-Reach` 快检与 Apache-2.0 `@playwright/mcp` 复用、小红书草稿与淘宝/京东比价加购及代码级 `HardPaymentBlocker` 支付硬锁）、**开放办公 IM 连接器**（飞书/Lark `lark-mcp` + OpenAPI、Slack、Telegram）、**macOS 原生应用与快捷指令**（iMessage、备忘录、提醒事项、日历、邮件、快捷指令）以及 **混合 AX + 离线 OCR 电脑操控与声明式 App Skills（`skills/apps/*/SKILL.md`）**，详见 [跨 App 操控指南](docs/APP_ACCESS.zh-CN.md)。
 - **本地授权文件夹只读直读**：在设置中白名单授权多个本机目录，并在窗口输入栏一键关联只读文件夹，让本机 Agent 在安全沙箱内直接阅读真实项目或笔记目录。
 - **`local-files` 与 `github` 受控 MCP 连接器**：强制 `realpath` 边界校验与敏感文件黑名单拦截（`.env*`、`*.key`、`*.pem`、`.ssh`、`.git`、符号链接），支持离线 Mock + 真实 REST（`GITHUB_TOKEN` 仅驻留服务端），所有写操作（`append_note`、`create_draft`、`comment_issue`）强制经由两阶段宿主确认（`write_preview` → `confirm`）并支持撤销即清。
 - **Google Workspace 与外部 HTTPS MCP**：完整支持 Google OAuth + PKCE（`/api/google`）、离线 Mock（`/api/mock-google`）及部署端只读 Streamable HTTP 覆盖（`~/.config/unapp/services.json`，`0600`）。
@@ -158,7 +158,7 @@ npm run preview
 | --- | --- | --- |
 | **快速上手与日常部署** | [工作区与快捷键](docs/WORKSPACE.zh-CN.md) · [部署、加密库与 LaunchAgent](docs/DEPLOYMENT.zh-CN.md) | [Workspace & Shortcuts](docs/WORKSPACE.md) · [Deployment, Vault & LaunchAgent](docs/DEPLOYMENT.md) |
 | **核心架构与协议** | [核心架构（Core + Extensions）](docs/ARCHITECTURE.zh-CN.md) · [经典骨架](docs/ARCHETYPES.zh-CN.md) · [数据视图分离](docs/DATASETS.zh-CN.md) · [流式协议与模型提供方](docs/STREAMING.zh-CN.md) · [多视图导航](docs/NAVIGATION.zh-CN.md) · [多端自适应](docs/RESPONSIVE.zh-CN.md) | [Architecture](docs/ARCHITECTURE.md) · [Classic Archetypes](docs/ARCHETYPES.md) · [Data-View Separation](docs/DATASETS.md) · [Streaming & Providers](docs/STREAMING.md) · [Multi-View Navigation](docs/NAVIGATION.md) · [Responsive Rendering](docs/RESPONSIVE.md) |
-| **连接器与偏好缓存** | [受控 MCP 连接器](docs/MCP_CONNECTORS.zh-CN.md) · [跨平台电脑操控](docs/COMPUTER_USE.zh-CN.md) · [服务流程](docs/MCP.zh-CN.md) · [Google 连接器](docs/GOOGLE.zh-CN.md) · [Google 离线 Mock](docs/GOOGLE-MOCK.zh-CN.md) · [显示偏好](docs/UI-CHOICES.zh-CN.md) · [本地语义缓存](docs/SEMANTIC-CACHE.zh-CN.md) | [Managed MCP Connectors](docs/MCP_CONNECTORS.md) · [Cross-Platform Computer Use](docs/COMPUTER_USE.md) · [Service Workflows](docs/MCP.md) · [Google Connector](docs/GOOGLE.md) · [Google Mock](docs/GOOGLE-MOCK.md) · [Display Preferences](docs/UI-CHOICES.md) · [Semantic Cache](docs/SEMANTIC-CACHE.md) |
+| **连接器与偏好缓存** | [跨 App 操控指南](docs/APP_ACCESS.zh-CN.md) · [受控 MCP 连接器](docs/MCP_CONNECTORS.zh-CN.md) · [跨平台电脑操控](docs/COMPUTER_USE.zh-CN.md) · [服务流程](docs/MCP.zh-CN.md) · [Google 连接器](docs/GOOGLE.zh-CN.md) · [Google 离线 Mock](docs/GOOGLE-MOCK.zh-CN.md) · [显示偏好](docs/UI-CHOICES.zh-CN.md) · [本地语义缓存](docs/SEMANTIC-CACHE.zh-CN.md) | [Cross-App Access](docs/APP_ACCESS.md) · [Managed MCP Connectors](docs/MCP_CONNECTORS.md) · [Cross-Platform Computer Use](docs/COMPUTER_USE.md) · [Service Workflows](docs/MCP.md) · [Google Connector](docs/GOOGLE.md) · [Google Mock](docs/GOOGLE-MOCK.md) · [Display Preferences](docs/UI-CHOICES.md) · [Semantic Cache](docs/SEMANTIC-CACHE.md) |
 | **可选扩展与自演化** | [Harness 自演化](docs/HARNESS_EVOLUTION.zh-CN.md) · [多位个人助手](docs/MULTI-PA.zh-CN.md) · [任务对话记录](docs/CONVERSATION.zh-CN.md) | [Harness Self-Evolution](docs/HARNESS_EVOLUTION.md) · [Multi-PA Collaboration](docs/MULTI-PA.md) · [Task Conversations](docs/CONVERSATION.md) |
 | **开源治理与安全** | [贡献指南](CONTRIBUTING.md) · [安全策略](SECURITY.md) · [行为准则](CODE_OF_CONDUCT.md) · [变更日志](CHANGELOG.md) | — |
 

@@ -463,6 +463,10 @@ export const DEFAULT_ENABLED_PLUGIN_IDS: readonly string[] = [
   "weather",
   "exchange-rates",
   "shopping-compare",
+  "agent-reach-cli",
+  "authenticated-browser-bridge",
+  "xiaohongshu-creator-bridge",
+  "ecommerce-authenticated-bridge",
 ];
 
 export const IMAP_PRESETS = {

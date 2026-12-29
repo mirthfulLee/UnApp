@@ -117,6 +117,22 @@ const COMPUTER_USE_STATIC_PATHS = new Set([
   "/api/computer-use/emergency-stop",
 ]);
 
+const APP_ACCESS_STATIC_PATHS = new Set([
+  "/api/app-access/status",
+  "/api/app-access/browser/open-login",
+  "/api/app-access/browser/tool",
+  "/api/app-access/im/tool",
+  "/api/app-access/native/tool",
+  "/api/app-access/skills/match",
+]);
+
+export function isAppAccessApiUrl(url?: string): boolean {
+  if (!url || url.length > 512) return false;
+  const [path, query] = url.split("?");
+  if (!APP_ACCESS_STATIC_PATHS.has(path)) return false;
+  return !query || /^[a-zA-Z0-9_=%&.:-]+$/.test(query);
+}
+
 export function isComputerUseApiUrl(url?: string): boolean {
   if (!url || url.length > 512) return false;
   const [path, query] = url.split("?");
@@ -292,6 +308,7 @@ export function isDesktopHostOnlyApiUrl(
     path === "/api/auth/logout" ||
     path === "/api/auth/vault/clear" ||
     path === "/api/computer-use/permissions/open" ||
+    path === "/api/app-access/browser/open-login" ||
     DELIVERABLE_REVEAL_RE.test(path)
   ) {
     return true;
@@ -640,6 +657,34 @@ export function allowedComputerUseApi(
       path === "/api/computer-use/act" ||
       path === "/api/computer-use/emergency-stop" ||
       COMPUTER_USE_SESSION_CONTROL_RE.test(path))
+  ) {
+    return sameOriginJsonPost(req.headers, maxBytes, env, opts);
+  }
+  return false;
+}
+
+export function allowedAppAccessApi(
+  req: Pick<IncomingMessage, "url" | "method" | "headers">,
+  env: NodeJS.ProcessEnv = process.env,
+  opts?: HttpGuardOptions,
+): boolean {
+  if (
+    !isAppAccessApiUrl(req.url) ||
+    !isAllowedRequestHost(req.headers.host, env, opts)
+  ) {
+    return false;
+  }
+  const path = req.url!.split("?")[0];
+  if (req.method === "GET" && path === "/api/app-access/status") {
+    return sameOriginReadGuard(req.headers, env, opts);
+  }
+  if (
+    req.method === "POST" &&
+    (path === "/api/app-access/browser/open-login" ||
+      path === "/api/app-access/browser/tool" ||
+      path === "/api/app-access/im/tool" ||
+      path === "/api/app-access/native/tool" ||
+      path === "/api/app-access/skills/match")
   ) {
     return sameOriginJsonPost(req.headers, maxBytes, env, opts);
   }

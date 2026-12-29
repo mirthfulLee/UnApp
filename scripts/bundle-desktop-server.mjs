@@ -95,6 +95,18 @@ async function main() {
       recursive: true,
     });
   }
+  const appSkillsDir = join(REPO_ROOT, "skills", "apps");
+  if (existsSync(appSkillsDir)) {
+    cpSync(appSkillsDir, join(assetsDir, "skills", "apps"), {
+      recursive: true,
+    });
+  }
+  const browserExtensionDir = join(REPO_ROOT, "extensions", "unapp-browser-bridge");
+  if (existsSync(browserExtensionDir)) {
+    cpSync(browserExtensionDir, join(assetsDir, "extensions", "unapp-browser-bridge"), {
+      recursive: true,
+    });
+  }
 
   if (hasDist) {
     cpSync(distDir, join(BUNDLE_DIR, "dist"), { recursive: true });

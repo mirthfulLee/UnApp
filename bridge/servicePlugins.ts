@@ -68,6 +68,10 @@ import {
   previewGitHubComment,
   previewWebhookMessage,
 } from "./pluginDrivers/collabMediaDevDrivers.ts";
+import { BROWSER_BRIDGE_PLUGIN_DESCRIPTORS } from "./browserBridge/registry.ts";
+import { IM_CONNECTOR_PLUGINS } from "./im-connectors/registry.ts";
+import { NATIVE_APP_PLUGINS } from "./native-apps/registry.ts";
+import { getAppAccessRuntime } from "./appAccessRuntime.ts";
 
 type BuiltInPluginDef = {
   readonly id: string;
@@ -877,6 +881,87 @@ export const BUILTIN_SERVICE_PLUGINS: readonly BuiltInPluginDef[] = [
     invoke: invokeGitHubPlugin,
     writePreview: (_m, args, ctx) => previewGitHubComment(args, ctx),
   },
+
+  // ==================== 8. Cross-App Access Stage 2A (P0 Browser Bridge + P1-A IM & macOS Native) ====================
+  ...BROWSER_BRIDGE_PLUGIN_DESCRIPTORS.map(
+    (desc): BuiltInPluginDef => ({
+      id: desc.id,
+      name: desc.name,
+      nameZh: desc.nameZh,
+      description: desc.description,
+      descriptionZh: desc.descriptionZh,
+      category: desc.category,
+      region: desc.region,
+      authMode: desc.authMode,
+      defaultEnabled: desc.defaultEnabled,
+      brandDomain: desc.brandDomain,
+      iconKey: desc.iconKey,
+      methods: desc.methods,
+      configFields: desc.configFields,
+      keywords: desc.keywords,
+      invoke: (method, args, ctx) =>
+        getAppAccessRuntime().invokeBrowserPlugin(desc.id, method, args, ctx),
+      ...(desc.methods.some((m) => m.mode === "write")
+        ? {
+            writePreview: (method: string, args: Record<string, unknown>) =>
+              getAppAccessRuntime().previewBrowserWrite(desc.id, method, args),
+          }
+        : {}),
+    }),
+  ),
+  ...IM_CONNECTOR_PLUGINS.map(
+    (desc): BuiltInPluginDef => ({
+      id: desc.id,
+      name: desc.name,
+      nameZh: desc.nameZh,
+      description: desc.description,
+      descriptionZh: desc.descriptionZh,
+      category: desc.category,
+      region: desc.region,
+      authMode: desc.authMode,
+      defaultEnabled: desc.defaultEnabled,
+      brandDomain: desc.brandDomain,
+      iconKey: desc.iconKey,
+      methods: desc.methods,
+      configFields: desc.configFields,
+      keywords: desc.keywords,
+      invoke: (method, args, ctx) =>
+        getAppAccessRuntime().invokeImPlugin(desc.id, method, args, ctx),
+      ...(desc.methods.some((m) => m.mode === "write")
+        ? {
+            writePreview: (method: string, args: Record<string, unknown>) =>
+              getAppAccessRuntime().previewImWrite(desc.id, method, args),
+          }
+        : {}),
+    }),
+  ),
+  ...NATIVE_APP_PLUGINS.map(
+    (desc): BuiltInPluginDef => ({
+      id: desc.id,
+      name: desc.name,
+      nameZh: desc.nameZh,
+      description: desc.description,
+      descriptionZh: desc.descriptionZh,
+      category: desc.category,
+      region: desc.region,
+      authMode: desc.authMode,
+      defaultEnabled: desc.defaultEnabled,
+      brandDomain: desc.brandDomain,
+      iconKey: desc.iconKey,
+      platformCheck: () => process.platform === "darwin",
+      methods: desc.methods,
+      configFields: desc.configFields,
+      keywords: desc.keywords,
+      invoke: (method, args, ctx) =>
+        getAppAccessRuntime().invokeNativePlugin(desc.id, method, args, ctx),
+      ...(desc.methods.some((m) => m.mode === "write")
+        ? {
+            writePreview: (method: string, args: Record<string, unknown>) =>
+              getAppAccessRuntime().previewNativeWrite(desc.id, method, args),
+          }
+        : {}),
+    }),
+  ),
 ];
 
 const BUILTIN_BY_ID = new Map<string, BuiltInPluginDef>(

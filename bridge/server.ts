@@ -41,13 +41,33 @@ import {
   searchRepos,
 } from "./githubMcp.ts";
 import { registerComputerUseMcpTools } from "./computerUse/mcpServer.ts";
+import { registerBrowserBridgeMcpTools } from "./browserBridge/mcpServer.ts";
+import { registerImConnectorMcpTools } from "./im-connectors/registry.ts";
+import { registerNativeAppMcpTools } from "./native-apps/registry.ts";
+import { registerUnifiedAppAccessMcpTools } from "./appAccessMcp.ts";
 
 const rawServiceArg = process.argv[2];
-if (rawServiceArg === "computer-use") {
+if (rawServiceArg === "app-access") {
+  const unifiedServer = new McpServer({ name: "unapp-app-access", version: "1.0.0" });
+  registerUnifiedAppAccessMcpTools(unifiedServer);
+  await unifiedServer.connect(new StdioServerTransport());
+} else if (rawServiceArg === "computer-use") {
   const cuServer = new McpServer({ name: "unapp-computer-use", version: "1.0.0" });
   registerComputerUseMcpTools(cuServer);
   await cuServer.connect(new StdioServerTransport());
   // Stdio transport keeps process alive; exit early from legacy service setup
+} else if (rawServiceArg === "browser-bridge") {
+  const bbServer = new McpServer({ name: "unapp-browser-bridge", version: "1.0.0" });
+  registerBrowserBridgeMcpTools(bbServer);
+  await bbServer.connect(new StdioServerTransport());
+} else if (rawServiceArg === "im-connectors") {
+  const imServer = new McpServer({ name: "unapp-im-connectors", version: "1.0.0" });
+  registerImConnectorMcpTools(imServer);
+  await imServer.connect(new StdioServerTransport());
+} else if (rawServiceArg === "native-apps") {
+  const nativeServer = new McpServer({ name: "unapp-native-apps", version: "1.0.0" });
+  registerNativeAppMcpTools(nativeServer);
+  await nativeServer.connect(new StdioServerTransport());
 } else {
 const id = service.parse(rawServiceArg);
 const server = new McpServer({ name: "unapp-" + id, version: "1.0.0" });

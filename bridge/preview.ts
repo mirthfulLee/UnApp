@@ -113,6 +113,7 @@ import {
   allowed,
   allowedAgentModels,
   allowedAgentUsage,
+  allowedAppAccessApi,
   allowedAuth,
   allowedCompanion,
   allowedComputerUseApi,
@@ -134,6 +135,7 @@ import {
   extractTaskRunControlId,
   isAgentModelsUrl,
   isAgentUsageUrl,
+  isAppAccessApiUrl,
   isAuthUrl,
   isCompanionUrl,
   isComputerUseApiUrl,
@@ -188,6 +190,8 @@ import {
   listServicePlugins,
   updateServicePlugins,
 } from "./servicePlugins.ts";
+import { getAppAccessRuntime } from "./appAccessRuntime.ts";
+import { HardPaymentBlockerError } from "./browserBridge/index.ts";
 import { PluginDriverError } from "./pluginDrivers/httpSafe.ts";
 import { resolveWorkspaceRoot } from "./localFiles.ts";
 import { callback, google, resetGoogleSessions } from "./google.ts";
@@ -890,13 +894,21 @@ export const privateBridge: Plugin = {
       getConfig: () => readComputerUseConfig(process.env),
       taskRegistry,
     });
+    const appAccessRuntime = getAppAccessRuntime();
+    appAccessRuntime.attachTaskRegistry(taskRegistry);
     const unregisterCuPolicy = registerExecutionPolicyClassifier((req) =>
       classifyComputerUseAction(req, readComputerUseConfig(process.env)),
+    );
+    const unregisterAppAccessPolicy = registerExecutionPolicyClassifier((req) =>
+      appAccessRuntime.classifyAction(req),
     );
     const unregisterCuDriver = registerHostActionDriver(
       "computer_use.",
       computerUseController.createHostActionDriver(),
     );
+    const unregisterAppAccessDrivers = appAccessRuntime
+      .createHostActionDrivers()
+      .map(({ prefix, driver }) => registerHostActionDriver(prefix, driver));
     const unregisterDeliverableDriver = registerHostActionDriver(
       "deliverables.save_to_folder",
       async (_toolName, args, ctx) => {
@@ -971,7 +983,10 @@ export const privateBridge: Plugin = {
       }
       activeRoutineSseClients.clear();
       unregisterCuPolicy();
+      unregisterAppAccessPolicy();
       unregisterCuDriver();
+      for (const unreg of unregisterAppAccessDrivers) unreg();
+      appAccessRuntime.attachTaskRegistry(undefined);
       unregisterDeliverableDriver();
       deliverableStore.dispose();
       routineScheduler.dispose();
@@ -1982,6 +1997,274 @@ export const privateBridge: Plugin = {
       }
     }
 
+    async function handleAppAccessRoute(
+      req: IncomingMessage,
+      res: ServerResponse,
+      opts?: { isRemoteCompanion?: boolean; httpOpts?: HttpGuardOptions },
+    ) {
+      const internalBridge = isInternalBridgeRequest(req);
+      const effectiveHttpOpts: HttpGuardOptions | undefined = internalBridge
+        ? { ...(opts?.httpOpts ?? {}), isInternalBridge: true }
+        : opts?.httpOpts;
+      if (
+        !internalBridge &&
+        (!remoteAllowed(req, opts?.isRemoteCompanion) ||
+          !allowedAppAccessApi(req, process.env, effectiveHttpOpts))
+      ) {
+        return send(res, { error: "input" }, 403);
+      }
+      if (
+        !internalBridge &&
+        !opts?.isRemoteCompanion &&
+        isAccessAuthRequired() &&
+        !accessAuth.isAuthenticated(req)
+      ) {
+        return send(res, { error: "unauthorized", authRequired: true }, 401);
+      }
+      res.setHeader("X-Unapp-Usage", "none");
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 20_000);
+      timeout.unref?.();
+      res.once("close", () => controller.abort());
+
+      try {
+        const parsedUrl = new URL(req.url!, "http://127.0.0.1:4217");
+        const pathname = parsedUrl.pathname;
+
+        if (pathname === "/api/app-access/status" && req.method === "GET") {
+          const snapshot = await appAccessRuntime.getStatusSnapshot({
+            env: process.env,
+            includeDoctor: parsedUrl.searchParams.get("doctor") === "1",
+            forceRefreshDoctor: parsedUrl.searchParams.get("refresh") === "1",
+            signal: controller.signal,
+          });
+          return send(res, snapshot);
+        }
+
+        const raw = await readBody(req, maxBytes);
+        const body = raw.trim() ? (JSON.parse(raw) as Record<string, unknown>) : {};
+        const taskId =
+          typeof body.taskId === "string" && body.taskId.trim()
+            ? body.taskId.trim()
+            : "default";
+        const runId =
+          typeof body.runId === "string" && body.runId.trim()
+            ? body.runId.trim()
+            : undefined;
+
+        if (pathname === "/api/app-access/browser/open-login" && req.method === "POST") {
+          if (opts?.isRemoteCompanion) {
+            return send(res, { ok: false, error: "desktop_host_only" }, 403);
+          }
+          const opened = await appAccessRuntime.dispatchBrowserTool(
+            "app_browser_open_login",
+            body,
+            { env: process.env, signal: controller.signal, taskId, runId },
+          );
+          return send(res, opened);
+        }
+
+        if (pathname === "/api/app-access/skills/match" && req.method === "POST") {
+          const matched = appAccessRuntime.matchAppSkill({
+            appName: typeof body.appName === "string" ? body.appName : undefined,
+            bundleId: typeof body.bundleId === "string" ? body.bundleId : undefined,
+            processName: typeof body.processName === "string" ? body.processName : undefined,
+            windowTitle: typeof body.windowTitle === "string" ? body.windowTitle : undefined,
+            url: typeof body.url === "string" ? body.url : undefined,
+            domain: typeof body.domain === "string" ? body.domain : undefined,
+            query: typeof body.query === "string" ? body.query : undefined,
+            includeBody: body.includeBody === true,
+          });
+          return send(res, matched);
+        }
+
+        if (pathname === "/api/app-access/browser/tool" && req.method === "POST") {
+          const tool = typeof body.tool === "string" ? body.tool.trim() : "";
+          const args =
+            body.args && typeof body.args === "object" && !Array.isArray(body.args)
+              ? (body.args as Record<string, unknown>)
+              : {};
+          if (!tool) {
+            return send(res, { ok: false, error: "invalid_input", detail: "Missing tool name." }, 400);
+          }
+
+          if (
+            tool === "app_xiaohongshu_note" &&
+            args.mode === "publish" &&
+            !(args.confirmed === true && typeof args.confirmationToken === "string" && args.confirmationToken.trim())
+          ) {
+            const mut = await taskRegistry.submitMutation({
+              taskId,
+              runId,
+              toolName: "app_xiaohongshu_note",
+              args: { ...args, mode: "publish" },
+              originContext: {
+                authenticated: true,
+                isRemoteCompanion: Boolean(opts?.isRemoteCompanion),
+              },
+              env: process.env,
+              signal: controller.signal,
+            });
+            if (mut.status === "requires_approval") {
+              return send(res, {
+                ok: true,
+                status: "requires_approval",
+                requiresConfirmation: true,
+                tier: 2,
+                proposal: mut.proposal,
+                run: mut.run,
+              });
+            }
+            return send(res, { ok: true, ...mut });
+          }
+
+          const out = await appAccessRuntime.dispatchBrowserTool(tool, args, {
+            env: process.env,
+            signal: controller.signal,
+            taskId,
+            runId,
+          });
+          return send(res, out);
+        }
+
+        if (pathname === "/api/app-access/im/tool" && req.method === "POST") {
+          const tool = typeof body.tool === "string" ? body.tool.trim() : "";
+          const args =
+            body.args && typeof body.args === "object" && !Array.isArray(body.args)
+              ? (body.args as Record<string, unknown>)
+              : {};
+          if (!tool) {
+            return send(res, { ok: false, error: "invalid_input", detail: "Missing tool name." }, 400);
+          }
+          if (tool.endsWith(".send_message") && args.confirmed !== true) {
+            const mut = await taskRegistry.submitMutation({
+              taskId,
+              runId,
+              toolName: tool,
+              args,
+              originContext: {
+                authenticated: true,
+                isRemoteCompanion: Boolean(opts?.isRemoteCompanion),
+              },
+              env: process.env,
+              signal: controller.signal,
+            });
+            if (mut.status === "requires_approval") {
+              return send(res, {
+                ok: true,
+                status: "requires_approval",
+                requiresConfirmation: true,
+                tier: 2,
+                proposal: mut.proposal,
+                run: mut.run,
+              });
+            }
+            return send(res, { ok: true, ...mut });
+          }
+          const out = await appAccessRuntime.dispatchImTool(tool, args, {
+            env: process.env,
+            signal: controller.signal,
+            taskId,
+            runId,
+          });
+          return send(res, out);
+        }
+
+        if (pathname === "/api/app-access/native/tool" && req.method === "POST") {
+          const tool = typeof body.tool === "string" ? body.tool.trim() : "";
+          const args =
+            body.args && typeof body.args === "object" && !Array.isArray(body.args)
+              ? (body.args as Record<string, unknown>)
+              : {};
+          if (!tool) {
+            return send(res, { ok: false, error: "invalid_input", detail: "Missing tool name." }, 400);
+          }
+          const isOutboundNative =
+            tool === "apple_imessage.send_message" ||
+            tool === "apple_mail.send_mail" ||
+            tool === "apple_shortcuts.run_shortcut";
+          if (isOutboundNative && args.confirmed !== true) {
+            const mut = await taskRegistry.submitMutation({
+              taskId,
+              runId,
+              toolName: tool,
+              args,
+              originContext: {
+                authenticated: true,
+                isRemoteCompanion: Boolean(opts?.isRemoteCompanion),
+              },
+              env: process.env,
+              signal: controller.signal,
+            });
+            if (mut.status === "requires_approval") {
+              return send(res, {
+                ok: true,
+                status: "requires_approval",
+                requiresConfirmation: true,
+                tier: 2,
+                proposal: mut.proposal,
+                run: mut.run,
+              });
+            }
+            return send(res, { ok: true, ...mut });
+          }
+          const out = await appAccessRuntime.dispatchNativeTool(tool, args, {
+            signal: controller.signal,
+            taskId,
+            runId,
+          });
+          return send(res, out);
+        }
+
+        return send(res, { ok: false, error: "not_found" }, 404);
+      } catch (err) {
+        if ((err as { status?: number })?.status === 413) {
+          return send(res, { ok: false, error: "payload_too_large" }, 413);
+        }
+        if (err instanceof HardPaymentBlockerError) {
+          return send(
+            res,
+            {
+              ok: false,
+              blocked: true,
+              code: err.code,
+              matchedRule: err.matchedRule,
+              reason: err.message,
+              reasonZh: err.reasonZh,
+            },
+            403,
+          );
+        }
+        if (err instanceof TaskRunnerError) {
+          return send(
+            res,
+            { ok: false, error: err.code, detail: err.message },
+            err.status,
+          );
+        }
+        if (err instanceof PluginDriverError) {
+          return send(
+            res,
+            { ok: false, error: err.code, detail: err.message },
+            err.status,
+          );
+        }
+        return send(
+          res,
+          {
+            ok: false,
+            error: "execution_failed",
+            detail:
+              err instanceof Error ? err.message : "App access request failed.",
+          },
+          400,
+        );
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
     const companionManager = new MobileCompanionManager({ env: process.env });
     const initialCompanionCfg = readMobileCompanionConfig(process.env);
     let companionEnabled = initialCompanionCfg.enabled;
@@ -2756,6 +3039,8 @@ export const privateBridge: Plugin = {
           return handleTasksApiRoute(req, res, routeCtx);
         if (isComputerUseApiUrl(req.url))
           return handleComputerUseRoute(req, res, routeCtx);
+        if (isAppAccessApiUrl(req.url))
+          return handleAppAccessRoute(req, res, routeCtx);
         if (isDocumentsApiUrl(req.url))
           return handleDocumentsRoute(req, res, routeCtx);
         if (isDeliverablesApiUrl(req.url))

@@ -49,9 +49,12 @@ function assertValidIconFile(filename: string): number {
   return stat.size;
 }
 
-test("Batch #5 (R27): all 26 built-in plugins and 5 IMAP presets have valid, crisp static icons in public/plugin-icons/ within size budget", () => {
+test("Batch #5 (R27): all built-in plugins (36) and 5 IMAP presets have valid, crisp static icons in public/plugin-icons/ within size budget", () => {
   assert.ok(existsSync(ICON_DIR), "public/plugin-icons directory must exist");
-  assert.equal(BUILTIN_SERVICE_PLUGINS.length, 26);
+  assert.ok(
+    BUILTIN_SERVICE_PLUGINS.length >= 36,
+    `Expected >= 36 built-in plugins, got ${BUILTIN_SERVICE_PLUGINS.length}`,
+  );
 
   for (const plugin of BUILTIN_SERVICE_PLUGINS) {
     const file = BUILTIN_PLUGIN_ICON_FILES[plugin.id];

@@ -31,10 +31,77 @@ export function humanizeToolName(
       title: zh ? "捕获目标窗口画面" : "Capturing window preview",
     };
   }
+  if (lower.includes("computer_use_match_skill") || lower.includes("match_skill")) {
+    return {
+      kind: "computer_use",
+      title: zh ? "匹配应用操作策略" : "Matching App Skill guidance",
+    };
+  }
   if (lower.includes("computer_act") || lower.startsWith("computer_use.")) {
     return {
       kind: "computer_use",
       title: zh ? "执行桌面交互动作" : "Operating desktop window",
+    };
+  }
+  if (lower.includes("agent_reach")) {
+    return {
+      kind: "research",
+      title: zh ? "检查多平台快检通道" : "Checking fast content channels",
+    };
+  }
+  if (lower.includes("xiaohongshu_note")) {
+    return {
+      kind: "tool",
+      title: zh ? "准备小红书图文草稿" : "Preparing Xiaohongshu note draft",
+    };
+  }
+  if (lower.includes("xiaohongshu")) {
+    return {
+      kind: "research",
+      title: zh ? "检索小红书登录态笔记" : "Searching Xiaohongshu notes",
+    };
+  }
+  if (lower.includes("ecommerce_cart") || lower.includes("checkout")) {
+    return {
+      kind: "tool",
+      title: zh ? "核对商品规格与加购" : "Preparing cart / checkout preview",
+    };
+  }
+  if (lower.includes("ecommerce")) {
+    return {
+      kind: "research",
+      title: zh ? "比价与提取商品规格" : "Comparing product prices & specs",
+    };
+  }
+  if (lower.includes("open_login") || lower.includes("browser_bridge")) {
+    return {
+      kind: "tool",
+      title: zh ? "连接已登录浏览器" : "Connecting browser session",
+    };
+  }
+  if (lower.includes("feishu") || lower.includes("slack") || lower.includes("telegram")) {
+    return {
+      kind: lower.includes("send") ? "tool" : "research",
+      title: lower.includes("send")
+        ? zh
+          ? "准备外发办公消息"
+          : "Preparing outbound IM message"
+        : zh
+          ? "检索办公聊天记录"
+          : "Searching IM messages",
+    };
+  }
+  if (
+    lower.includes("apple_imessage") ||
+    lower.includes("apple_notes") ||
+    lower.includes("apple_reminders") ||
+    lower.includes("apple_calendar") ||
+    lower.includes("apple_mail") ||
+    lower.includes("apple_shortcuts")
+  ) {
+    return {
+      kind: "tool",
+      title: zh ? "访问 Mac 原生应用" : "Accessing Mac native app",
     };
   }
   if (

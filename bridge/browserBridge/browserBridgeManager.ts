@@ -310,6 +310,11 @@ export class BrowserBridgeManager {
     this.config = { ...this.config, mode };
   }
 
+  setCdpEndpoint(endpoint: string): void {
+    const validated = validateCdpEndpoint(endpoint);
+    this.config = { ...this.config, cdpEndpoint: validated };
+  }
+
   getConfig(): Readonly<BrowserBridgeConfig> {
     return { ...this.config };
   }

@@ -791,6 +791,114 @@ function buildDefaultFieldsForTool(
       },
     ];
   }
+  if (toolName === "app_xiaohongshu_note" || toolName === "browser_bridge.xhs_publish") {
+    const tagsStr = Array.isArray(args.tags)
+      ? args.tags.map((t) => String(t)).join(", ")
+      : typeof args.tags === "string"
+        ? args.tags
+        : "";
+    return [
+      { key: "platform", label: "Platform / 平台", value: "Xiaohongshu / 小红书", editable: false },
+      { key: "title", label: "Title / 笔记标题", value: String(args.title ?? ""), editable: true },
+      {
+        key: "body",
+        label: "Content / 笔记正文",
+        value: String(args.body ?? ""),
+        editable: true,
+        multiline: true,
+      },
+      ...(tagsStr
+        ? [{ key: "tags", label: "Tags / 话题标签", value: tagsStr, editable: true }]
+        : []),
+    ];
+  }
+  if (
+    toolName === "feishu.send_message" ||
+    toolName === "slack.send_message" ||
+    toolName === "telegram.send_message"
+  ) {
+    const platformLabel =
+      toolName === "feishu.send_message"
+        ? "Feishu / 飞书"
+        : toolName === "slack.send_message"
+          ? "Slack"
+          : "Telegram";
+    const recipientName = String(
+      args.recipientDisplayName ??
+        args.channelName ??
+        args.channelOrThreadName ??
+        args.recipientId ??
+        args.channelId ??
+        args.chatId ??
+        "",
+    ).trim();
+    const targetId = String(
+      args.recipientId ?? args.channelId ?? args.chatId ?? "",
+    ).trim();
+    const fields: ApprovalField[] = [
+      { key: "platform", label: "Platform / 平台", value: platformLabel, editable: false },
+      {
+        key: "recipientDisplayName",
+        label: "Recipient or Chat / 收件人或群聊",
+        value: recipientName || targetId,
+        editable: false,
+      },
+      ...(targetId && targetId !== recipientName
+        ? [{ key: "recipientId", label: "Verified Target ID / 核验目标 ID", value: targetId, editable: false }]
+        : []),
+    ];
+    if (typeof args.title === "string" && args.title.trim()) {
+      fields.push({ key: "title", label: "Title / 标题", value: args.title.trim(), editable: true });
+    }
+    fields.push({
+      key: "text",
+      label: "Message / 待发送内容",
+      value: String(args.text ?? args.draftContent ?? ""),
+      editable: true,
+      multiline: true,
+    });
+    return fields;
+  }
+  if (
+    toolName === "apple_imessage.send_message" ||
+    toolName === "apple_mail.send_mail" ||
+    toolName === "apple_shortcuts.run_shortcut"
+  ) {
+    if (toolName === "apple_shortcuts.run_shortcut") {
+      return [
+        { key: "platform", label: "Platform / 平台", value: "Apple Shortcuts / 快捷指令", editable: false },
+        { key: "name", label: "Shortcut / 快捷指令名称", value: String(args.name ?? ""), editable: false },
+        ...(typeof args.inputText === "string" && args.inputText.trim()
+          ? [{ key: "inputText", label: "Input / 输入内容", value: args.inputText, editable: true, multiline: true }]
+          : []),
+      ];
+    }
+    const isMail = toolName === "apple_mail.send_mail";
+    const recipient = isMail
+      ? Array.isArray(args.to)
+        ? args.to.join(", ")
+        : String(args.to ?? "")
+      : String(args.recipientDisplayName ?? args.recipient ?? "");
+    return [
+      {
+        key: "platform",
+        label: "Platform / 平台",
+        value: isMail ? "Apple Mail / 邮件" : "Apple Messages / iMessage",
+        editable: false,
+      },
+      { key: "recipient", label: "Recipient / 收件人", value: recipient, editable: false },
+      ...(isMail
+        ? [{ key: "subject", label: "Subject / 邮件主题", value: String(args.subject ?? ""), editable: true }]
+        : []),
+      {
+        key: isMail ? "body" : "text",
+        label: "Message / 待发送内容",
+        value: String(isMail ? (args.body ?? "") : (args.text ?? "")),
+        editable: true,
+        multiline: true,
+      },
+    ];
+  }
   if (toolName.startsWith("computer_use.")) {
     const out: ApprovalField[] = [];
     const appVal = String(args.app ?? args.appName ?? "").trim();
@@ -842,6 +950,15 @@ function defaultActionTitle(toolName: string, verdict: ActionPolicyVerdict): str
   if (toolName === "github.create_issue") return "Create GitHub issue";
   if (toolName === "webhook_post") return "Send external webhook";
   if (toolName === "clipboard_or_export") return "Export content";
+  if (toolName === "app_xiaohongshu_note" || toolName === "browser_bridge.xhs_publish") {
+    return "Confirm Xiaohongshu publish / 确认发布小红书笔记";
+  }
+  if (toolName === "feishu.send_message") return "Confirm Feishu message / 确认发送飞书消息";
+  if (toolName === "slack.send_message") return "Confirm Slack message / 确认发送 Slack 消息";
+  if (toolName === "telegram.send_message") return "Confirm Telegram message / 确认发送 Telegram 消息";
+  if (toolName === "apple_imessage.send_message") return "Confirm iMessage / 确认发送信息";
+  if (toolName === "apple_mail.send_mail") return "Confirm Apple Mail / 确认发送邮件";
+  if (toolName === "apple_shortcuts.run_shortcut") return "Confirm Apple Shortcut / 确认运行快捷指令";
   if (toolName.startsWith("computer_use.")) return "Confirm desktop action";
   return `Confirm ${toolName}`;
 }
