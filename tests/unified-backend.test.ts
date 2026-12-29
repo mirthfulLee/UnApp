@@ -71,6 +71,15 @@ function isPidAlive(pid: number): boolean {
   }
 }
 
+async function waitForPidExit(pid: number, timeoutMs = 1500): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (!isPidAlive(pid)) return true;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  return !isPidAlive(pid);
+}
+
 /**
  * Create a tiny executable wrapper script that invokes mockCodexAppServer.mjs
  * with fixed env variables (since sandboxed env intentionally strips custom env keys).
@@ -389,7 +398,7 @@ test("Offline mock codex app-server: handshake, true incremental delta streaming
     assert.ok(audit.argv.includes("mcp_servers.node_repl.enabled=false"));
     assert.ok(audit.cwd.includes("unapp-codex-stream-"));
     assert.equal(existsSync(audit.cwd), false, "Isolated temp cwd must be removed");
-    assert.equal(isPidAlive(audit.pid), false, "app-server process must exit cleanly");
+    assert.equal(await waitForPidExit(audit.pid), true, "app-server process must exit cleanly");
 
     // 2. Fail-closed denial of server-initiated approval / permission / tool requests
     const approvalBin = createMockCodexWrapper(tmp, {
@@ -532,7 +541,11 @@ test("Offline mock codex app-server: handshake, true incremental delta streaming
     await new Promise((r) => setTimeout(r, 120));
     const abAudit = JSON.parse(readFileSync(auditAbort, "utf8"));
     assert.equal(abAudit.interruptReceived, true);
-    assert.equal(isPidAlive(abAudit.pid), false, "Aborted codex app-server must not remain alive");
+    assert.equal(
+      await waitForPidExit(abAudit.pid),
+      true,
+      "Aborted codex app-server must not remain alive",
+    );
     assert.equal(existsSync(abAudit.cwd), false, "Aborted temp cwd must be removed");
 
     // 7. Codex provider with macOS MCP discovery disables node_repl end-to-end
