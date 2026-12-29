@@ -1,0 +1,711 @@
+.liveExecStage {
+  display: grid;
+  gap: 14px;
+  padding: 6px 0 18px;
+  min-width: 0;
+}
+
+.liveExecStage.compact {
+  padding: 0 0 12px;
+}
+
+.liveExecHeader {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fbfa 100%);
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--line));
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+.liveExecHeaderTop {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.liveExecPhaseBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--dark);
+  font-size: 12px;
+  font-weight: 600;
+  max-width: 100%;
+}
+
+.liveExecPhaseBadge.status-waiting_approval {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.liveExecPhaseBadge.status-takeover {
+  background: #e0e7ff;
+  color: #3730a3;
+}
+
+.liveExecPhaseBadge.status-paused {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.liveExecPhaseBadge.status-error {
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.liveExecMetaPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--sub);
+  background: #f3f6f5;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.liveExecHeaderActions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.liveExecCtrlBtn {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  gap: 5px;
+  border-radius: 8px;
+}
+
+.liveExecHeadlineRow {
+  display: grid;
+  gap: 4px;
+}
+
+.liveExecTitle {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+
+.liveExecCurrentDigest {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--sub);
+}
+
+.liveExecPromptPill {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: #f6faf8;
+  border: 1px solid color-mix(in srgb, var(--accent) 16%, var(--line));
+  color: var(--sub);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.liveExecPromptPill svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent);
+}
+
+/* Structured Step Feed */
+.liveExecSteps {
+  list-style: none;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  display: grid;
+  gap: 10px;
+}
+
+.liveExecStep {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  padding: 6px 8px;
+  border-radius: 10px;
+  transition: background 140ms ease;
+}
+
+.liveExecStep.status-running {
+  background: #f7fbf9;
+}
+
+.liveExecStep.status-waiting_approval {
+  background: #fffbeb;
+}
+
+.liveExecStep.status-takeover {
+  background: #eef2ff;
+}
+
+.liveExecStep.status-error {
+  background: #fef2f2;
+}
+
+.liveExecStepIcon {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  margin-top: 1px;
+  background: #f1f5f4;
+  color: var(--sub);
+}
+
+.liveExecStep.status-done .liveExecStepIcon {
+  background: #e6f6ee;
+  color: var(--accent);
+}
+
+.liveExecStep.status-running .liveExecStepIcon {
+  background: var(--tint);
+  color: var(--dark);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.liveExecStep.status-waiting_approval .liveExecStepIcon {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.liveExecStep.status-takeover .liveExecStepIcon {
+  background: #e0e7ff;
+  color: #4338ca;
+}
+
+.liveExecStep.status-error .liveExecStepIcon {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.liveExecStepBody {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.liveExecStepTop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.liveExecStepKindIcon {
+  color: var(--sub);
+  flex: none;
+  opacity: 0.78;
+}
+
+.liveExecStepTitle {
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--ink);
+  font-weight: 550;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.liveExecStep.status-done .liveExecStepTitle {
+  color: #334155;
+  font-weight: 500;
+}
+
+.liveExecStepDuration {
+  margin-left: auto;
+  flex: none;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--sub);
+}
+
+.liveExecStepDetail {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--sub);
+  word-break: break-word;
+}
+
+.liveExecStepChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.liveExecChip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #e2e8f0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Live Computer Use Console */
+.liveCuConsole {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 14px;
+  padding: 14px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line));
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  min-width: 0;
+}
+
+.liveCuConsole.status-waiting_approval {
+  border-color: #f59e0b;
+}
+
+.liveCuConsole.status-takeover {
+  border-color: #6366f1;
+}
+
+.liveCuPreviewCol,
+.liveCuControlCol {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  min-width: 0;
+}
+
+.liveCuWindowBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  border-radius: 10px 10px 0 0;
+  background: #0f172a;
+  color: #f8fafc;
+  font-size: 12px;
+  min-width: 0;
+}
+
+.liveCuTrafficLights {
+  display: inline-flex;
+  gap: 5px;
+  flex: none;
+}
+
+.liveCuTrafficLights i {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  display: block;
+}
+
+.liveCuTrafficLights i:nth-child(1) { background: #fb7185; }
+.liveCuTrafficLights i:nth-child(2) { background: #fbbf24; }
+.liveCuTrafficLights i:nth-child(3) { background: #34d399; }
+
+.liveCuWindowTitle {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.liveCuStatusPill {
+  margin-left: auto;
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(52, 211, 153, 0.2);
+  color: #a7f3d0;
+}
+
+.liveCuStatusPill.status-waiting_approval {
+  background: rgba(251, 191, 36, 0.24);
+  color: #fde68a;
+}
+
+.liveCuStatusPill.status-takeover {
+  background: rgba(129, 140, 248, 0.28);
+  color: #c7d2fe;
+}
+
+.liveCuStatusPill.status-paused,
+.liveCuStatusPill.status-stopped {
+  background: rgba(148, 163, 184, 0.24);
+  color: #e2e8f0;
+}
+
+.liveCuFrameWrap {
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+}
+
+.liveCuPreviewStage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  background: #f1f5f9;
+  overflow: hidden;
+}
+
+.liveCuPreviewImg {
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  display: block;
+}
+
+.liveCuPreviewEmpty {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--sub);
+  font-size: 12.5px;
+}
+
+/* Target Element Highlight Overlay */
+.liveCuHighlightBox {
+  position: absolute;
+  border: 2px solid #2563eb;
+  border-radius: 6px;
+  background: rgba(37, 99, 235, 0.14);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.22);
+  pointer-events: none;
+  transition: left 180ms ease, top 180ms ease, width 180ms ease, height 180ms ease;
+  animation: liveCuPulse 1.8s ease-in-out infinite;
+  box-sizing: border-box;
+}
+
+.liveCuHighlightTag {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 4px);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: #1d4ed8;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.22);
+}
+
+.liveCuHighlightBox.tag-below .liveCuHighlightTag {
+  bottom: auto;
+  top: calc(100% + 4px);
+}
+
+@keyframes liveCuPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.24);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(37, 99, 235, 0.12);
+  }
+}
+
+.liveCuControlsBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.liveCuControlsBar button {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.liveCuControlsBar .danger {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+
+.liveCuTakeoverCallout {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  color: #312e81;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.liveCuTakeoverCallout svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.liveCuActionLog {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.liveCuActionItem {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 12.5px;
+  min-width: 0;
+}
+
+.liveCuActionMain {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.liveCuActionLabel {
+  font-weight: 550;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.liveCuActionDetail {
+  font-size: 11.5px;
+  color: var(--sub);
+  word-break: break-word;
+}
+
+.liveCuVerifyBadge {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.liveCuVerifyBadge.verified {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.liveCuVerifyBadge.waiting {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+/* Inline Tier 2 Approval inside Live Computer Use Console */
+.liveCuApprovalCard {
+  display: grid;
+  gap: 9px;
+  padding: 11px 12px;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1px solid #f59e0b;
+}
+
+.liveCuApprovalHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #92400e;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.liveCuApprovalSummary {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #78350f;
+}
+
+.liveCuApprovalFields {
+  display: grid;
+  gap: 6px;
+}
+
+.liveCuApprovalField {
+  display: grid;
+  gap: 3px;
+  font-size: 11.5px;
+  color: #78350f;
+}
+
+.liveCuApprovalField input,
+.liveCuApprovalField textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #fcd34d;
+  border-radius: 7px;
+  padding: 5px 8px;
+  background: #ffffff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.liveCuApprovalFieldReadonly {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.liveCuApprovalBtns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.liveCuApprovalError {
+  margin: 0;
+  font-size: 12px;
+  color: #b91c1c;
+}
+
+/* Post-Completion Docked Execution Trace Bar */
+.execTraceBar {
+  margin-bottom: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #fafcfb;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.execTraceBar.attention {
+  border-color: #f59e0b;
+  background: #fffdf5;
+}
+
+.execTraceToggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.execTraceToggle:hover {
+  background: rgba(15, 23, 42, 0.03);
+}
+
+.execTraceLabel {
+  font-weight: 600;
+  color: #334155;
+}
+
+.execTraceBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #e6f6ee;
+  color: var(--dark);
+}
+
+.execTraceBadge.waiting {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.execTraceBadge.takeover {
+  background: #e0e7ff;
+  color: #3730a3;
+}
+
+.execTraceBody {
+  display: grid;
+  gap: 12px;
+  padding: 0 12px 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+@media (max-width: 720px) {
+  .liveCuConsole {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 11px;
+  }
+  .liveExecHeader {
+    padding: 12px;
+  }
+  .liveExecTitle {
+    font-size: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .liveCuHighlightBox {
+    animation: none;
+  }
+}

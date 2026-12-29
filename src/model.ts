@@ -2,6 +2,7 @@ import { addDays, format, isValid, parseISO } from "date-fns";
 import { tr } from "./i18n.ts";
 import { blank } from "./personal.ts";
 import type { BackendSessionRef, ReasoningEffort } from "./protocol.ts";
+import type { TaskExecutionTrace } from "./liveActivity.ts";
 
 export type Slot = { date: string; start: string; end: string };
 export type Appointment = Slot & { id: string; title: string };
@@ -88,6 +89,7 @@ export type CanvasTask = Base & {
   openuiState?: Record<string, unknown>;
   markdown?: string;
   source?: string;
+  executionTrace?: TaskExecutionTrace;
 };
 
 export type Task = (

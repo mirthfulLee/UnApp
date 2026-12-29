@@ -11,13 +11,50 @@ export type ComputerUseMcpOptions = {
   env?: NodeJS.ProcessEnv;
   driver?: ComputerUseDriver;
   getConfig?: () => ComputerUseConfig;
+  fetchImpl?: typeof fetch;
 };
+
+function resolveInternalBridgeConfig(env: NodeJS.ProcessEnv): {
+  baseUrl: string;
+  token: string;
+  taskId?: string;
+  runId?: string;
+} | null {
+  const rawUrl = env.UNAPP_INTERNAL_BRIDGE_URL?.trim();
+  const token = env.UNAPP_INTERNAL_BRIDGE_TOKEN?.trim();
+  if (!rawUrl || !token) return null;
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (
+      (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+      (host !== "127.0.0.1" && host !== "localhost" && host !== "::1")
+    ) {
+      return null;
+    }
+    return {
+      baseUrl: parsed.origin,
+      token,
+      taskId: env.UNAPP_ACTIVE_TASK_ID?.trim() || undefined,
+      runId: env.UNAPP_ACTIVE_RUN_ID?.trim() || undefined,
+    };
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Registers UnApp's built-in Computer Use MCP tools (`computer_list_windows`,
  * `computer_inspect_window`, `computer_capture_window`, `computer_act`) onto an
  * `McpServer` instance so Codex, Claude Code, Antigravity, ACP agents, and
  * OpenAI-Compatible backends all share the exact same policy-gated Computer Use layer.
+ *
+ * When `UNAPP_INTERNAL_BRIDGE_URL` + `UNAPP_INTERNAL_BRIDGE_TOKEN` are present,
+ * tool calls forward over authenticated loopback HTTP to the live in-process
+ * `ComputerUseController` & `TaskExecutionRegistry` so live screenshots, target
+ * bounding boxes, action logs, and Tier 2 `ActionConfirmCard` proposals stream
+ * immediately onto the browser canvas. Falls back cleanly to a local driver when
+ * invoked standalone without a live bridge URL.
  */
 export function registerComputerUseMcpTools(
   server: McpServer,
@@ -25,6 +62,7 @@ export function registerComputerUseMcpTools(
 ): ComputerUseController {
   const env = opts.env ?? process.env;
   const getConfig = opts.getConfig ?? (() => readComputerUseConfig(env));
+  const fetchFn = opts.fetchImpl ?? fetch;
   const controller = new ComputerUseController({
     driver: opts.driver,
     getConfig,
@@ -40,6 +78,45 @@ export function registerComputerUseMcpTools(
     content: [{ type: "text" as const, text: message.slice(0, 400) }],
   });
 
+  async function forwardToLiveBridge(
+    method: "GET" | "POST",
+    path: string,
+    payload?: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<Record<string, unknown> | null> {
+    const bridge = resolveInternalBridgeConfig(env);
+    if (!bridge) return null;
+    const url = `${bridge.baseUrl}${path}`;
+    const bodyObj =
+      method === "POST"
+        ? {
+            ...(bridge.taskId ? { taskId: bridge.taskId } : {}),
+            ...(bridge.runId ? { runId: bridge.runId } : {}),
+            ...(payload ?? {}),
+          }
+        : undefined;
+    const res = await fetchFn(url, {
+      method,
+      headers: {
+        ...(method === "POST" ? { "Content-Type": "application/json" } : {}),
+        "X-Personal-Agent": "1",
+        "X-UnApp-Internal-Token": bridge.token,
+      },
+      ...(bodyObj ? { body: JSON.stringify(bodyObj) } : {}),
+      redirect: "error",
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(15_000)])
+        : AbortSignal.timeout(15_000),
+    });
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) {
+      throw new Error(
+        String(data.detail || data.error || `Bridge returned HTTP ${res.status}`),
+      );
+    }
+    return data;
+  }
+
   server.registerTool(
     "computer_list_windows",
     {
@@ -52,6 +129,16 @@ export function registerComputerUseMcpTools(
     },
     async ({ app }, extra) => {
       try {
+        const qs = app ? `?app=${encodeURIComponent(app)}` : "";
+        const forwarded = await forwardToLiveBridge(
+          "GET",
+          `/api/computer-use/windows${qs}`,
+          undefined,
+          extra.signal,
+        );
+        if (forwarded) {
+          return ok({ ok: true, windows: forwarded.windows ?? [] });
+        }
         const windows = await controller.listWindows({
           app,
           signal: extra.signal,
@@ -81,6 +168,24 @@ export function registerComputerUseMcpTools(
     },
     async (args, extra) => {
       try {
+        const forwarded = await forwardToLiveBridge(
+          "POST",
+          "/api/computer-use/inspect",
+          args as Record<string, unknown>,
+          extra.signal,
+        );
+        if (forwarded) {
+          const inspection = (forwarded.inspection ?? {}) as Record<string, unknown>;
+          return ok({
+            ok: true,
+            window: inspection.window,
+            elements: inspection.elements,
+            treeText: inspection.treeText,
+            gateDetected: inspection.gateDetected ?? null,
+            session: forwarded.session,
+            ...(forwarded.frame ? { frame: forwarded.frame } : {}),
+          });
+        }
         const res = await controller.inspectWindow({
           ...args,
           signal: extra.signal,
@@ -117,6 +222,19 @@ export function registerComputerUseMcpTools(
     },
     async (args, extra) => {
       try {
+        const forwarded = await forwardToLiveBridge(
+          "POST",
+          "/api/computer-use/capture",
+          args as Record<string, unknown>,
+          extra.signal,
+        );
+        if (forwarded) {
+          return ok({
+            ok: true,
+            frame: forwarded.frame,
+            ...(forwarded.session ? { session: forwarded.session } : {}),
+          });
+        }
         const res = await controller.captureWindow({
           ...args,
           signal: extra.signal,
@@ -172,6 +290,46 @@ export function registerComputerUseMcpTools(
     },
     async (args, extra) => {
       try {
+        const forwarded = await forwardToLiveBridge(
+          "POST",
+          "/api/computer-use/act",
+          args as Record<string, unknown>,
+          extra.signal,
+        );
+        if (forwarded) {
+          if (forwarded.status === "requires_approval") {
+            return ok({
+              ok: false,
+              status: "requires_approval",
+              tier: 2,
+              proposal: forwarded.proposal,
+              session: forwarded.session,
+              action: args.action,
+              app: args.app,
+              elementLabel: args.elementLabel,
+              instruction:
+                "Pause and emit an OpenUI ActionConfirmCard with this proposalId so the human can review and confirm before execution.",
+            });
+          }
+          const actResult = (forwarded.result ?? forwarded) as Record<string, unknown>;
+          return ok({
+            ok: actResult.status !== "failed",
+            status: actResult.gateDetected
+              ? "takeover_required"
+              : actResult.status ?? "executed",
+            action: actResult.action ?? args.action,
+            verification: actResult.verification,
+            detail: actResult.detail,
+            ...(actResult.targetLabel ? { targetLabel: actResult.targetLabel } : {}),
+            ...(actResult.readBackValue !== undefined
+              ? { readBackValue: actResult.readBackValue }
+              : {}),
+            ...(actResult.gateDetected ? { gateDetected: actResult.gateDetected } : {}),
+            ...(actResult.frame ? { frame: actResult.frame } : {}),
+            session: actResult.session ?? forwarded.session,
+          });
+        }
+
         const cfg = getConfig();
         const verdict = classifyComputerUseAction(
           {

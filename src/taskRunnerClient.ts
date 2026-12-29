@@ -1,6 +1,7 @@
 import { notifyAuthRequired } from "./authClient.ts";
 import { apiFetch } from "./desktopLinkClient.ts";
 import { lang, local } from "./i18n.ts";
+import type { ActivityStep, ComputerUseLiveSnapshot } from "./liveActivity.ts";
 
 export type TaskRunStatusDto =
   | "running"
@@ -65,6 +66,8 @@ export interface TaskRunSnapshotDto {
   title: string;
   status: TaskRunStatusDto;
   steps: TaskRunStepDto[];
+  activitySteps?: ActivityStep[];
+  computerUseSnapshot?: ComputerUseLiveSnapshot;
   pendingProposals: PendingApprovalProposalDto[];
   resolvedProposals: PendingApprovalProposalDto[];
   createdAt: string;

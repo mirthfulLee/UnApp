@@ -1,6 +1,12 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { getUnAppOpenUIParser, walkOpenUINodes } from "../src/openui/runtime.ts";
 import {
+  sanitizeActivityStep,
+  upsertActivityStep,
+  type ActivityStep,
+  type ComputerUseLiveSnapshot,
+} from "../src/liveActivity.ts";
+import {
   appendFileSync,
   lstatSync,
   mkdirSync,
@@ -105,6 +111,8 @@ export type TaskRunSnapshot = {
   title: string;
   status: TaskRunStatus;
   steps: TaskRunStep[];
+  activitySteps: ActivityStep[];
+  computerUseSnapshot?: ComputerUseLiveSnapshot;
   pendingProposals: PendingApprovalProposal[];
   resolvedProposals: PendingApprovalProposal[];
   createdAt: string;
@@ -856,6 +864,8 @@ type InternalRun = {
   title: string;
   status: TaskRunStatus;
   steps: TaskRunStep[];
+  activitySteps: ActivityStep[];
+  computerUseSnapshot?: ComputerUseLiveSnapshot;
   proposalIds: string[];
   createdAt: string;
   updatedAt: string;
@@ -870,7 +880,9 @@ type InternalRun = {
 export type TaskRegistryEvent =
   | { type: "task_step"; runId: string; taskId: string; step: TaskRunStep; status: TaskRunStatus }
   | { type: "task_approval_required"; runId: string; taskId: string; proposal: PendingApprovalProposal }
-  | { type: "task_status"; runId: string; taskId: string; status: TaskRunStatus; summary?: string };
+  | { type: "task_status"; runId: string; taskId: string; status: TaskRunStatus; summary?: string }
+  | { type: "activity_step"; runId?: string; taskId: string; step: ActivityStep }
+  | { type: "computer_use_live"; runId?: string; taskId: string; snapshot: ComputerUseLiveSnapshot };
 
 export class TaskExecutionRegistry {
   private readonly runs = new Map<string, InternalRun>();
@@ -971,6 +983,13 @@ export class TaskExecutionRegistry {
       title: run.title,
       status: run.status,
       steps: run.steps.map((s) => ({ ...s })),
+      activitySteps: run.activitySteps.map((s) => ({
+        ...s,
+        ...(s.chips ? { chips: [...s.chips] } : {}),
+      })),
+      ...(run.computerUseSnapshot
+        ? { computerUseSnapshot: structuredClone(run.computerUseSnapshot) }
+        : {}),
       pendingProposals,
       resolvedProposals,
       createdAt: run.createdAt,
@@ -1043,6 +1062,7 @@ export class TaskExecutionRegistry {
         ...(s.detail ? { detail: s.detail } : {}),
         ...(s.status === "running" ? { startedAt: now } : {}),
       })),
+      activitySteps: [],
       proposalIds: [],
       createdAt: now,
       updatedAt: now,
@@ -1058,6 +1078,71 @@ export class TaskExecutionRegistry {
       status: run.status,
     });
     return this.toSnapshot(run);
+  }
+
+  private findLatestRunForTask(taskId: string, runId?: string): InternalRun | undefined {
+    if (runId) {
+      const exact = this.runs.get(runId);
+      if (exact) return exact;
+    }
+    let best: InternalRun | undefined;
+    for (const r of this.runs.values()) {
+      if (r.taskId !== taskId) continue;
+      if (!best || r.updatedAt.localeCompare(best.updatedAt) >= 0) best = r;
+    }
+    return best;
+  }
+
+  recordActivityStep(
+    taskId: string,
+    step: ActivityStep,
+    opts?: { runId?: string; title?: string },
+  ): ActivityStep {
+    const clean = sanitizeActivityStep(step);
+    const tid = taskId.trim() || "default";
+    let run = this.findLatestRunForTask(tid, opts?.runId);
+    if (!run) {
+      const created = this.createRun({
+        runId: opts?.runId,
+        taskId: tid,
+        title: opts?.title || clean.title,
+      });
+      run = this.runs.get(created.runId)!;
+    }
+    run.activitySteps = upsertActivityStep(run.activitySteps, clean);
+    run.updatedAt = new Date().toISOString();
+    this.emit({
+      type: "activity_step",
+      runId: run.runId,
+      taskId: tid,
+      step: clean,
+    });
+    return clean;
+  }
+
+  recordComputerUseSnapshot(
+    taskId: string,
+    snapshot: ComputerUseLiveSnapshot,
+    opts?: { runId?: string },
+  ): void {
+    const tid = (taskId || snapshot.taskId || "default").trim() || "default";
+    let run = this.findLatestRunForTask(tid, opts?.runId);
+    if (!run) {
+      const created = this.createRun({
+        runId: opts?.runId,
+        taskId: tid,
+        title: `${snapshot.appName} Computer Use`,
+      });
+      run = this.runs.get(created.runId)!;
+    }
+    run.computerUseSnapshot = structuredClone(snapshot);
+    run.updatedAt = new Date().toISOString();
+    this.emit({
+      type: "computer_use_live",
+      runId: run.runId,
+      taskId: tid,
+      snapshot: structuredClone(snapshot),
+    });
   }
 
   attachLease(runId: string, lease: SlotLease | null): void {

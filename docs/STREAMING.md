@@ -12,13 +12,20 @@ Every SSE event carries a strict envelope:
 
 ```json
 {
-  "type": "start | op | text_delta | progress | commit | abort | error",
+  "type": "start | op | text_delta | progress | activity_step | computer_use_live | task_step | task_approval_required | task_status | commit | abort | error",
   "runId": "run-123",
   "surfaceId": "uuid",
   "baseRevision": 0,
   "seq": 1
 }
 ```
+
+### Live Execution Progress, Computer Use Telemetry & Persistent Execution Trace
+
+Before and during final content streaming, `/api/intent/stream` emits sanitized, human-readable runtime telemetry (also mirrored in `GET /api/tasks/runs` and `GET /api/computer-use/sessions` for page reload and Mobile Companion hydration):
+- **`activity_step`**: structured step updates (`plan`, `research`, `file`, `tool`, `reasoning`, `action`, `computer_use`, `synthesis`) with live duration, concrete intermediate findings (`detail`), and 1–4 fact pills (`chips`), translated from multi-source research, `codex app-server` items, ACP `session/update` events, and host action runners with zero raw JSON or internal marker leakage (`bridge/activityTranslator.ts`, `src/liveActivity.ts`).
+- **`computer_use_live`**: real-time desktop automation snapshots carrying window title/bounds, latest ephemeral screenshot URL, target element bounding box & action label for the visual highlight overlay, chronological verified action log, and active `pendingProposalId`.
+- **Minimum-Sufficient Docking & Sidebar Micro-Status**: Fast single-step answers collapse cleanly on commit with zero trace chrome. Multi-step tasks (`>= 2` meaningful steps) or any Computer Use / approval task persist a bounded, token-stripped `executionTrace` onto the `CanvasTask` in SQLite (docked as a collapsed-by-default **Execution trace** bar on completion, auto-expanded on approval/takeover). Background running, approval-waiting, paused, and takeover tasks show a compact single-line live micro-progress subtitle beneath their title in the unified left sidebar.
 
 ### Live `text_delta` OpenUI Lang & Markdown Streaming
 

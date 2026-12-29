@@ -1,8 +1,16 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Plugin } from "vite";
+import {
+  progressUpdateToActivityStep,
+  type StructuredProgressInput,
+} from "./activityTranslator.ts";
+import type {
+  ActivityStep,
+  ComputerUseLiveSnapshot,
+} from "../src/liveActivity.ts";
 import { request } from "../src/collaboration.ts";
 import { languages } from "./locale.ts";
 import {
@@ -803,6 +811,36 @@ export const privateBridge: Plugin = {
   configurePreviewServer(server) {
     assertAccessPolicy(process.env, server.config.preview.host);
     const activeControllers = new Set<AbortController>();
+    const internalBridgeToken = randomBytes(24).toString("base64url");
+    const isInternalBridgeRequest = (req: IncomingMessage): boolean => {
+      const addr = req.socket?.remoteAddress || "";
+      const isLoopback =
+        addr === "127.0.0.1" || addr === "::1" || addr === "::ffff:127.0.0.1";
+      if (!isLoopback) return false;
+      const raw = req.headers["x-unapp-internal-token"];
+      const hdr = Array.isArray(raw) ? raw[0] : raw;
+      if (!hdr || hdr.length !== internalBridgeToken.length) return false;
+      try {
+        return timingSafeEqual(
+          Buffer.from(hdr, "utf8"),
+          Buffer.from(internalBridgeToken, "utf8"),
+        );
+      } catch {
+        return false;
+      }
+    };
+    const resolveLocalBridgeUrl = (): string | null => {
+      try {
+        const addr = server.httpServer?.address();
+        if (addr && typeof addr === "object" && "port" in addr && addr.port) {
+          return `http://127.0.0.1:${addr.port}`;
+        }
+      } catch {
+        /* ignore */
+      }
+      const fallbackPort = server.config.preview.port;
+      return fallbackPort ? `http://127.0.0.1:${fallbackPort}` : null;
+    };
     const scheduler = new BridgeConcurrencyScheduler();
     const taskRegistry = new TaskExecutionRegistry({ scheduler });
     const computerUseController = new ComputerUseController({
@@ -838,13 +876,18 @@ export const privateBridge: Plugin = {
       res: ServerResponse,
       opts?: { isRemoteCompanion?: boolean; httpOpts?: HttpGuardOptions },
     ) {
+      const isInternal = isInternalBridgeRequest(req);
+      const mergedHttpOpts: HttpGuardOptions | undefined = isInternal
+        ? { ...(opts?.httpOpts ?? {}), isInternalBridge: true }
+        : opts?.httpOpts;
       if (
         !remoteAllowed(req, opts?.isRemoteCompanion) ||
-        !allowedTasksApi(req, process.env, opts?.httpOpts)
+        !allowedTasksApi(req, process.env, mergedHttpOpts)
       ) {
         return send(res, { error: "input" }, 403);
       }
       if (
+        !isInternal &&
         !opts?.isRemoteCompanion &&
         isAccessAuthRequired() &&
         !accessAuth.isAuthenticated(req)
@@ -935,7 +978,9 @@ export const privateBridge: Plugin = {
                     : outcome.run.status === "completed"
                       ? "completed"
                       : "active",
+                pendingProposalId: null,
                 note: outcome.proposal.decisionSummary,
+                emitUpdate: true,
               });
             }
           }
@@ -1018,7 +1063,9 @@ export const privateBridge: Plugin = {
               runId: mutationResult.run.runId,
               appName: String(args.app ?? args.appName ?? "Desktop"),
               status: "waiting_approval",
+              pendingProposalId: mutationResult.proposal.proposalId,
               note: mutationResult.proposal.summary,
+              emitUpdate: true,
             });
           }
           return send(res, { ok: true, ...mutationResult });
@@ -1058,13 +1105,18 @@ export const privateBridge: Plugin = {
       res: ServerResponse,
       opts?: { isRemoteCompanion?: boolean; httpOpts?: HttpGuardOptions },
     ) {
+      const isInternal = isInternalBridgeRequest(req);
+      const mergedHttpOpts: HttpGuardOptions | undefined = isInternal
+        ? { ...(opts?.httpOpts ?? {}), isInternalBridge: true }
+        : opts?.httpOpts;
       if (
         !remoteAllowed(req, opts?.isRemoteCompanion) ||
-        !allowedComputerUseApi(req, process.env, opts?.httpOpts)
+        !allowedComputerUseApi(req, process.env, mergedHttpOpts)
       ) {
         return send(res, { error: "input" }, 403);
       }
       if (
+        !isInternal &&
         !opts?.isRemoteCompanion &&
         isAccessAuthRequired() &&
         !accessAuth.isAuthenticated(req)
@@ -1229,7 +1281,9 @@ export const privateBridge: Plugin = {
               windowId:
                 typeof body.windowId === "string" ? body.windowId : undefined,
               status: "waiting_approval",
+              pendingProposalId: mut.proposal.proposalId,
               note: mut.proposal.summary,
+              emitUpdate: true,
             });
             return send(res, {
               ok: true,
@@ -2212,13 +2266,88 @@ export const privateBridge: Plugin = {
             let lastEventAt = Date.now();
             let providerEmittedOps = 0;
             let providerEmittedTextDeltas = 0;
+            const activeTaskId = cmd.pappId || surfaceId;
             // Immediately flush HTTP 200 SSE headers at T=0ms before slot wait/provider/plugin work
             beginSse(res);
-            const emitResearchProgress = (upd: {
-              stage: string;
-              label: string;
-              labelZh: string;
-            }) => {
+            const emitActivityStep = (step: ActivityStep, mirrorToRegistry = true) => {
+              if (res.destroyed || res.writableEnded || controller.signal.aborted) {
+                return;
+              }
+              if (hasFaultInjection) return;
+              const seq = ++lastSeq;
+              lastEventAt = Date.now();
+              writeSse(
+                res,
+                "activity_step",
+                {
+                  type: "activity_step",
+                  runId,
+                  surfaceId,
+                  baseRevision,
+                  seq,
+                  step,
+                },
+                seq,
+              );
+              if (mirrorToRegistry) {
+                taskRegistry.recordActivityStep(activeTaskId, step, {
+                  runId,
+                  title: smartTruncate(cmd.text, 40) || "Task",
+                });
+              }
+            };
+            const emitComputerUseLive = (snapshot: ComputerUseLiveSnapshot) => {
+              if (res.destroyed || res.writableEnded || controller.signal.aborted) {
+                return;
+              }
+              if (hasFaultInjection) return;
+              const seq = ++lastSeq;
+              lastEventAt = Date.now();
+              writeSse(
+                res,
+                "computer_use_live",
+                {
+                  type: "computer_use_live",
+                  runId,
+                  surfaceId,
+                  baseRevision,
+                  seq,
+                  snapshot,
+                },
+                seq,
+              );
+            };
+            const unsubscribeCuLive = computerUseController.subscribe((snap) => {
+              if (snap.taskId && snap.taskId !== activeTaskId) return;
+              emitComputerUseLive(snap);
+            });
+            const unsubscribeTaskEvents = taskRegistry.subscribe((tev) => {
+              if (tev.taskId !== activeTaskId) return;
+              if (tev.type === "activity_step" && tev.runId !== runId) {
+                emitActivityStep(tev.step, false);
+              } else if (tev.type === "task_approval_required") {
+                if (res.destroyed || res.writableEnded || controller.signal.aborted) {
+                  return;
+                }
+                const seq = ++lastSeq;
+                lastEventAt = Date.now();
+                writeSse(
+                  res,
+                  "task_approval_required",
+                  {
+                    type: "task_approval_required",
+                    runId,
+                    surfaceId,
+                    baseRevision,
+                    seq,
+                    taskId: tev.taskId,
+                    proposal: tev.proposal,
+                  },
+                  seq,
+                );
+              }
+            });
+            const emitResearchProgress = (upd: StructuredProgressInput) => {
               if (res.destroyed || res.writableEnded || controller.signal.aborted) {
                 return;
               }
@@ -2238,6 +2367,8 @@ export const privateBridge: Plugin = {
                 },
                 seq,
               );
+              const actStep = progressUpdateToActivityStep(upd, cmd.lang);
+              emitActivityStep(actStep, true);
             };
             if (!hasFaultInjection) {
               emitResearchProgress({
@@ -2438,6 +2569,8 @@ export const privateBridge: Plugin = {
               let capturedBackendSession: BackendSessionRef | undefined;
               let streamedInitialRowCount = 0;
               let streamedTitle = "";
+              const localBridgeUrl = resolveLocalBridgeUrl();
+              const cuCfgNow = readComputerUseConfig(process.env);
               await provider.inferStream(
                 cmd,
                 {
@@ -2451,6 +2584,22 @@ export const privateBridge: Plugin = {
                   onBackendSession: (sess) => {
                     capturedBackendSession = sess;
                   },
+                  onActivityStep: (step) => {
+                    emitActivityStep(step, true);
+                  },
+                  onComputerUseLive: (snapshot) => {
+                    emitComputerUseLive(snapshot);
+                  },
+                  ...(cuCfgNow.enabled && localBridgeUrl
+                    ? {
+                        internalBridge: {
+                          url: localBridgeUrl,
+                          token: internalBridgeToken,
+                          taskId: activeTaskId,
+                          runId,
+                        },
+                      }
+                    : {}),
                 },
                 (ev) => {
                   if (res.destroyed || res.writableEnded || controller.signal.aborted)
@@ -2770,6 +2919,8 @@ export const privateBridge: Plugin = {
                 );
               }
             } finally {
+              unsubscribeCuLive();
+              unsubscribeTaskEvents();
               slotRelease?.();
               stopHeartbeat();
               if (!res.destroyed && !res.writableEnded) res.end();

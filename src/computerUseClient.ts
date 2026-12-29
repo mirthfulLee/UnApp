@@ -1,6 +1,11 @@
 import { notifyAuthRequired } from "./authClient.ts";
 import { apiFetch } from "./desktopLinkClient.ts";
 import { lang, local } from "./i18n.ts";
+import type {
+  ComputerUseRecentAction,
+  ComputerUseRect,
+  ComputerUseTargetElement,
+} from "./liveActivity.ts";
 
 export type ComputerUseScopeModeDto = "allowlist" | "all_standard";
 export type ComputerUseApprovalModeDto = "terminal_only" | "every_action";
@@ -41,11 +46,17 @@ export interface ComputerUseSessionDto {
   appName: string;
   windowId?: string;
   windowTitle?: string;
+  windowBounds?: ComputerUseRect;
   status: ComputerUseSessionStatusDto;
   lastAction?: string;
   verification?: ActionVerificationDto;
   frameId?: string;
   frameUrl?: string;
+  frameWidth?: number;
+  frameHeight?: number;
+  targetElement?: ComputerUseTargetElement;
+  recentActions?: ComputerUseRecentAction[];
+  pendingProposalId?: string;
   gateDetected?: "captcha" | "password" | null;
   note?: string;
   updatedAt: string;

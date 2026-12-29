@@ -27,11 +27,14 @@ import {
   type CodexPlatform,
 } from "./codex.ts";
 import {
+  attachInternalBridgeEnv,
   classifyCliFailure,
   resolveReadOnlyWorkspaceCwd,
   spawnSandboxedProcess,
   type SandboxedEnvironment,
 } from "./sandboxRunner.ts";
+import { translateCodexNotificationToActivityStep } from "./activityTranslator.ts";
+import type { ActivityStep } from "../src/liveActivity.ts";
 import {
   StreamOpCollector,
   buildOptimizedStreamPrompt,
@@ -333,13 +336,17 @@ type PendingRequest = {
 
 type ActiveTurnSink = {
   signal: AbortSignal;
+  lang: "en" | "zh";
   onTextDelta: (delta: string) => void;
+  onActivityStep?: (step: ActivityStep) => void;
   onUsage?: (rawUsage: unknown) => void;
   onContextUsage?: (usedTokens?: number, modelContextWindow?: number) => void;
   onApprovalDenied?: (ev: CodexAppServerApprovalEvent) => void;
   totalDeltaBytes: number;
   lastAgentMessage: string;
   accumulatedDeltas: string;
+  reasoningDigest: string;
+  lastReasoningEmitAt: number;
   streamFault: BridgeError | null;
   fatalNotificationError: BridgeError | null;
   deniedRequests: string[];
@@ -608,6 +615,62 @@ class CodexAppServerClient {
         return;
       }
 
+      if (
+        rec.method === "item/reasoning/summaryTextDelta" ||
+        rec.method === "item/reasoning/textDelta"
+      ) {
+        if (turn.onActivityStep) {
+          const delta =
+            typeof notifParams.delta === "string"
+              ? notifParams.delta
+              : typeof notifParams.text === "string"
+                ? notifParams.text
+                : "";
+          if (delta) {
+            turn.reasoningDigest = (turn.reasoningDigest + delta).slice(-240);
+            const nowMs = Date.now();
+            if (
+              nowMs - turn.lastReasoningEmitAt >= 250 ||
+              /[.。!?\n]$/.test(delta)
+            ) {
+              turn.lastReasoningEmitAt = nowMs;
+              const actStep = translateCodexNotificationToActivityStep(
+                rec.method,
+                { ...notifParams, delta: turn.reasoningDigest },
+                turn.lang,
+                nowMs,
+              );
+              if (actStep) {
+                try {
+                  turn.onActivityStep(actStep);
+                } catch {
+                  /* ignore telemetry observer errors */
+                }
+              }
+            }
+          }
+        }
+        return;
+      }
+
+      if (rec.method === "item/started") {
+        if (turn.onActivityStep) {
+          const actStep = translateCodexNotificationToActivityStep(
+            rec.method,
+            notifParams,
+            turn.lang,
+          );
+          if (actStep) {
+            try {
+              turn.onActivityStep(actStep);
+            } catch {
+              /* ignore telemetry observer errors */
+            }
+          }
+        }
+        return;
+      }
+
       if (rec.method === "item/completed") {
         const item =
           notifParams.item && typeof notifParams.item === "object"
@@ -619,6 +682,20 @@ class CodexAppServerClient {
           this.handle.kill();
           this.failAll(turn.streamFault);
           return;
+        }
+        if (turn.onActivityStep && itemType && itemType !== "agentMessage" && itemType !== "agent_message" && itemType !== "userMessage") {
+          const actStep = translateCodexNotificationToActivityStep(
+            rec.method,
+            notifParams,
+            turn.lang,
+          );
+          if (actStep) {
+            try {
+              turn.onActivityStep(actStep);
+            } catch {
+              /* ignore telemetry observer errors */
+            }
+          }
         }
         if (
           (itemType === "agentMessage" || itemType === "agent_message") &&
@@ -784,11 +861,13 @@ class CodexAppServerClient {
 
   async runTurn(opts: {
     promptText: string;
+    lang?: "en" | "zh";
     model?: string;
     effort?: ReasoningEffort;
     outputSchema?: unknown;
     signal: AbortSignal;
     onTextDelta: (delta: string) => void;
+    onActivityStep?: (step: ActivityStep) => void;
     onUsage?: (rawUsage: unknown) => void;
     onContextUsage?: (usedTokens?: number, modelContextWindow?: number) => void;
     onApprovalDenied?: (ev: CodexAppServerApprovalEvent) => void;
@@ -811,13 +890,17 @@ class CodexAppServerClient {
 
     const sink: ActiveTurnSink = {
       signal: opts.signal,
+      lang: opts.lang ?? "en",
       onTextDelta: opts.onTextDelta,
+      onActivityStep: opts.onActivityStep,
       onUsage: opts.onUsage,
       onContextUsage: opts.onContextUsage,
       onApprovalDenied: opts.onApprovalDenied,
       totalDeltaBytes: 0,
       lastAgentMessage: "",
       accumulatedDeltas: "",
+      reasoningDigest: "",
+      lastReasoningEmitAt: 0,
       streamFault: null,
       fatalNotificationError: null,
       deniedRequests: [],
@@ -994,8 +1077,10 @@ export async function runCodexAppServerTurn(params: {
   resumeSessionId?: string;
   prevTurnCount?: number;
   prevUsedTokens?: number;
+  lang?: "en" | "zh";
   signal: AbortSignal;
   onTextDelta: (delta: string) => void;
+  onActivityStep?: (step: ActivityStep) => void;
   onUsage?: (rawUsage: unknown) => void;
   onApprovalDenied?: (ev: CodexAppServerApprovalEvent) => void;
 }): Promise<{
@@ -1031,8 +1116,10 @@ async function runCodexAppServerTurnInner(params: {
   resumeSessionId?: string;
   prevTurnCount?: number;
   prevUsedTokens?: number;
+  lang?: "en" | "zh";
   signal: AbortSignal;
   onTextDelta: (delta: string) => void;
+  onActivityStep?: (step: ActivityStep) => void;
   onUsage?: (rawUsage: unknown) => void;
   onApprovalDenied?: (ev: CodexAppServerApprovalEvent) => void;
 }): Promise<{
@@ -1107,11 +1194,13 @@ async function runCodexAppServerTurnInner(params: {
       try {
         const res = await pooled.runTurn({
           promptText: turnPrompt,
+          lang: params.lang,
           model: params.model,
           effort: params.effort,
           outputSchema: params.outputSchema,
           signal: params.signal,
           onTextDelta: params.onTextDelta,
+          onActivityStep: params.onActivityStep,
           onUsage: params.onUsage,
           onContextUsage,
           onApprovalDenied: params.onApprovalDenied,
@@ -1167,11 +1256,13 @@ async function runCodexAppServerTurnInner(params: {
       conn.turnCount = Math.max(0, params.prevTurnCount ?? 1);
       const res = await conn.runTurn({
         promptText: turnPrompt,
+        lang: params.lang,
         model: params.model,
         effort: params.effort,
         outputSchema: params.outputSchema,
         signal: params.signal,
         onTextDelta: params.onTextDelta,
+        onActivityStep: params.onActivityStep,
         onUsage: params.onUsage,
         onContextUsage,
         onApprovalDenied: params.onApprovalDenied,
@@ -1226,11 +1317,13 @@ async function runCodexAppServerTurnInner(params: {
     });
     const res = await conn.runTurn({
       promptText: params.promptText,
+      lang: params.lang,
       model: params.model,
       effort: params.effort,
       outputSchema: params.outputSchema,
       signal: params.signal,
       onTextDelta: params.onTextDelta,
+      onActivityStep: params.onActivityStep,
       onUsage: params.onUsage,
       onContextUsage,
       onApprovalDenied: params.onApprovalDenied,
@@ -1453,7 +1546,9 @@ export async function streamCodexAppServer(
       continuationPromptText: buildContinuationPrompt(data, { mode: "stream" }),
       disabledMcpServers,
       executable: opts.executable,
-      environment: opts.environment,
+      environment: ctx.internalBridge
+        ? attachInternalBridgeEnv(opts.environment ?? client.environment, ctx.internalBridge)
+        : opts.environment,
       model: reqModel,
       effort: reqEffort,
       reuseSession,
@@ -1461,10 +1556,12 @@ export async function streamCodexAppServer(
       resumeSessionId,
       prevTurnCount: opts.prevTurnCount ?? data.backendSession?.turnCount,
       prevUsedTokens: opts.prevUsedTokens ?? data.backendSession?.usedTokens,
+      lang: ctx.lang,
       signal,
       onTextDelta: (delta) => {
         collector.pushText(delta);
       },
+      onActivityStep: ctx.onActivityStep,
       onUsage: (raw) => {
         collector.setUsage(raw, reportUsage);
       },

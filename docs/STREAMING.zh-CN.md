@@ -12,13 +12,20 @@ UnApp 实现了统一的 **OpenUI Lang 1.0 + 流式 UI Op Patch 协议**、实�
 
 ```json
 {
-  "type": "start | op | text_delta | progress | commit | abort | error",
+  "type": "start | op | text_delta | progress | activity_step | computer_use_live | task_step | task_approval_required | task_status | commit | abort | error",
   "runId": "run-123",
   "surfaceId": "uuid",
   "baseRevision": 0,
   "seq": 1
 }
 ```
+
+### 实时执行进度、电脑操控遥测与持久化执行过程轨迹
+
+在最终 Markdown / OpenUI Lang 令牌开始输出之前及流式生成期间，`/api/intent/stream` 会实时推送经过脱敏的结构化执行遥测（同时镜像至 `GET /api/tasks/runs` 与 `GET /api/computer-use/sessions`，支持页面刷新与移动端同步）：
+- **`activity_step`**：结构化步骤事件（`plan`、`research`、`file`、`tool`、`reasoning`、`action`、`computer_use`、`synthesis`），包含实时耗时、阶段性具体发现（`detail`）与 1–4 个事实标签（`chips`），统一翻译多源检索、`codex app-server` 事件、ACP `session/update` 及宿主动作执行，杜绝原始 JSON 与内部提示标记泄漏（`bridge/activityTranslator.ts`、`src/liveActivity.ts`）。
+- **`computer_use_live`**：实时电脑操控快照，携带目标窗口标题与坐标、最新内存截图地址、用于视觉高亮框叠加的目标控件边界与动作标签、带读回校验状态的操作记录及待确认提案 ID。
+- **最小充分收纳与左侧栏微进度**：单步纯问答完成后自动收起，保持界面纯净；多步骤任务（`>= 2` 个有效步骤）或包含电脑操控/人工确认的任务会在 SQLite 中持久化精简且脱敏的 `executionTrace`（完成后默认折叠停靠为顶部的 **执行过程** 摘要栏，遇到待确认或人工接管时自动展开）。左侧栏对后台运行中、待确认、暂停与人工接管中的任务在标题下方展示单行实时微进度副标题。
 
 ### 实时 `text_delta` OpenUI Lang 与 Markdown 流式渲染
 

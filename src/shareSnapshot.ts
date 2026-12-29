@@ -1112,6 +1112,41 @@ function buildCanvasPayload(
     });
   }
 
+  if (task.executionTrace && task.executionTrace.steps.length > 0) {
+    const cleanSteps = task.executionTrace.steps
+      .slice(0, 12)
+      .map((s) => ({
+        label: scrubSensitiveText(s.title) || (lang === "zh" ? "步骤" : "Step"),
+        value:
+          scrubSensitiveText(
+            [s.detail, ...(s.chips ?? [])].filter(Boolean).join(" · "),
+          ) || (s.status === "done" ? (lang === "zh" ? "已完成" : "Done") : s.status),
+      }));
+    items.push({
+      id: "execution-trace-summary",
+      title:
+        lang === "zh"
+          ? `执行过程 · 共 ${task.executionTrace.steps.length} 步`
+          : `Execution trace · ${task.executionTrace.steps.length} steps`,
+      badge:
+        task.executionTrace.computerUseSummary
+          ? lang === "zh"
+            ? `${scrubSensitiveText(task.executionTrace.computerUseSummary.appName)} · 画面已脱敏`
+            : `${scrubSensitiveText(task.executionTrace.computerUseSummary.appName)} · Capture omitted`
+          : lang === "zh"
+            ? "执行摘要"
+            : "Trace summary",
+      category: lang === "zh" ? "执行过程" : "Execution Trace",
+      done: true,
+      summary: task.executionTrace.computerUseSummary
+        ? lang === "zh"
+          ? "已隐藏所有窗口截图画面与本地令牌，仅保留结构化步骤摘要。"
+          : "Private window screenshots and local tokens omitted; structured step summary preserved."
+        : undefined,
+      fields: cleanSteps,
+    });
+  }
+
   if (!metrics.length) {
     metrics.push({
       label: lang === "zh" ? "条目" : "Items",

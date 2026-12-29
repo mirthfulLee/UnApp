@@ -110,6 +110,13 @@ export type ComputerUseActionResult = {
   verification: ActionVerification;
   detail: string;
   targetLabel?: string;
+  targetElement?: {
+    index?: number;
+    role?: string;
+    label: string;
+    actionLabel?: string;
+    bounds?: WindowBounds;
+  };
   readBackValue?: string;
   gateDetected?: GateDetection;
   window?: WindowInfo;
@@ -148,11 +155,30 @@ export type ComputerUseSessionSnapshot = {
   appName: string;
   windowId?: string;
   windowTitle?: string;
+  windowBounds?: WindowBounds;
   status: ComputerUseSessionStatus;
   lastAction?: string;
   verification?: ActionVerification;
   frameId?: string;
   frameUrl?: string;
+  frameWidth?: number;
+  frameHeight?: number;
+  targetElement?: {
+    index?: number;
+    role?: string;
+    label: string;
+    actionLabel?: string;
+    bounds?: WindowBounds;
+  };
+  recentActions?: Array<{
+    id: string;
+    label: string;
+    detail?: string;
+    verification?: string;
+    status: "running" | "done" | "waiting_approval" | "error";
+    at: number;
+  }>;
+  pendingProposalId?: string;
   gateDetected?: GateDetection;
   note?: string;
   updatedAt: string;

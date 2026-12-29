@@ -94,6 +94,14 @@ import type { PAppAction } from "./pappContract.ts";
 import type { CrossAppPrefetchedData } from "./crossAppResearchTypes.ts";
 import type { EvolutionMeta } from "./pappMorphCore.ts";
 import { buildActiveSurfaceContext } from "./surfaceContext.ts";
+import {
+  buildBoundedExecutionTrace,
+  shouldPersistExecutionTrace,
+  type ActivityStep,
+  type ComputerUseLiveSnapshot,
+  type TaskExecutionTrace,
+} from "./liveActivity.ts";
+import type { PendingApprovalProposalDto } from "./taskRunnerClient.ts";
 import type { z } from "zod/v4";
 
 export async function lookup<T extends Tool>(
@@ -140,6 +148,7 @@ export type CanvasCommitData = {
   openuiProgram?: string;
   markdown?: string;
   title?: string;
+  executionTrace?: TaskExecutionTrace;
 };
 export type PendingTemplateCache = {
   plan: NonNullable<Awaited<ReturnType<typeof routeTemplateFn>>>;
@@ -236,11 +245,14 @@ export class LocalAgent extends AbstractAgent {
   onWaiting?: () => void;
   onStreamPreview?: (preview: StreamPreviewState | null) => void;
   onStreamProgress?: (label: string | null, stage?: string) => void;
+  onActivityStep?: (step: ActivityStep) => void;
+  onComputerUseLive?: (snapshot: ComputerUseLiveSnapshot) => void;
   onTaskRunEvent?: (ev: {
     type: "task_step" | "task_approval_required" | "task_status";
     taskId: string;
     runId: string;
     status?: string;
+    proposal?: PendingApprovalProposalDto;
   }) => void;
   dirtyTracker?: DirtyStateTracker;
   streamMode?: StreamMode;
@@ -655,6 +667,7 @@ export class LocalAgent extends AbstractAgent {
             windowAgentId && providerId !== "demo-stream"
               ? `agentId=${encodeURIComponent(windowAgentId)}`
               : "";
+          const streamStartedAt = Date.now();
           const streamRes = await postStream(
             streamPayload,
             (rawEvent) => {
@@ -663,6 +676,15 @@ export class LocalAgent extends AbstractAgent {
               if (!applied.accepted) return;
               if (applied.event?.type === "progress") {
                 this.onStreamProgress?.(applied.event.label, applied.event.stage);
+                return;
+              }
+              if (applied.event?.type === "activity_step") {
+                this.onActivityStep?.(applied.event.step);
+                this.onStreamProgress?.(applied.event.step.title, applied.event.step.kind);
+                return;
+              }
+              if (applied.event?.type === "computer_use_live") {
+                this.onComputerUseLive?.(applied.event.snapshot);
                 return;
               }
               if (
@@ -681,6 +703,14 @@ export class LocalAgent extends AbstractAgent {
                     applied.event.type === "task_approval_required"
                       ? "waiting_approval"
                       : applied.event.status,
+                  ...(applied.event.type === "task_approval_required" &&
+                  applied.event.proposal &&
+                  typeof applied.event.proposal === "object"
+                    ? {
+                        proposal: applied.event
+                          .proposal as PendingApprovalProposalDto,
+                      }
+                    : {}),
                 });
                 return;
               }
@@ -883,6 +913,17 @@ export class LocalAgent extends AbstractAgent {
             session.committedMarkdown !== undefined
           ) {
             const isOpenUI = session.committedOpenUIProgram !== undefined;
+            const executionTrace = shouldPersistExecutionTrace(
+              session.activitySteps,
+              session.computerUseSnapshot,
+            )
+              ? buildBoundedExecutionTrace({
+                  steps: session.activitySteps,
+                  computerUse: session.computerUseSnapshot,
+                  startedAt: streamStartedAt,
+                  completedAt: Date.now(),
+                })
+              : undefined;
             return {
               fallback: false,
               canvasCommit: {
@@ -891,6 +932,7 @@ export class LocalAgent extends AbstractAgent {
                   ? { openuiProgram: session.committedOpenUIProgram }
                   : { markdown: session.committedMarkdown }),
                 ...(session.committedTitle ? { title: session.committedTitle } : {}),
+                ...(executionTrace ? { executionTrace } : {}),
               },
               ...(committedQuestions.length > 0
                 ? { paQuestions: committedQuestions }

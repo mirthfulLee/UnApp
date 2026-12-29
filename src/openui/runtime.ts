@@ -7,6 +7,7 @@ import {
   type ParseResult,
 } from "@openuidev/lang-core";
 import { normalizePaQuestions, type PAQuestion } from "../paQuestions.ts";
+import type { TaskExecutionTrace } from "../liveActivity.ts";
 import { smartTruncate } from "../smartTruncate.ts";
 import {
   UNAPP_CANVAS_MOODS,
@@ -412,6 +413,7 @@ export function commitCanvasToWorkspace(opts: {
     openuiProgram?: string;
     markdown?: string;
     title?: string;
+    executionTrace?: TaskExecutionTrace;
   };
   createdId: string;
   fallbackTitle: string;
@@ -442,6 +444,9 @@ export function commitCanvasToWorkspace(opts: {
     if (opts.canvasCommit.title?.trim()) {
       current.title = opts.canvasCommit.title.trim();
     }
+    if (opts.canvasCommit.executionTrace) {
+      current.executionTrace = opts.canvasCommit.executionTrace;
+    }
     current.input = "";
     current.note = "";
     delete current.building;
@@ -469,6 +474,9 @@ export function commitCanvasToWorkspace(opts: {
     ...(opts.canvasCommit.mode === "openui"
       ? { openuiProgram: opts.canvasCommit.openuiProgram ?? "" }
       : { markdown: opts.canvasCommit.markdown ?? "" }),
+    ...(opts.canvasCommit.executionTrace
+      ? { executionTrace: opts.canvasCommit.executionTrace }
+      : {}),
     source: "Codex",
     ...(opts.windowAgentId ? { agentId: opts.windowAgentId } : {}),
     ...(opts.windowModelId ? { modelId: opts.windowModelId } : {}),

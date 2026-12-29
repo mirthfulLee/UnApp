@@ -46,8 +46,9 @@ UnApp 始终按照从快到慢、从确定到视觉的顺序执行任务：
 
 ## 4. 一键人工接管、全局急停与 `ComputerUseViewport`
 
+- **实时电脑操控台与目标控件高亮框（`src/LiveExecutionStage.tsx`）**：即便最终回复或 OpenUI Lang 尚未开始输出，只要收到 `computer_use_live` 实时快照，主画布即自动挂载响应式的**实时电脑操控台**——展示目标应用窗口实时预览图、按窗口坐标归一化计算的**目标控件高亮矩形框与浮动动作标签**（如 `点击：发送` / `输入：草稿`）、按时间排序的读回校验动作流（`已读回校验 ✓`）、内联 **暂停 / 我来接管**、**交回继续**、**急停 (⌘⇧.)** 控件以及内联 Tier 2 `ActionConfirmCard` 确认卡片。
 - **OpenUI 第四层 `ComputerUseViewport`**：展示目标应用与窗口标题、实时状态胶囊（`操控中`、`我已接管`、`待确认`、`需要人工验证`、`已完成`、`已急停`）、单窗口预览缩略图、最近操作与读回校验徽章（`已读回校验 ✓`），以及 **我来接管**、**交回继续**、**停止** 快捷按钮。
 - **零饥饿人工接管与恢复重检**：点击 **我来接管** 后立即暂停会话并释放后台推理并发槽位（绝不阻塞其他并发任务），并按需将目标应用窗口置前方便用户直接操作；点击 **交回继续** 时自动重新检查最新控件树并刷新窗口截图，让 PA 立刻看到用户刚刚修改的结果。
 - **顶部/输入框实时状态条与全局急停快捷键（`Cmd+Shift+.` / `Ctrl+Shift+.`）**：当任意电脑操控会话活跃时，输入框上方显示轻量化状态条（含一键接管/继续与急停按钮）；按下 `Cmd+Shift+.`（macOS）或 `Ctrl+Shift+.`（Windows/Linux）可立即中止所有任务中的电脑操控操作。
-- **全后端统一 MCP 暴露**：内置于 UnApp stdio MCP 服务（`node bridge/server.ts computer-use` / `mcp-server.mjs computer-use`），提供 `computer_list_windows`、`computer_inspect_window`、`computer_capture_window` 与受策略门控的 `computer_act`，同时支持 OpenUI `Query("computer_use", ...)` 与 `Mutation("computer_use.*", ...)`。
-- **离线 `.html` 分享隐私脱敏**：导出独立 `.html` 快照时自动剥离全部 `/api/computer-use/screenshots/*` 截图链接与 `cu_sess_*` / `cu_frame_*` 标识，仅保留安全文本回执（`已通过电脑操控完成 · 窗口画面已脱敏隐藏`）。
+- **全后端实时 MCP 桥接**：内置于 UnApp stdio MCP 服务（`node bridge/server.ts computer-use` / `mcp-server.mjs computer-use`），提供 `computer_list_windows`、`computer_inspect_window`、`computer_capture_window` 与受策略门控的 `computer_act`。当由活跃的本地 Bridge 拉起并注入回环上下文（`UNAPP_INTERNAL_BRIDGE_URL` + 进程内随机 `UNAPP_INTERNAL_BRIDGE_TOKEN` + `UNAPP_ACTIVE_TASK_ID`）时，MCP 调用直接转发至进程内 `ComputerUseController` 与 `TaskExecutionRegistry`，将窗口截图、目标控件坐标框与 Tier 2 确认提案实时推送到浏览器画布（无 Bridge 地址时自动回退至本地驱动）。
+- **离线 `.html` 分享隐私脱敏**：导出独立 `.html` 快照时自动剥离 `ComputerUseViewport` 与持久化 `executionTrace` 中的全部 `/api/computer-use/screenshots/*` 截图链接与 `cu_sess_*` / `cu_frame_*` 标识，仅保留安全文本回执（`已通过电脑操控完成 · 窗口画面已脱敏隐藏`）。

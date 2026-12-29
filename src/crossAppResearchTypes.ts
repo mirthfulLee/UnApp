@@ -11,9 +11,19 @@ import {
 export type { GeoBoundingBox };
 
 export type ResearchProgressUpdate = {
+  id?: string;
   stage: "decompose" | "weather" | "guides" | "maps" | "enrich" | "synthesize";
+  kind?: "plan" | "research" | "file" | "tool" | "reasoning" | "action" | "computer_use" | "synthesis";
+  status?: "running" | "done" | "waiting_approval" | "takeover" | "paused" | "error";
   label: string;
   labelZh: string;
+  detail?: string;
+  detailZh?: string;
+  chips?: string[];
+  chipsZh?: string[];
+  startedAt?: number;
+  finishedAt?: number;
+  durationMs?: number;
   plugins: string[];
 };
 

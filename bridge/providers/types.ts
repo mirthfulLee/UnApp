@@ -17,6 +17,10 @@ import {
   type StreamEvent,
   type StreamOp,
 } from "../../src/ui/stream.ts";
+import type {
+  ActivityStep,
+  ComputerUseLiveSnapshot,
+} from "../../src/liveActivity.ts";
 import { MINI_RECORDS_DATASET_ID } from "../../src/data/store.ts";
 
 export type ModelProviderId =
@@ -44,6 +48,14 @@ export type StreamContext = {
   delayMs?: number;
   fault?: StreamFaultMode;
   onBackendSession?: (session: BackendSessionRef) => void;
+  onActivityStep?: (step: ActivityStep) => void;
+  onComputerUseLive?: (snapshot: ComputerUseLiveSnapshot) => void;
+  internalBridge?: {
+    url: string;
+    token: string;
+    taskId: string;
+    runId: string;
+  };
 };
 export type StreamEmit = (event: StreamEvent) => void;
 

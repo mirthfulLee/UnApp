@@ -1194,29 +1194,38 @@ export async function executeCrossAppResearch(
     ? AbortSignal.any([opts.signal, AbortSignal.timeout(hop1TimeoutMs)])
     : AbortSignal.timeout(hop1TimeoutMs);
 
+  const hop1StartedAt = Date.now();
   const anchorLabel = plan.anchorQuery || plan.broadCity || "";
   if (plan.calls.some((c) => c.role === "weather")) {
     opts.onProgress?.({
+      id: "research:weather",
       stage: "weather",
+      kind: "research",
+      status: "running",
       label: anchorLabel
         ? `Checking weather for ${anchorLabel}…`
         : "Checking live weather forecast…",
       labelZh: anchorLabel
         ? `正在查询${anchorLabel}天气…`
         : "正在查询实时天气预报…",
+      startedAt: hop1StartedAt,
       plugins: ["weather"],
     });
   }
   if (plan.calls.some((c) => c.role === "guides" || c.role === "web" || c.role === "shopping")) {
     const hasSocial = plan.calls.some((c) => c.role === "guides");
     opts.onProgress?.({
+      id: "research:sources",
       stage: "guides",
+      kind: "research",
+      status: "running",
       label: hasSocial
         ? "Searching community reviews & guides…"
         : "Gathering live specs & reference sources…",
       labelZh: hasSocial
         ? "正在检索社区评价与实用攻略…"
         : "正在检索实时参数与参考资料…",
+      startedAt: hop1StartedAt,
       plugins: plan.calls
         .filter((c) => c.role === "guides" || c.role === "web" || c.role === "shopping")
         .map((c) => c.pluginId),
@@ -1430,8 +1439,73 @@ export async function executeCrossAppResearch(
     }
   }
 
-  // ==================== HOP 2: CROSS-APP ASSOCIATIVE VENUE & DISTANCE ENRICHMENT ====================
+  // ==================== HOP 1 FINDINGS TELEMETRY ====================
+  const hop1FinishedAt = Date.now();
   const targetDay = pickTargetWeatherDay(weather, plan.temporalTarget);
+  if (weather) {
+    const tempChip =
+      targetDay &&
+      typeof targetDay.tempMin === "number" &&
+      typeof targetDay.tempMax === "number"
+        ? `${Math.round(targetDay.tempMin)}°C–${Math.round(targetDay.tempMax)}°C`
+        : typeof weather.current?.temperature === "number"
+          ? `${Math.round(weather.current.temperature)}°C`
+          : undefined;
+    const condEn = targetDay?.condition || weather.current?.condition || "";
+    const condZh = targetDay?.conditionZh || weather.current?.conditionZh || condEn;
+    const cityLabel = weather.city || anchorLabel;
+    opts.onProgress?.({
+      id: "research:weather",
+      stage: "weather",
+      kind: "research",
+      status: "done",
+      label: cityLabel ? `Weather checked for ${cityLabel}` : "Live weather checked",
+      labelZh: cityLabel ? `已获取${cityLabel}实时天气` : "已获取实时天气",
+      detail: [cityLabel, tempChip, condEn].filter(Boolean).join(" · ") || undefined,
+      detailZh: [cityLabel, tempChip, condZh].filter(Boolean).join(" · ") || undefined,
+      chips: [tempChip, condEn].filter((v): v is string => Boolean(v)),
+      chipsZh: [tempChip, condZh].filter((v): v is string => Boolean(v)),
+      startedAt: hop1StartedAt,
+      finishedAt: hop1FinishedAt,
+      durationMs: Math.max(0, hop1FinishedAt - hop1StartedAt),
+      plugins: ["weather"],
+    });
+  }
+  if (rawGuides.length > 0) {
+    const domainChips: string[] = [];
+    for (const g of rawGuides) {
+      try {
+        const host = new URL(g.url).hostname.replace(/^www\./, "");
+        if (host && !domainChips.includes(host)) domainChips.push(host);
+      } catch {
+        /* ignore invalid url */
+      }
+      if (domainChips.length >= 2) break;
+    }
+    const topTitles = rawGuides
+      .slice(0, 2)
+      .map((g) => g.title)
+      .filter(Boolean)
+      .join(" · ");
+    opts.onProgress?.({
+      id: "research:sources",
+      stage: "guides",
+      kind: "research",
+      status: "done",
+      label: `Collected ${rawGuides.length} reference source${rawGuides.length > 1 ? "s" : ""}`,
+      labelZh: `已检索 ${rawGuides.length} 篇参考来源`,
+      detail: topTitles || undefined,
+      detailZh: topTitles || undefined,
+      chips: [`${rawGuides.length} sources`, ...domainChips],
+      chipsZh: [`${rawGuides.length} 个来源`, ...domainChips],
+      startedAt: hop1StartedAt,
+      finishedAt: hop1FinishedAt,
+      durationMs: Math.max(0, hop1FinishedAt - hop1StartedAt),
+      plugins: sources.map((s) => s.pluginId),
+    });
+  }
+
+  // ==================== HOP 2: CROSS-APP ASSOCIATIVE VENUE & DISTANCE ENRICHMENT ====================
   const recommendations: ResearchVenueRecommendation[] = [];
   const mapsEnabled = enabledPlugins.some((p) => p.id === "maps-routing" && p.enabled);
 
@@ -1644,8 +1718,32 @@ export async function executeCrossAppResearch(
     env,
   );
 
+  const coordCount = polishedPrefetched.recommendations.filter(
+    (r) => typeof r.lat === "number" && typeof r.lng === "number",
+  ).length;
+  if (coordCount > 0) {
+    const enrichNow = Date.now();
+    opts.onProgress?.({
+      id: "research:enrich",
+      stage: "enrich",
+      kind: "research",
+      status: "done",
+      label: `Verified ${coordCount} map coordinate${coordCount > 1 ? "s" : ""}`,
+      labelZh: `已核验 ${coordCount} 个地点坐标`,
+      chips: [`${coordCount} locations`, "Coordinates verified"],
+      chipsZh: [`${coordCount} 个地点`, "坐标已核验"],
+      startedAt: hop1FinishedAt,
+      finishedAt: enrichNow,
+      durationMs: Math.max(0, enrichNow - hop1FinishedAt),
+      plugins: ["maps-routing"],
+    });
+  }
+
   opts.onProgress?.({
+    id: "synthesize",
     stage: "synthesize",
+    kind: "synthesis",
+    status: "running",
     label: "Synthesizing unified cross-app recommendations…",
     labelZh: "正在整合多源信息并生成推荐界面…",
     plugins: uniqueSources.filter((s) => s.status === "ok").map((s) => s.pluginId),

@@ -159,6 +159,30 @@ export function buildSandboxedEnv(
 }
 
 /**
+ * Optionally attaches loopback-only internal bridge context for UnApp's built-in
+ * Computer Use stdio MCP server so tool calls stream live telemetry and screenshots
+ * directly into the active browser canvas. Never attaches external credentials.
+ */
+export function attachInternalBridgeEnv(
+  env: SandboxedEnvironment,
+  bridge?: {
+    url: string;
+    token: string;
+    taskId?: string;
+    runId?: string;
+  },
+): SandboxedEnvironment {
+  if (!bridge?.url || !bridge?.token) return env;
+  return {
+    ...env,
+    UNAPP_INTERNAL_BRIDGE_URL: bridge.url,
+    UNAPP_INTERNAL_BRIDGE_TOKEN: bridge.token,
+    ...(bridge.taskId ? { UNAPP_ACTIVE_TASK_ID: bridge.taskId } : {}),
+    ...(bridge.runId ? { UNAPP_ACTIVE_RUN_ID: bridge.runId } : {}),
+  };
+}
+
+/**
  * Purely local binary lookup across standard user/system directories and PATH.
  * Never performs network access or implicit package manager downloads.
  */

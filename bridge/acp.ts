@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { ChildProcessByStdio } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
+import { translateAcpUpdateToActivityStep } from "./activityTranslator.ts";
+import type { ActivityStep } from "../src/liveActivity.ts";
 import {
   PROTOCOL_VERSION,
   RequestError,
@@ -50,6 +52,7 @@ import {
   classifyCliFailure,
   resolveReadOnlyWorkspaceCwd,
   runSandboxedProbe,
+  attachInternalBridgeEnv,
   spawnSandboxedProcess,
 } from "./sandboxRunner.ts";
 import {
@@ -91,6 +94,12 @@ export type AcpRunOptions = {
   model?: string;
   effort?: ReasoningEffort;
   providerId?: ModelProviderId;
+  internalBridge?: {
+    url: string;
+    token: string;
+    taskId: string;
+    runId: string;
+  };
   agentId?: string;
   authorizedDir?: string;
   reuseSession?: boolean;
@@ -245,7 +254,9 @@ function validateStructuredOutput(
 }
 
 type AcpTurnSink = {
+  lang: "en" | "zh";
   onTextChunk: (text: string) => void;
+  onActivityStep?: (step: ActivityStep) => void;
   onPermissionDenied?: (req: RequestPermissionRequest) => void;
   totalTextBytes: number;
   collectedText: string;
@@ -384,9 +395,12 @@ async function openAcpConnection(
         effort: opts.effort,
       })
     : [...target.args];
-  const launchEnv = dialect.prepareEnv
+  const baseLaunchEnv = dialect.prepareEnv
     ? dialect.prepareEnv(target.environment)
     : target.environment;
+  const launchEnv = opts.internalBridge
+    ? attachInternalBridgeEnv(baseLaunchEnv, opts.internalBridge)
+    : baseLaunchEnv;
 
   const lifeController = new AbortController();
   const handle = spawnSandboxedProcess({
@@ -447,6 +461,19 @@ async function openAcpConnection(
     .onNotification(methods.client.session.update, ({ params }) => {
       const sink = entryRef?.activeSink;
       if (!sink || sink.aborted || sink.streamFault) return;
+      if (sink.onActivityStep) {
+        const actStep = translateAcpUpdateToActivityStep(
+          params.update,
+          sink.lang,
+        );
+        if (actStep) {
+          try {
+            sink.onActivityStep(actStep);
+          } catch {
+            /* ignore telemetry observer errors */
+          }
+        }
+      }
       const text = dialect.extractTextChunk
         ? dialect.extractTextChunk(params.update)
         : null;
@@ -623,7 +650,9 @@ async function promptAcpEntry(
   promptText: string,
   opts: AcpRunOptions,
   callbacks: {
+    lang?: "en" | "zh";
     onTextChunk: (text: string) => void;
+    onActivityStep?: (step: ActivityStep) => void;
     onUsage?: (raw: unknown) => void;
   },
   signal: AbortSignal,
@@ -638,7 +667,9 @@ async function promptAcpEntry(
   entry.busy = true;
 
   const sink: AcpTurnSink = {
+    lang: callbacks.lang ?? "en",
     onTextChunk: callbacks.onTextChunk,
+    onActivityStep: callbacks.onActivityStep,
     onPermissionDenied: opts.onPermissionDenied,
     totalTextBytes: 0,
     collectedText: "",
@@ -714,7 +745,9 @@ async function runAcpSession(
   promptText: string,
   opts: AcpRunOptions,
   callbacks: {
+    lang?: "en" | "zh";
     onTextChunk: (text: string) => void;
+    onActivityStep?: (step: ActivityStep) => void;
     onUsage?: (raw: unknown) => void;
   },
   signal: AbortSignal,
@@ -748,7 +781,9 @@ async function runAcpSessionInner(
   promptText: string,
   opts: AcpRunOptions,
   callbacks: {
+    lang?: "en" | "zh";
     onTextChunk: (text: string) => void;
+    onActivityStep?: (step: ActivityStep) => void;
     onUsage?: (raw: unknown) => void;
   },
   signal: AbortSignal,
@@ -1559,11 +1594,14 @@ export async function streamAcp(
         resumeSessionId,
         prevTurnCount: opts.prevTurnCount ?? data.backendSession?.turnCount,
         prevUsedTokens: opts.prevUsedTokens ?? data.backendSession?.usedTokens,
+        ...(ctx.internalBridge ? { internalBridge: ctx.internalBridge } : {}),
       },
       {
+        lang: ctx.lang,
         onTextChunk: (text) => {
           collector.pushText(text);
         },
+        onActivityStep: ctx.onActivityStep,
         onUsage: (raw) => {
           collector.setUsage(raw, reportUsage);
         },

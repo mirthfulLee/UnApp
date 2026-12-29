@@ -165,6 +165,7 @@ export type HttpGuardOptions = {
   allowCompanionHost?: boolean;
   allowCrossOriginHandshake?: boolean;
   isBearerAuth?: boolean;
+  isInternalBridge?: boolean;
 };
 
 const COMPANION_STATIC_PATHS = new Set([
@@ -318,7 +319,7 @@ function sameOriginJsonPost(
   ) {
     return false;
   }
-  if (opts?.isBearerAuth) {
+  if (opts?.isBearerAuth || opts?.isInternalBridge) {
     return true;
   }
   return (
@@ -333,7 +334,7 @@ function sameOriginReadGuard(
   env: NodeJS.ProcessEnv = process.env,
   opts?: HttpGuardOptions,
 ): boolean {
-  if (opts?.isBearerAuth) return true;
+  if (opts?.isBearerAuth || opts?.isInternalBridge) return true;
   if (h.origin && !isAllowedRequestOrigin(h.origin, h.host, env, opts)) {
     return false;
   }
@@ -538,7 +539,7 @@ export function allowedComputerUseApi(
   }
   const path = req.url!.split("?")[0];
   if (COMPUTER_USE_SCREENSHOT_RE.test(path) && req.method === "GET") {
-    if (opts?.isBearerAuth) return true;
+    if (opts?.isBearerAuth || opts?.isInternalBridge) return true;
     if (
       req.headers.origin &&
       !isAllowedRequestOrigin(req.headers.origin, req.headers.host, env, opts)

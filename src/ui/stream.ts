@@ -46,6 +46,13 @@ import {
   walkSafePayload,
 } from "./guards.ts";
 import type { InitialDatasetRow, PAQuestion } from "../paQuestions.ts";
+import {
+  activityStepSchema,
+  computerUseLiveSnapshotSchema,
+  upsertActivityStep,
+  type ActivityStep,
+  type ComputerUseLiveSnapshot,
+} from "../liveActivity.ts";
 
 // Pure streaming UI Op Patch protocol, provisional draft tree state machine,
 // and DirtyStateTracker. Zero React, browser storage, i18n, or persistence.
@@ -231,6 +238,12 @@ export const streamTaskStatusEventSchema = eventObj("task_status", {
   ]),
   summary: z.string().max(300).optional(),
 });
+export const streamActivityStepEventSchema = eventObj("activity_step", {
+  step: activityStepSchema,
+});
+export const streamComputerUseLiveEventSchema = eventObj("computer_use_live", {
+  snapshot: computerUseLiveSnapshotSchema,
+});
 
 export const streamEventSchema = z.discriminatedUnion("type", [
   streamProgressEventSchema,
@@ -243,6 +256,8 @@ export const streamEventSchema = z.discriminatedUnion("type", [
   streamTaskStepEventSchema,
   streamTaskApprovalRequiredEventSchema,
   streamTaskStatusEventSchema,
+  streamActivityStepEventSchema,
+  streamComputerUseLiveEventSchema,
 ]);
 export type StreamEvent = z.infer<typeof streamEventSchema>;
 
@@ -433,6 +448,8 @@ export type StreamSession = {
   provider?: string;
   usage?: string;
   progressLabel?: string;
+  activitySteps: ActivityStep[];
+  computerUseSnapshot?: ComputerUseLiveSnapshot;
   streamedText: string;
   committedIntent?: unknown;
   committedOpenUIProgram?: string;
@@ -542,6 +559,7 @@ export function createStreamSession(init: {
     lastSeq: 0,
     opCount: 0,
     rejectedCount: 0,
+    activitySteps: [],
     streamedText: "",
     draft: emptyDraft(init.initialSpec),
     dirty: init.dirty ?? new DirtyStateTracker(),
@@ -955,6 +973,15 @@ export function applyStreamEvent(
       return { accepted: true, event };
     case "task_status":
       session.lastSeq = event.seq;
+      return { accepted: true, event };
+    case "activity_step":
+      session.lastSeq = event.seq;
+      session.progressLabel = event.step.title;
+      session.activitySteps = upsertActivityStep(session.activitySteps, event.step);
+      return { accepted: true, event };
+    case "computer_use_live":
+      session.lastSeq = event.seq;
+      session.computerUseSnapshot = event.snapshot;
       return { accepted: true, event };
     case "start":
       if (session.status !== "idle")

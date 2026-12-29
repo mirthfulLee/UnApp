@@ -28,6 +28,17 @@ export type {
   PAQuestionOption,
 } from "./paQuestions.ts";
 export type {
+  ActivityStep,
+  ActivityStepKind,
+  ActivityStepStatus,
+  ComputerUseLiveSnapshot,
+  ComputerUseRecentAction,
+  ComputerUseTargetElement,
+  ExecutionTraceComputerUseSummary,
+  HighlightOverlayBox,
+  TaskExecutionTrace,
+} from "./liveActivity.ts";
+export type {
   CrossAppPrefetchedData,
   PAppComposition,
   PAppEntityRating,

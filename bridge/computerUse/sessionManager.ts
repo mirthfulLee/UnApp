@@ -14,6 +14,13 @@ import {
   isHardBlacklistedApp,
   isTerminalHighRiskAction,
 } from "./guards.ts";
+import {
+  sanitizeActivityText,
+  type ActivityStep,
+  type ComputerUseLiveSnapshot,
+  type ComputerUseRecentAction,
+  type ComputerUseTargetElement,
+} from "../../src/liveActivity.ts";
 import { MacosComputerUseDriver } from "./macosDriver.ts";
 import { MockComputerUseDriver } from "./mockDriver.ts";
 import { EphemeralScreenshotStore } from "./screenshotStore.ts";
@@ -247,8 +254,27 @@ export function classifyComputerUseAction(
   };
 }
 
+function actionLabelForRequest(action: ComputerUseActionType): string {
+  switch (action) {
+    case "click_element":
+    case "click_xy":
+      return "Click";
+    case "set_value":
+    case "type_text":
+      return "Type";
+    case "scroll":
+      return "Scroll";
+    case "press_key":
+    case "hotkey":
+      return "Key";
+    case "activate_window":
+      return "Focus";
+  }
+}
+
 type InternalComputerUseSession = ComputerUseSessionSnapshot & {
   latestInspection?: WindowInspection;
+  recentActions: ComputerUseRecentAction[];
 };
 
 export class ComputerUseController {
@@ -256,6 +282,7 @@ export class ComputerUseController {
   private readonly screenshotStore: EphemeralScreenshotStore;
   private readonly sessions = new Map<string, InternalComputerUseSession>();
   private readonly activeControllers = new Set<AbortController>();
+  private readonly listeners = new Set<(snapshot: ComputerUseLiveSnapshot) => void>();
   private readonly getConfig: () => ComputerUseConfig;
   private readonly taskRegistry?: TaskExecutionRegistry;
 
@@ -285,7 +312,83 @@ export class ComputerUseController {
     for (const c of this.activeControllers) c.abort();
     this.activeControllers.clear();
     this.sessions.clear();
+    this.listeners.clear();
     this.screenshotStore.clear();
+  }
+
+  subscribe(listener: (snapshot: ComputerUseLiveSnapshot) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  toLiveSnapshot(s: InternalComputerUseSession): ComputerUseLiveSnapshot {
+    return {
+      sessionId: s.sessionId,
+      ...(s.taskId ? { taskId: s.taskId } : {}),
+      appName: s.appName,
+      ...(s.windowTitle ? { windowTitle: s.windowTitle } : {}),
+      ...(s.windowBounds ? { windowBounds: { ...s.windowBounds } } : {}),
+      status: s.status,
+      ...(s.frameUrl ? { frameUrl: s.frameUrl } : {}),
+      ...(s.frameWidth ? { frameWidth: s.frameWidth } : {}),
+      ...(s.frameHeight ? { frameHeight: s.frameHeight } : {}),
+      ...(s.targetElement
+        ? {
+            targetElement: {
+              ...s.targetElement,
+              ...(s.targetElement.bounds
+                ? { bounds: { ...s.targetElement.bounds } }
+                : {}),
+            },
+          }
+        : {}),
+      ...(s.verification ? { verification: s.verification } : {}),
+      recentActions: s.recentActions.slice(-16).map((a) => ({ ...a })),
+      ...(s.pendingProposalId ? { pendingProposalId: s.pendingProposalId } : {}),
+    };
+  }
+
+  private emitLiveSnapshot(
+    s: InternalComputerUseSession,
+    activityStep?: ActivityStep,
+  ): void {
+    const snap = this.toLiveSnapshot(s);
+    for (const fn of this.listeners) {
+      try {
+        fn(snap);
+      } catch {
+        /* ignore subscriber error */
+      }
+    }
+    if (this.taskRegistry) {
+      this.taskRegistry.recordComputerUseSnapshot(s.taskId, snap, {
+        runId: s.runId,
+      });
+      if (activityStep) {
+        this.taskRegistry.recordActivityStep(s.taskId, activityStep, {
+          runId: s.runId,
+          title: `${s.appName} Computer Use`,
+        });
+      }
+    }
+  }
+
+  private appendRecentAction(
+    s: InternalComputerUseSession,
+    entry: Omit<ComputerUseRecentAction, "id" | "at"> & { id?: string; at?: number },
+  ): void {
+    const item: ComputerUseRecentAction = {
+      id: entry.id || `cu_act_${randomBytes(4).toString("hex")}`,
+      label: sanitizeActivityText(entry.label, 140) || "Desktop action",
+      ...(entry.detail ? { detail: sanitizeActivityText(entry.detail, 220) } : {}),
+      ...(entry.verification ? { verification: entry.verification } : {}),
+      status: entry.status,
+      at: entry.at ?? Date.now(),
+    };
+    s.recentActions.push(item);
+    if (s.recentActions.length > 20) {
+      s.recentActions.splice(0, s.recentActions.length - 20);
+    }
   }
 
   private toPublicSession(
@@ -298,11 +401,26 @@ export class ComputerUseController {
       appName: s.appName,
       ...(s.windowId ? { windowId: s.windowId } : {}),
       ...(s.windowTitle ? { windowTitle: s.windowTitle } : {}),
+      ...(s.windowBounds ? { windowBounds: { ...s.windowBounds } } : {}),
       status: s.status,
       ...(s.lastAction ? { lastAction: s.lastAction } : {}),
       ...(s.verification ? { verification: s.verification } : {}),
       ...(s.frameId ? { frameId: s.frameId } : {}),
       ...(s.frameUrl ? { frameUrl: s.frameUrl } : {}),
+      ...(s.frameWidth ? { frameWidth: s.frameWidth } : {}),
+      ...(s.frameHeight ? { frameHeight: s.frameHeight } : {}),
+      ...(s.targetElement
+        ? {
+            targetElement: {
+              ...s.targetElement,
+              ...(s.targetElement.bounds
+                ? { bounds: { ...s.targetElement.bounds } }
+                : {}),
+            },
+          }
+        : {}),
+      recentActions: s.recentActions.slice(-16).map((a) => ({ ...a })),
+      ...(s.pendingProposalId ? { pendingProposalId: s.pendingProposalId } : {}),
       ...(s.gateDetected !== undefined ? { gateDetected: s.gateDetected } : {}),
       ...(s.note ? { note: s.note } : {}),
       updatedAt: s.updatedAt,
@@ -320,6 +438,9 @@ export class ComputerUseController {
     windowTitle?: string;
     status?: ComputerUseSessionSnapshot["status"];
     note?: string;
+    pendingProposalId?: string | null;
+    targetElement?: ComputerUseTargetElement;
+    emitUpdate?: boolean;
   }): ComputerUseSessionSnapshot {
     const id =
       opts.sessionId?.trim() || `cu_sess_${randomBytes(8).toString("base64url")}`;
@@ -332,7 +453,11 @@ export class ComputerUseController {
       if (opts.runId) existing.runId = opts.runId;
       if (opts.status) existing.status = opts.status;
       if (opts.note !== undefined) existing.note = opts.note;
+      if (opts.pendingProposalId === null) delete existing.pendingProposalId;
+      else if (opts.pendingProposalId) existing.pendingProposalId = opts.pendingProposalId;
+      if (opts.targetElement) existing.targetElement = opts.targetElement;
       existing.updatedAt = now;
+      if (opts.emitUpdate) this.emitLiveSnapshot(existing);
       return this.toPublicSession(existing);
     }
     const created: InternalComputerUseSession = {
@@ -344,10 +469,14 @@ export class ComputerUseController {
       ...(opts.windowTitle ? { windowTitle: opts.windowTitle } : {}),
       status: opts.status ?? "active",
       ...(opts.note ? { note: opts.note } : {}),
+      ...(opts.pendingProposalId ? { pendingProposalId: opts.pendingProposalId } : {}),
+      ...(opts.targetElement ? { targetElement: opts.targetElement } : {}),
+      recentActions: [],
       createdAt: now,
       updatedAt: now,
     };
     this.sessions.set(id, created);
+    if (opts.emitUpdate) this.emitLiveSnapshot(created);
     return this.toPublicSession(created);
   }
 
@@ -488,8 +617,21 @@ export class ComputerUseController {
       });
       const sess = this.sessions.get(sessSnap.sessionId)!;
       sess.latestInspection = inspection;
+      sess.windowBounds = { ...inspection.window.bounds };
       sess.elementCount = inspection.elements.length;
       sess.gateDetected = inspection.gateDetected;
+      const focusedEl =
+        inspection.elements.find((e) => e.focused && e.bounds) ??
+        inspection.elements.find((e) => e.bounds);
+      if (focusedEl) {
+        sess.targetElement = {
+          index: focusedEl.index,
+          role: focusedEl.role,
+          label: focusedEl.label,
+          actionLabel: "Inspect",
+          ...(focusedEl.bounds ? { bounds: { ...focusedEl.bounds } } : {}),
+        };
+      }
       sess.updatedAt = new Date().toISOString();
 
       let frame: WindowCapture | undefined;
@@ -503,14 +645,42 @@ export class ComputerUseController {
           frame = this.screenshotStore.put(bin);
           sess.frameId = frame.frameId;
           sess.frameUrl = frame.url;
+          sess.frameWidth = frame.width;
+          sess.frameHeight = frame.height;
         } catch {
           /* preview capture is optional if screen recording not yet granted */
         }
       }
 
+      this.appendRecentAction(sess, {
+        label: `Inspect ${inspection.window.appName}`,
+        detail: `${inspection.elements.length} controls detected`,
+        verification: inspection.gateDetected ? undefined : "verified",
+        status: inspection.gateDetected ? "waiting_approval" : "done",
+      });
+
       if (inspection.gateDetected) {
         await this.transitionToTakeoverForGate(sess, inspection.gateDetected);
       }
+
+      const nowMs = Date.now();
+      this.emitLiveSnapshot(sess, {
+        id: `cu:inspect:${inspection.window.windowId}`,
+        kind: "computer_use",
+        title: `Inspected ${inspection.window.appName}`,
+        status: inspection.gateDetected ? "takeover" : "done",
+        detail: inspection.gateDetected
+          ? sess.note
+          : `${inspection.window.title} · ${inspection.elements.length} controls`,
+        chips: [
+          inspection.window.appName,
+          `${inspection.elements.length} controls`,
+          ...(inspection.gateDetected ? ["Takeover"] : ["Verified ✓"]),
+        ],
+        startedAt: nowMs,
+        finishedAt: nowMs,
+        durationMs: 0,
+      });
 
       return {
         inspection,
@@ -557,7 +727,10 @@ export class ComputerUseController {
         const internal = this.sessions.get(s.sessionId)!;
         internal.frameId = frame.frameId;
         internal.frameUrl = frame.url;
+        internal.frameWidth = frame.width;
+        internal.frameHeight = frame.height;
         internal.updatedAt = new Date().toISOString();
+        this.emitLiveSnapshot(internal);
         session = this.toPublicSession(internal);
       }
       return { frame, ...(session ? { session } : {}) };
@@ -608,6 +781,7 @@ export class ComputerUseController {
       : ctrl.signal;
 
     try {
+      let preInspection: WindowInspection | undefined;
       // Pre-check target window for CAPTCHA / password gate before any action!
       if (req.action !== "activate_window") {
         try {
@@ -617,6 +791,7 @@ export class ComputerUseController {
             windowIndex: req.windowIndex,
             signal,
           });
+          preInspection = preInspect;
           this.assertEnabledAndAllowed(
             preInspect.window.appName,
             preInspect.window.title,
@@ -632,10 +807,26 @@ export class ComputerUseController {
               windowTitle: preInspect.window.title,
             });
             const internal = this.sessions.get(s.sessionId)!;
+            internal.latestInspection = preInspect;
+            internal.windowBounds = { ...preInspect.window.bounds };
             await this.transitionToTakeoverForGate(
               internal,
               preInspect.gateDetected,
             );
+            this.appendRecentAction(internal, {
+              label: `Paused on ${preInspect.window.appName}`,
+              detail: internal.note,
+              status: "waiting_approval",
+            });
+            this.emitLiveSnapshot(internal, {
+              id: `cu:gate:${internal.sessionId}`,
+              kind: "computer_use",
+              title: `${preInspect.window.appName} needs manual verification`,
+              status: "takeover",
+              detail: internal.note,
+              chips: [preInspect.window.appName, "Takeover"],
+              startedAt: Date.now(),
+            });
             return {
               ok: false,
               action: req.action,
@@ -653,6 +844,7 @@ export class ComputerUseController {
         }
       }
 
+      const startedAtMs = Date.now();
       const result = await this.driver.performAction({ ...req, signal });
       const resolvedApp = result.window?.appName || req.app || "Desktop";
       const s = this.ensureSession({
@@ -665,6 +857,52 @@ export class ComputerUseController {
         status: "active",
       });
       const internal = this.sessions.get(s.sessionId)!;
+      if (preInspection) {
+        internal.latestInspection = preInspection;
+        internal.elementCount = preInspection.elements.length;
+      }
+      if (result.window?.bounds) {
+        internal.windowBounds = { ...result.window.bounds };
+      } else if (preInspection?.window.bounds) {
+        internal.windowBounds = { ...preInspection.window.bounds };
+      }
+
+      // Resolve targetElement (prefer explicit driver targetElement, fallback to matched AX element)
+      const matchedAx =
+        preInspection?.elements.find(
+          (e) =>
+            (req.elementIndex !== undefined && e.index === req.elementIndex) ||
+            (req.elementLabel &&
+              e.label.toLowerCase().includes(req.elementLabel.toLowerCase())) ||
+            (result.targetLabel && e.label === result.targetLabel),
+        ) ??
+        internal.latestInspection?.elements.find(
+          (e) =>
+            (req.elementIndex !== undefined && e.index === req.elementIndex) ||
+            (result.targetLabel && e.label === result.targetLabel),
+        );
+      if (result.targetElement) {
+        internal.targetElement = {
+          ...result.targetElement,
+          actionLabel:
+            result.targetElement.actionLabel || actionLabelForRequest(req.action),
+        };
+      } else if (matchedAx) {
+        internal.targetElement = {
+          index: matchedAx.index,
+          role: matchedAx.role,
+          label: matchedAx.label,
+          actionLabel: actionLabelForRequest(req.action),
+          ...(matchedAx.bounds ? { bounds: { ...matchedAx.bounds } } : {}),
+        };
+      } else if (result.targetLabel || req.elementLabel) {
+        internal.targetElement = {
+          label: result.targetLabel || req.elementLabel || req.action,
+          actionLabel: actionLabelForRequest(req.action),
+        };
+      }
+
+      delete internal.pendingProposalId;
       internal.lastAction = result.targetLabel
         ? `${req.action}: ${result.targetLabel}`
         : req.action;
@@ -682,10 +920,37 @@ export class ComputerUseController {
           frame = this.screenshotStore.put(bin);
           internal.frameId = frame.frameId;
           internal.frameUrl = frame.url;
+          internal.frameWidth = frame.width;
+          internal.frameHeight = frame.height;
         } catch {
           /* ignore optional preview failure */
         }
       }
+
+      const actionDesc = internal.targetElement
+        ? `${internal.targetElement.actionLabel || actionLabelForRequest(req.action)} ${internal.targetElement.label}`
+        : `${actionLabelForRequest(req.action)} in ${resolvedApp}`;
+      this.appendRecentAction(internal, {
+        label: actionDesc,
+        detail: result.detail,
+        verification: result.verification,
+        status: result.ok ? "done" : "error",
+      });
+      const finishedAtMs = Date.now();
+      this.emitLiveSnapshot(internal, {
+        id: `cu:act:${internal.recentActions.length}`,
+        kind: "computer_use",
+        title: `${resolvedApp} · ${actionDesc}`,
+        status: result.ok ? "done" : "error",
+        detail: result.detail,
+        chips: [
+          resolvedApp,
+          ...(result.verification === "verified" ? ["Verified ✓"] : [result.verification]),
+        ],
+        startedAt: startedAtMs,
+        finishedAt: finishedAtMs,
+        durationMs: Math.max(0, finishedAtMs - startedAtMs),
+      });
 
       return {
         ...result,
@@ -736,6 +1001,12 @@ export class ComputerUseController {
           /* ignore */
         }
       }
+      this.appendRecentAction(internal, {
+        label: "Emergency stop",
+        detail: internal.note,
+        status: "error",
+      });
+      this.emitLiveSnapshot(internal);
       return { session: this.toPublicSession(internal) };
     }
 
@@ -769,6 +1040,12 @@ export class ComputerUseController {
         }
       }
 
+      this.appendRecentAction(internal, {
+        label: action === "takeover" ? "Human takeover" : "Paused",
+        detail: internal.note,
+        status: "done",
+      });
+      this.emitLiveSnapshot(internal);
       return { session: this.toPublicSession(internal) };
     }
 
@@ -811,6 +1088,7 @@ export class ComputerUseController {
       }
     }
 
+    this.emitLiveSnapshot(internal);
     return {
       session: this.toPublicSession(internal),
       ...(inspection ? { inspection } : {}),
@@ -839,6 +1117,7 @@ export class ComputerUseController {
         s.note = "Halted by global emergency stop.";
         s.updatedAt = now;
         stoppedCount += 1;
+        this.emitLiveSnapshot(s);
         if (s.runId && this.taskRegistry) {
           try {
             await this.taskRegistry.controlRun(s.runId, "cancel");

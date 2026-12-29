@@ -463,8 +463,15 @@ export class MockComputerUseDriver implements ComputerUseDriver {
         verification: "verified",
         detail: `Updated "${el.label}" via Accessibility value write and verified read-back.`,
         targetLabel: el.label,
+        targetElement: {
+          index: el.index,
+          role: el.role,
+          label: el.label,
+          actionLabel: "Type",
+          ...(el.bounds ? { bounds: { ...el.bounds } } : {}),
+        },
         readBackValue: el.value,
-        window: { ...state.window },
+        window: { ...state.window, bounds: { ...state.window.bounds } },
       };
     }
 
@@ -506,7 +513,14 @@ export class MockComputerUseDriver implements ComputerUseDriver {
         verification: "verified",
         detail: `Clicked "${el.label}" via background Accessibility action.`,
         targetLabel: el.label,
-        window: { ...state.window },
+        targetElement: {
+          index: el.index,
+          role: el.role,
+          label: el.label,
+          actionLabel: "Click",
+          ...(el.bounds ? { bounds: { ...el.bounds } } : {}),
+        },
+        window: { ...state.window, bounds: { ...state.window.bounds } },
       };
     }
 
