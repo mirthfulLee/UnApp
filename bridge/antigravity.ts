@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -10,6 +11,7 @@ import {
   normalizeModelOverride,
   parsePureIntent,
   type Assignment,
+  type BackendSessionRef,
   type Command,
   type ReasoningEffort,
 } from "../src/protocol.ts";
@@ -34,6 +36,11 @@ import {
   type SandboxedEnvironment,
 } from "./sandboxRunner.ts";
 import { getAcpDialect, parseSemverVersion } from "./acpDialect.ts";
+import {
+  computeContextUsage,
+  extractRawUsageContextTokens,
+  shouldReuseBackendSession,
+} from "./sessionContext.ts";
 import {
   StreamOpCollector,
   buildOptimizedStreamPrompt,
@@ -568,8 +575,9 @@ export async function streamAgy(
   try {
     const schemaPath = join(isolatedSchema.cwd, "intent.json");
     await writeFile(schemaPath, buildIntentSchemaJson(data), { mode: 0o600 });
+    const promptText = buildStreamPrompt(data);
     const argv = buildAgyArgs({
-      prompt: buildStreamPrompt(data),
+      prompt: promptText,
       schemaPath,
       model: opts.model,
       effort: opts.effort,
@@ -593,12 +601,16 @@ export async function streamAgy(
     let lastAssistantText = "";
     let streamError: string | undefined;
     let invalidError: BridgeError | undefined;
+    let latestRawUsage: unknown;
 
     const handleLine = (line: string) => {
       if (invalidError || signal.aborted) return;
       const parsed = parseAgyStreamJsonLine(line);
       if (!parsed) return;
-      if (parsed.usage) collector.setUsage(parsed.usage, reportUsage);
+      if (parsed.usage) {
+        latestRawUsage = parsed.usage;
+        collector.setUsage(parsed.usage, reportUsage);
+      }
       if (parsed.errorMessage) {
         streamError = parsed.errorMessage;
         return;
@@ -656,9 +668,34 @@ export async function streamAgy(
     if (code !== 0)
       throw new BridgeError(classifyCliFailure(handle.getStderr()));
 
+    const finalText = resultText || lastAssistantText || collector.text;
+    if (shouldReuseBackendSession(data)) {
+      const extracted = extractRawUsageContextTokens(latestRawUsage);
+      const reused = data.backendSession?.agentId === "antigravity";
+      const contextUsage = computeContextUsage({
+        usedTokens: extracted.usedTokens,
+        modelContextWindow: extracted.modelContextWindow,
+        agentId: "antigravity",
+        modelId: opts.model,
+        promptText,
+        responseText: finalText,
+        prevUsedTokens: reused ? (data.backendSession?.usedTokens ?? 0) : 0,
+      });
+      const sessionRef: BackendSessionRef = {
+        agentId: "antigravity",
+        sessionId: reused
+          ? data.backendSession!.sessionId
+          : `agy-${randomUUID()}`,
+        turnCount: reused ? (data.backendSession!.turnCount ?? 1) + 1 : 1,
+        updatedAt: Date.now(),
+        contextUsage,
+      };
+      ctx.onBackendSession?.(sessionRef);
+    }
+
     collector.finish({
       structuredResult: structuredOutput,
-      fallbackText: resultText || lastAssistantText || collector.text,
+      fallbackText: finalText,
       signal,
     });
   } finally {

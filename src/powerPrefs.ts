@@ -2,6 +2,9 @@ import { local } from "./i18n.ts";
 
 export const ENABLE_SNAPSHOTS_KEY = "personal-agent.enable-snapshots.1";
 export const ENABLE_FORK_KEY = "personal-agent.enable-fork.1";
+export const SHOW_CONTEXT_USAGE_KEY = "personal-agent.show-context-usage.1";
+
+export const DEFAULT_SHOW_CONTEXT_USAGE = true;
 
 export type PowerFeaturePrefs = {
   enableSnapshots: boolean;
@@ -62,6 +65,30 @@ export function writeEnableFork(
     if (!storage) return;
     if (enabled) storage.setItem(ENABLE_FORK_KEY, "1");
     else storage.removeItem(ENABLE_FORK_KEY);
+  } catch {
+    /* ignore storage quota/privacy errors */
+  }
+}
+
+export function readShowContextUsage(
+  storage: Pick<Storage, "getItem"> | null = defaultStorage(),
+): boolean {
+  try {
+    const raw = storage?.getItem(SHOW_CONTEXT_USAGE_KEY);
+    if (raw === "0" || raw === "false") return false;
+    return DEFAULT_SHOW_CONTEXT_USAGE;
+  } catch {
+    return DEFAULT_SHOW_CONTEXT_USAGE;
+  }
+}
+
+export function writeShowContextUsage(
+  enabled: boolean,
+  storage: Pick<Storage, "setItem" | "removeItem"> | null = defaultStorage(),
+): void {
+  try {
+    if (!storage) return;
+    storage.setItem(SHOW_CONTEXT_USAGE_KEY, enabled ? "1" : "0");
   } catch {
     /* ignore storage quota/privacy errors */
   }

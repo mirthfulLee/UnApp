@@ -1,7 +1,11 @@
 import { addDays, format, isValid, parseISO } from "date-fns";
 import { tr } from "./i18n.ts";
 import { blank } from "./personal.ts";
-import type { BackendSessionRef, ReasoningEffort } from "./protocol.ts";
+import type {
+  BackendContextUsage,
+  BackendSessionRef,
+  ReasoningEffort,
+} from "./protocol.ts";
 import type { TaskExecutionTrace } from "./liveActivity.ts";
 import type { TaskRoutine } from "./routines.ts";
 
@@ -92,6 +96,7 @@ export type CanvasTask = Base & {
   source?: string;
   executionTrace?: TaskExecutionTrace;
   routine?: TaskRoutine;
+  contextUsage?: BackendContextUsage;
 };
 
 export type Task = (
@@ -111,6 +116,7 @@ export type Task = (
   effort?: ReasoningEffort;
   localDir?: string;
   backendSession?: BackendSessionRef;
+  contextUsage?: BackendContextUsage;
   pin?: {
     kind: "app" | "task" | "view";
     read?: string;

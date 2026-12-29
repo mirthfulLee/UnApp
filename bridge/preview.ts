@@ -77,6 +77,7 @@ import {
 } from "./computerUse/index.ts";
 import { disposeAllCodexSessions, evictCodexSession } from "./codexAppServer.ts";
 import { disposeAllAcpSessions, evictAcpSession } from "./acp.ts";
+import { ensureStreamCommitContext } from "./contextMeter.ts";
 import { smartTruncate } from "../src/smartTruncate.ts";
 import { getResultBackendSession } from "./sessionContext.ts";
 import {
@@ -3128,6 +3129,20 @@ export const privateBridge: Plugin = {
                     evolutionMode: "refine",
                     lang: cmd.lang,
                   });
+                  const actContext = ensureStreamCommitContext({
+                    cmd,
+                    agentId: streamTelemetryAgentId,
+                    modelId: cmd.modelId,
+                    surfaceId,
+                    reportedUsageHeader: actuateUsage,
+                    commitEvent: {
+                      pappActions: actuated.pappActions,
+                      ...(actGuidance.paQuestions.length > 0
+                        ? { paQuestions: actGuidance.paQuestions }
+                        : {}),
+                      ...(actGuidance.paNote ? { paNote: actGuidance.paNote } : {}),
+                    },
+                  });
                   const commitSeq = ++lastSeq;
                   writeSse(
                     res,
@@ -3144,6 +3159,8 @@ export const privateBridge: Plugin = {
                         ? { paQuestions: actGuidance.paQuestions }
                         : {}),
                       ...(actGuidance.paNote ? { paNote: actGuidance.paNote } : {}),
+                      backendSession: actContext.backendSession,
+                      contextUsage: actContext.contextUsage,
                       evolutionMode: "refine",
                     },
                     commitSeq,
@@ -3182,6 +3199,13 @@ export const privateBridge: Plugin = {
               let capturedBackendSession: BackendSessionRef | undefined;
               let streamedInitialRowCount = 0;
               let streamedTitle = "";
+              const accumulatedResponseParts: string[] = [];
+              let accumulatedResponseChars = 0;
+              const appendAccumulatedResponse = (chunk: string) => {
+                if (!chunk || accumulatedResponseChars >= 200_000) return;
+                accumulatedResponseParts.push(chunk);
+                accumulatedResponseChars += chunk.length;
+              };
               const localBridgeUrl = resolveLocalBridgeUrl();
               const cuCfgNow = readComputerUseConfig(process.env);
               await provider.inferStream(
@@ -3223,9 +3247,15 @@ export const privateBridge: Plugin = {
                   }
                   if (ev.type === "text_delta") {
                     providerEmittedTextDeltas += 1;
+                    appendAccumulatedResponse(ev.delta);
                   }
                   if (ev.type === "op") {
                     providerEmittedOps += 1;
+                    try {
+                      appendAccumulatedResponse(JSON.stringify(ev.op));
+                    } catch {
+                      /* ignore */
+                    }
                     if (ev.op.op === "seedInitialRows") {
                       streamedInitialRowCount += ev.op.entries.length;
                     } else if (ev.op.op === "initSkeleton" || ev.op.op === "setTitle") {
@@ -3468,6 +3498,29 @@ export const privateBridge: Plugin = {
                       Boolean(research!.prefetched.anchor));
                   const detectedRoutine =
                     ev.type === "commit" ? extractRoutineIntent(cmd.text) : null;
+                  const meteredCommit =
+                    ev.type === "commit"
+                      ? ensureStreamCommitContext({
+                          cmd,
+                          agentId: streamTelemetryAgentId,
+                          modelId: cmd.modelId,
+                          surfaceId,
+                          capturedBackendSession,
+                          reportedUsageHeader:
+                            typeof ev.usage === "string"
+                              ? ev.usage
+                              : streamReportedUsage,
+                          commitEvent: {
+                            ...ev,
+                            ...commitOverrides,
+                            ...(boundOpenUIProgram !== undefined
+                              ? { openuiProgram: boundOpenUIProgram }
+                              : {}),
+                          },
+                          accumulatedResponseText:
+                            accumulatedResponseParts.join(""),
+                        })
+                      : null;
                   const commitExtras =
                     ev.type === "commit"
                       ? {
@@ -3477,8 +3530,11 @@ export const privateBridge: Plugin = {
                           ...(canAttachResearch
                             ? { research: research!.prefetched }
                             : {}),
-                          ...(capturedBackendSession
-                            ? { backendSession: capturedBackendSession }
+                          ...(meteredCommit
+                            ? {
+                                backendSession: meteredCommit.backendSession,
+                                contextUsage: meteredCommit.contextUsage,
+                              }
                             : {}),
                           ...(detectedRoutine
                             ? { detectedRoutine }

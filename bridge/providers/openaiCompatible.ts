@@ -299,8 +299,8 @@ export function createOpenAICompatibleProvider(
           modelContextWindow: extracted.modelContextWindow,
           agentId: "openai-compatible",
           modelId: effModel,
-          promptChars: JSON.stringify(data).length,
-          responseChars: content.length,
+          promptText: JSON.stringify(data),
+          responseText: content,
           prevUsedTokens: data.backendSession?.usedTokens ?? 0,
         });
         const sessionRef: BackendSessionRef = {
@@ -345,8 +345,8 @@ export function createOpenAICompatibleProvider(
           modelContextWindow: extracted.modelContextWindow,
           agentId: "openai-compatible",
           modelId: effModel,
-          promptChars: JSON.stringify(data).length,
-          responseChars: responseText.length,
+          promptText: JSON.stringify(data),
+          responseText: responseText,
           prevUsedTokens: data.backendSession?.usedTokens ?? 0,
         });
         ctx.onBackendSession?.({

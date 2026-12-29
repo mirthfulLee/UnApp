@@ -14,15 +14,26 @@ import {
   computePopoverPosition,
   type PopoverGeometry,
 } from "./popoverPosition";
+import {
+  isElementHorizontallyTruncated,
+  shouldShowComposerRequestPreview,
+} from "./composerRequestPreview";
 
 const HOVER_CLOSE_DELAY_MS = 120;
 
 export function useRequestHoverPreview(fullText: string) {
   const popoverId = useId();
   const triggerRef = useRef<HTMLElement | null>(null);
+  const textRef = useRef<HTMLElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const closeTimerRef = useRef<number | null>(null);
   const [open, setOpen] = useState(false);
+  const [canPreview, setCanPreview] = useState(() =>
+    shouldShowComposerRequestPreview({
+      rawText: fullText,
+      isHorizontallyTruncated: false,
+    }),
+  );
 
   const clearCloseTimer = useCallback(() => {
     if (closeTimerRef.current !== null) {
@@ -31,11 +42,29 @@ export function useRequestHoverPreview(fullText: string) {
     }
   }, []);
 
+  const computeCanPreview = useCallback(() => {
+    const measureEl = textRef.current ?? triggerRef.current;
+    return shouldShowComposerRequestPreview({
+      rawText: fullText,
+      isHorizontallyTruncated: isElementHorizontallyTruncated(measureEl),
+    });
+  }, [fullText]);
+
+  const closeNow = useCallback(() => {
+    clearCloseTimer();
+    setOpen(false);
+  }, [clearCloseTimer]);
+
   const openNow = useCallback(() => {
-    if (!fullText.trim()) return;
+    const allowed = computeCanPreview();
+    setCanPreview(allowed);
+    if (!allowed) {
+      closeNow();
+      return;
+    }
     clearCloseTimer();
     setOpen(true);
-  }, [clearCloseTimer, fullText]);
+  }, [clearCloseTimer, closeNow, computeCanPreview]);
 
   const scheduleClose = useCallback(() => {
     clearCloseTimer();
@@ -45,16 +74,28 @@ export function useRequestHoverPreview(fullText: string) {
     }, HOVER_CLOSE_DELAY_MS);
   }, [clearCloseTimer]);
 
-  const closeNow = useCallback(() => {
-    clearCloseTimer();
-    setOpen(false);
-  }, [clearCloseTimer]);
-
-  useEffect(() => {
-    if (!fullText.trim()) {
-      closeNow();
+  useLayoutEffect(() => {
+    const sync = () => {
+      const next = computeCanPreview();
+      setCanPreview(next);
+      if (!next) {
+        closeNow();
+      }
+    };
+    sync();
+    if (typeof window === "undefined") return;
+    const measureEl = textRef.current ?? triggerRef.current;
+    let observer: ResizeObserver | null = null;
+    if (measureEl && typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(sync);
+      observer.observe(measureEl);
     }
-  }, [closeNow, fullText]);
+    window.addEventListener("resize", sync);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", sync);
+    };
+  }, [closeNow, computeCanPreview]);
 
   useEffect(() => clearCloseTimer, [clearCloseTimer]);
 
@@ -82,9 +123,11 @@ export function useRequestHoverPreview(fullText: string) {
   );
 
   return {
-    open: open && Boolean(fullText.trim()),
+    open: open && canPreview && Boolean(fullText.trim()),
+    canPreview,
     popoverId,
     triggerRef,
+    textRef,
     popoverRef,
     openNow,
     scheduleClose,
