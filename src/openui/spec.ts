@@ -11,6 +11,30 @@ import {
 import { reactive } from "@openuidev/lang-core/runtime";
 import { z } from "zod/v4";
 
+import {
+  CODING_OPENUI_COMPONENT_NAMES,
+  CODING_OPENUI_COMPONENT_SPECS,
+  CODING_OPENUI_PROMPT_SPEC,
+  CodeDiffFileSchema,
+  CodeDiffViewerSchema,
+  CodingQuickActionSchema,
+  CodingSessionCardSchema,
+  TestRunItemSchema,
+  TestRunSummarySchema,
+} from "./components/codingSessionHelpers.ts";
+
+export {
+  CODING_OPENUI_COMPONENT_NAMES,
+  CODING_OPENUI_COMPONENT_SPECS,
+  CODING_OPENUI_PROMPT_SPEC,
+  CodeDiffFileSchema,
+  CodeDiffViewerSchema,
+  CodingQuickActionSchema,
+  CodingSessionCardSchema,
+  TestRunItemSchema,
+  TestRunSummarySchema,
+};
+
 // 100% isomorphic OpenUI Lang 1.0 schema & specification module.
 // ZERO React DOM or browser imports — safe to import from both Node (`bridge/`) and browser (`src/`).
 
@@ -955,6 +979,7 @@ export const UNAPP_COMPONENT_SPECS: readonly UnAppComponentMeta[] = [
     description:
       "Optional compact row grouping 2+ DeliverableCard(...) items when the user explicitly requests multiple export files at once.",
   },
+  ...CODING_OPENUI_COMPONENT_SPECS,
 ];
 
 export const unappComponentGroups: ComponentGroup[] = [
@@ -1024,6 +1049,17 @@ export const unappComponentGroups: ComponentGroup[] = [
       "ComputerUseViewport",
       "DeliverableCard",
       "DeliverableGroup",
+    ],
+  },
+  {
+    name: "Layer 4 · Coding & Review",
+    components: [
+      "CodingSessionCard",
+      "CodingQuickAction",
+      "CodeDiffViewer",
+      "CodeDiffFile",
+      "TestRunSummary",
+      "TestRunItem",
     ],
   },
 ];

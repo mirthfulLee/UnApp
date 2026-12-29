@@ -12,11 +12,17 @@ import {
   registerComputerUseMcpTools,
   type ComputerUseMcpOptions,
 } from "./computerUse/mcpServer.ts";
+import {
+  CODING_SESSION_MCP_TOOL_NAMES,
+  registerCodingSessionMcpTools,
+  type CodingSessionMcpOptions,
+} from "./codingSessions/mcpTools.ts";
 
 export type UnifiedAppAccessMcpOptions = {
   env?: NodeJS.ProcessEnv;
   runtime?: AppAccessRuntime;
   computerUse?: ComputerUseMcpOptions;
+  codingSessions?: CodingSessionMcpOptions;
   fetchImpl?: typeof fetch;
 };
 
@@ -60,6 +66,7 @@ export const UNAPP_APP_ACCESS_MCP_TOOL_NAMES = Object.freeze([
   ...IM_CONNECTOR_MCP_TOOL_NAMES,
   ...NATIVE_APP_MCP_TOOL_NAMES,
   ...COMPUTER_USE_MCP_TOOL_NAMES,
+  ...CODING_SESSION_MCP_TOOL_NAMES,
 ] as const);
 
 function resolveInternalBridgeConfig(env: NodeJS.ProcessEnv): {
@@ -777,6 +784,13 @@ export function registerUnifiedAppAccessMcpTools(
     fetchImpl: fetchFn,
     skillRegistry: runtime.skillRegistry,
     ...opts.computerUse,
+  });
+
+  // ==================== Stage M1: Independent Coding Agent Persistent Sub-Sessions (5 tools) ====================
+  registerCodingSessionMcpTools(server, {
+    env,
+    fetchImpl: fetchFn,
+    ...opts.codingSessions,
   });
 
   return { runtime };

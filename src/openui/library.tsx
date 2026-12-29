@@ -100,6 +100,7 @@ import {
   type TaskStepItemData,
 } from "./components/Layer4ActionBlocks.tsx";
 import { DeliverableCardView } from "./components/DeliverableCardView.tsx";
+import { CODING_OPENUI_COMPONENTS } from "./components/CodingSessionBlocks.tsx";
 
 // Helper to unwrap OpenUI sub-component element nodes into their typed props
 function unwrapProps<T extends Record<string, unknown>>(item: unknown): T | null {
@@ -1495,6 +1496,7 @@ export const unappLibrary = createLibrary({
     ComputerUseViewportComp,
     DeliverableCardComp,
     DeliverableGroupComp,
+    ...CODING_OPENUI_COMPONENTS,
   ],
   componentGroups: unappComponentGroups,
   functions: unappFunctions,

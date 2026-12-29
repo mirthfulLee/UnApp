@@ -5,6 +5,7 @@ import {
   stripOpenUIModeDirective,
   walkOpenUINodes,
 } from "./openui/runtime.ts";
+import { sanitizeCodingPathsForShare } from "./openui/components/codingSessionHelpers.ts";
 import type {
   CrossAppPrefetchedData,
   PAppMoodPalette,
@@ -96,7 +97,7 @@ const SENSITIVE_TOKEN_RE =
 export function scrubSensitiveText(raw: unknown): string {
   if (raw === null || raw === undefined) return "";
   const str = String(raw).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
-  return str
+  return sanitizeCodingPathsForShare(str)
     .replace(SENSITIVE_PATH_RE, "[redacted]")
     .replace(LOCAL_MEDIA_PROXY_RE, "[offline-art-cover]")
     .replace(COMPUTER_USE_SCREENSHOT_RE, "[window-capture-omitted]")
@@ -1126,6 +1127,140 @@ function buildCanvasPayload(
                 ? "此交互快照已省略本机下载链接，可在原工作区导出文件。"
                 : "Local download link omitted in offline snapshot."),
             fields: cleanFields,
+          });
+        } else if (el.typeName === "CodingSessionCard") {
+          const cleanCoding = (val: unknown) =>
+            scrubSensitiveText(
+              sanitizeCodingPathsForShare(
+                typeof val === "string" ? val : val == null ? "" : String(val),
+                { repoRoot: task.localDir },
+              ),
+            );
+          const sessionFields: ShareFieldEntry[] = [];
+          if (typeof p.agent === "string" && p.agent.trim()) {
+            sessionFields.push({
+              label: lang === "zh" ? "开发引擎" : "Agent",
+              value: cleanCoding(
+                typeof p.model === "string" && p.model.trim()
+                  ? `${p.agent} · ${p.model}`
+                  : p.agent,
+              ),
+            });
+          }
+          if (typeof p.repo === "string" && p.repo.trim()) {
+            sessionFields.push({
+              label: lang === "zh" ? "仓库" : "Repository",
+              value: cleanCoding(p.repo),
+            });
+          }
+          if (typeof p.branch === "string" && p.branch.trim()) {
+            sessionFields.push({
+              label: lang === "zh" ? "分支" : "Branch",
+              value: cleanCoding(p.branch),
+            });
+          }
+          if (p.turn !== undefined && p.turn !== null && String(p.turn).trim()) {
+            sessionFields.push({
+              label: lang === "zh" ? "会话轮次" : "Turn",
+              value: `Turn ${cleanCoding(p.turn)}`,
+            });
+          }
+          items.push({
+            id: `coding-session-${items.length + 1}`,
+            title:
+              cleanCoding(p.title) ||
+              (lang === "zh" ? "独立开发会话" : "Coding Session"),
+            badge: cleanCoding(p.status || "completed"),
+            category: lang === "zh" ? "代码开发" : "Coding Session",
+            done: p.status === "completed",
+            ...(typeof p.summary === "string" && p.summary.trim()
+              ? { summary: cleanCoding(p.summary) }
+              : {}),
+            fields: sessionFields,
+          });
+        } else if (el.typeName === "CodeDiffViewer") {
+          const cleanCoding = (val: unknown) =>
+            scrubSensitiveText(
+              sanitizeCodingPathsForShare(
+                typeof val === "string" ? val : val == null ? "" : String(val),
+                { repoRoot: task.localDir },
+              ),
+            );
+          const rawFiles = Array.isArray(p.files) ? p.files : [];
+          const fileFields: ShareFieldEntry[] = [];
+          let totalAdd = 0;
+          let totalDel = 0;
+          for (const rawFile of rawFiles) {
+            const f = unwrapOpenUINodeProps(rawFile);
+            if (!f?.path) continue;
+            const add = typeof f.additions === "number" ? f.additions : 0;
+            const del = typeof f.deletions === "number" ? f.deletions : 0;
+            totalAdd += add;
+            totalDel += del;
+            fileFields.push({
+              label: cleanCoding(f.path),
+              value: `${cleanCoding(f.status || "M")} (+${add} / -${del})`,
+            });
+          }
+          items.push({
+            id: `code-diff-${items.length + 1}`,
+            title:
+              cleanCoding(p.title) ||
+              (lang === "zh" ? "代码变更清单" : "Changed Files"),
+            badge: `+${typeof p.totalAdditions === "number" ? p.totalAdditions : totalAdd} / -${typeof p.totalDeletions === "number" ? p.totalDeletions : totalDel}`,
+            category: lang === "zh" ? "代码差异" : "Code Diff",
+            ...(typeof p.summary === "string" && p.summary.trim()
+              ? { summary: cleanCoding(p.summary) }
+              : {}),
+            fields: fileFields,
+          });
+        } else if (el.typeName === "TestRunSummary") {
+          const cleanCoding = (val: unknown) =>
+            scrubSensitiveText(
+              sanitizeCodingPathsForShare(
+                typeof val === "string" ? val : val == null ? "" : String(val),
+                { repoRoot: task.localDir },
+              ),
+            );
+          const rawRuns = Array.isArray(p.runs) ? p.runs : [];
+          const runFields: ShareFieldEntry[] = [];
+          let allPassed = rawRuns.length > 0;
+          for (const rawRun of rawRuns) {
+            const r = unwrapOpenUINodeProps(rawRun);
+            if (!r?.command) continue;
+            const st = String(r.status || "passed");
+            if (st !== "passed") allPassed = false;
+            const counts =
+              typeof r.passed === "number" && typeof r.total === "number"
+                ? ` (${r.passed}/${r.total})`
+                : "";
+            const errText =
+              typeof r.errorSummary === "string" && r.errorSummary.trim()
+                ? ` · ${cleanCoding(r.errorSummary)}`
+                : "";
+            runFields.push({
+              label: cleanCoding(r.command),
+              value: `${st}${counts}${errText}`,
+            });
+          }
+          items.push({
+            id: `test-summary-${items.length + 1}`,
+            title:
+              cleanCoding(p.title) ||
+              (lang === "zh" ? "构建与测试结果" : "Build & Test Summary"),
+            badge: allPassed
+              ? lang === "zh"
+                ? "全部通过"
+                : "All Passed"
+              : lang === "zh"
+                ? "存在失败"
+                : "Needs Attention",
+            category: lang === "zh" ? "测试结果" : "Test Results",
+            done: allPassed,
+            ...(typeof p.summary === "string" && p.summary.trim()
+              ? { summary: cleanCoding(p.summary) }
+              : {}),
+            fields: runFields,
           });
         } else if (el.typeName === "Markdown" || el.typeName === "Callout") {
           const txt = scrubSensitiveText(p.text);

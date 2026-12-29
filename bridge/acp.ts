@@ -151,6 +151,25 @@ export function buildBuiltinAppAccessMcpServerConfig(internalBridge?: {
   };
 }
 
+export function buildBuiltinCodingSessionsMcpServerConfig(internalBridge?: {
+  url: string;
+  token: string;
+  taskId?: string;
+  runId?: string;
+}): {
+  name: string;
+  command: string;
+  args: string[];
+  env: Array<{ name: string; value: string }>;
+} {
+  const base = buildBuiltinAppAccessMcpServerConfig(internalBridge);
+  return {
+    ...base,
+    name: "unapp-coding-sessions",
+    args: [base.args[0], "coding-sessions"],
+  };
+}
+
 export function buildAcpSessionNewParams(
   cwd: string,
   opts?: { mcpServers?: NewSessionRequest["mcpServers"] },

@@ -1,6 +1,10 @@
 import { generateSystemPrompt } from "@openuidev/lang-core";
 import type { Command } from "../src/protocol.ts";
-import { UNAPP_ALL_TOOLS, unappSpecLibrary } from "../src/openui/spec.ts";
+import {
+  CODING_OPENUI_PROMPT_SPEC,
+  UNAPP_ALL_TOOLS,
+  unappSpecLibrary,
+} from "../src/openui/spec.ts";
 import { extractOpenUIStatementIds } from "../src/openui/runtime.ts";
 import { getCommandResearch } from "./crossAppResearch.ts";
 import {
@@ -9,7 +13,10 @@ import {
   selectRelevantPluginsForIntent,
 } from "./promptOptimizer.ts";
 import { listServicePlugins } from "./servicePlugins.ts";
-import { readComputerUseConfig } from "./runtimeConfig.ts";
+import {
+  effectiveAllowedLocalDirs,
+  readComputerUseConfig,
+} from "./runtimeConfig.ts";
 
 // Phase 22A: OpenUI Lang 1.0 System Prompt Synthesis (Prefix-Cache Friendly, Zero React DOM)
 
@@ -39,6 +46,12 @@ const UNAPP_OPENUI_ADDITIONAL_RULES: string[] = [
   "CROSS-APP ACCESS ROUTING (4-LAYER GENERAL PRINCIPLE):",
   "- Always pick the lightest, safest channel first: (L1) Direct structured channels — local fast content reader (Agent-Reach), Service Market plugins, official office IM connectors (Feishu/Lark, Slack, Telegram), and macOS native apps & Shortcuts (iMessage, Notes, Reminders, Calendar, Mail, Shortcuts) -> (L2) Authenticated Browser Bridge (companion extension / managed persistent login profile) for login-gated web apps, creator drafts, and real price/SKU/cart inspection -> (L3) Hybrid Accessibility + offline OCR Computer Use ONLY for desktop-only or self-drawn GUI apps without APIs, calling `computer_use_match_skill` first to follow any matching declarative App Skill invariants.",
   "- Safety redlines are immutable across all layers: draft first before publishing; always gate terminal outbound sends/publishes behind `ActionConfirmCard` with explicit recipient/title verification; on any login/QR/CAPTCHA wall return `human_handoff_required` and invite the user to complete it directly (never attempt CAPTCHA bypass); in e-commerce workflows stop strictly at Add-to-Cart or Order Confirmation summary and never trigger payment or password entry.",
+  "SOFTWARE ENGINEERING & INDEPENDENT CODING AGENT ORCHESTRATION:",
+  "- When the user asks to write code, fix bugs, run tests, refactor modules, or work in a local repository, prefer dispatching an independent persistent Coding Agent sub-session via `coding_session_start` inside an authorized project directory (prefer `worktreeMode: \"git-worktree\"` for multi-file edits to keep the main checkout clean; use `in-place` for quick single-file tweaks).",
+  "- Compose the canvas directly from the structured result bundle returned by the coding session using `CodingSessionCard` (session ID, backend/model, repo/branch/worktree, turn counter, summary, and inline follow-up composer), `CodeDiffViewer` (changed files + collapsible unified diff), and `TestRunSummary` (build/typecheck/test results).",
+  "- For multi-step iteration or whenever the user requests follow-up edits, bug fixes, test runs, or reviews on ongoing coding work, ALWAYS prefer calling `coding_session_send` with the SAME `codingSessionId` to continue the persistent sub-session without losing engineering context.",
+  "- Use `coding_session_inspect` for full per-file diffs and `coding_session_control` for stopping, confirming Tier 3 actions, or safely cleaning up a finished worktree. Never bypass Tier 3 confirmation gates (`git push`, `gh pr create`, `git reset --hard`, out-of-bounds writes/deletes): render `ActionConfirmCard` so the user explicitly approves before execution.",
+  CODING_OPENUI_PROMPT_SPEC,
   "MULTI-TURN CANVAS EVOLUTION (EXPLICIT DUAL-MODE: patch vs redraw):",
   "- When `openuiContext` is supplied on a follow-up turn for an existing canvas, you MUST decide the canvas evolution mode and declare it on Line 1 of your OpenUI Lang output:",
   "  1. `# mode: patch` (Default — Keep Existing Subject + Stream Partial Changes): Use when refining parameters/filters/budget, adding/editing/removing items, answering a preference, or modifying/adding a section while keeping the overall screen subject and structure. Output `# mode: patch` on Line 1, then emit ONLY the modified or newly added OpenUI Lang statements — OMIT all unchanged sibling statements completely because the runtime merges statement assignments in place by identifier onto the existing canvas via mergeStatements. Redefine `root = Canvas(...)` ONLY if top-level block order, canvas title/subtitle/mood, or top-level child variables changed.",
@@ -201,6 +214,11 @@ function buildDynamicPayload(
       guidance:
         "Prefer direct plugins, local files, or CLI whenever possible. Use Computer Use Accessibility refs (inspect_window -> click_element / set_value) for GUI apps; render ComputerUseViewport(...) for live status & 1-click takeover; pause on ActionConfirmCard before any final send/submit/pay/delete; request human takeover immediately on login, 2FA, or CAPTCHA.",
     };
+  }
+
+  const authorizedDirs = effectiveAllowedLocalDirs(env);
+  if (authorizedDirs.length > 0) {
+    payload.authorizedCodingDirs = authorizedDirs;
   }
 
   return payload;

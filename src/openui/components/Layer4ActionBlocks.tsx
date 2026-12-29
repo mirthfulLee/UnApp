@@ -378,6 +378,27 @@ function actionKindBadge(actionKind?: string): {
       icon: "shield",
     };
   }
+  if (k.includes("git_push") || k.includes("gh_pr")) {
+    return {
+      label: local("Remote Git / PR action", "远程 Git / PR 操作"),
+      icon: "github",
+    };
+  }
+  if (
+    k.includes("git_reset") ||
+    k.includes("git_clean") ||
+    k.includes("git_branch_force") ||
+    k.includes("package_publish") ||
+    k.includes("out_of_bounds_write") ||
+    k.includes("sensitive_path_access") ||
+    k.includes("destructive_shell") ||
+    k.includes("coding_session")
+  ) {
+    return {
+      label: local("High-risk coding action", "高敏感工程操作"),
+      icon: "shield",
+    };
+  }
   return {
     label: local("Confirm action", "需要确认操作"),
     icon: "shield",
@@ -687,6 +708,7 @@ export function ActionConfirmCardView({
       await refreshComputerUseSessions();
       notifyTaskRunsUpdated();
       window.dispatchEvent(new CustomEvent("unapp:computer-use-updated"));
+      window.dispatchEvent(new CustomEvent("unapp:coding-session-updated"));
       onResolved?.();
     } catch (err) {
       setErrorMsg(

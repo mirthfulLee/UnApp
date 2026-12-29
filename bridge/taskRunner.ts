@@ -899,6 +899,71 @@ function buildDefaultFieldsForTool(
       },
     ];
   }
+  if (toolName === "coding_session.confirm_action") {
+    if (Array.isArray(args.fields) && args.fields.length > 0) {
+      const provided: ApprovalField[] = [];
+      for (const raw of args.fields) {
+        if (!raw || typeof raw !== "object") continue;
+        const rec = raw as Record<string, unknown>;
+        const key = typeof rec.key === "string" ? rec.key.trim() : "";
+        if (!key || key === "confirmationToken") continue;
+        provided.push({
+          key,
+          label:
+            typeof rec.label === "string" && rec.label.trim()
+              ? rec.label.trim()
+              : key,
+          value: rec.value == null ? "" : String(rec.value),
+          editable: false,
+          ...(rec.multiline === true ? { multiline: true } : {}),
+        });
+      }
+      if (provided.length > 0) return provided;
+    }
+    const out: ApprovalField[] = [];
+    if (typeof args.codingSessionId === "string" && args.codingSessionId.trim()) {
+      out.push({
+        key: "codingSessionId",
+        label: "Coding Session",
+        value: args.codingSessionId.trim(),
+        editable: false,
+      });
+    }
+    if (typeof args.actionKind === "string" && args.actionKind.trim()) {
+      out.push({
+        key: "actionKind",
+        label: "Action Type",
+        value: args.actionKind.trim(),
+        editable: false,
+      });
+    }
+    if (typeof args.command === "string" && args.command.trim()) {
+      out.push({
+        key: "command",
+        label: "Command",
+        value: args.command.trim(),
+        editable: false,
+      });
+    }
+    if (typeof args.targetPath === "string" && args.targetPath.trim()) {
+      out.push({
+        key: "targetPath",
+        label: "Target Path",
+        value: args.targetPath.trim(),
+        editable: false,
+      });
+    }
+    if (typeof args.instruction === "string" && args.instruction.trim()) {
+      out.push({
+        key: "instruction",
+        label: "Instruction",
+        value: args.instruction.trim().slice(0, 400),
+        editable: false,
+        multiline: args.instruction.trim().length > 80,
+      });
+    }
+    if (out.length > 0) return out;
+  }
   if (toolName.startsWith("computer_use.")) {
     const out: ApprovalField[] = [];
     const appVal = String(args.app ?? args.appName ?? "").trim();
@@ -959,6 +1024,9 @@ function defaultActionTitle(toolName: string, verdict: ActionPolicyVerdict): str
   if (toolName === "apple_imessage.send_message") return "Confirm iMessage / 确认发送信息";
   if (toolName === "apple_mail.send_mail") return "Confirm Apple Mail / 确认发送邮件";
   if (toolName === "apple_shortcuts.run_shortcut") return "Confirm Apple Shortcut / 确认运行快捷指令";
+  if (toolName === "coding_session.confirm_action") {
+    return "Confirm high-risk coding action / 确认高敏感工程操作";
+  }
   if (toolName.startsWith("computer_use.")) return "Confirm desktop action";
   return `Confirm ${toolName}`;
 }
