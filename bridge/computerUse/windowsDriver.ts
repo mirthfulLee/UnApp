@@ -48,6 +48,20 @@ public static class UnAppWinUia {
   [DllImport("user32.dll")]
   public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
 
+  [DllImport("user32.dll")]
+  public static extern bool SetCursorPos(int x, int y);
+
+  [DllImport("user32.dll")]
+  public static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
+
+  public static void ClickAt(int x, int y) {
+    SetCursorPos(x, y);
+    Thread.Sleep(25);
+    mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+    Thread.Sleep(25);
+    mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+  }
+
   [StructLayout(LayoutKind.Sequential)]
   public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
 
@@ -257,6 +271,18 @@ if ($op -eq "list_windows") {
       targetLabel = $target.pub.label
       readBackValue = $readBack.Substring(0, [Math]::Min($readBack.Length, 240))
     } | ConvertTo-Json -Compress)
+  } elseif ($action -eq "click_xy") {
+    [void][UnAppWinUia]::SetForegroundWindow([IntPtr]$w.Current.NativeWindowHandle)
+    Start-Sleep -Milliseconds 80
+    [UnAppWinUia]::ClickAt([int]$req.x, [int]$req.y)
+    Start-Sleep -Milliseconds 150
+    (@{
+      ok = $true
+      action = $action
+      verification = "unverified_synthetic"
+      detail = "Clicked screen coordinate ($([int]$req.x), $([int]$req.y))."
+      targetLabel = if ($req.elementLabel) { [string]$req.elementLabel } else { $null }
+    } | ConvertTo-Json -Compress)
   } else {
     (@{ ok = $false; action = $action; verification = "unverified_noop"; detail = "Action requires synthetic fallback." } | ConvertTo-Json -Compress)
   }
@@ -276,6 +302,7 @@ export function buildWindowsActionStdinPayload(
     ...(req.windowId ? { windowId: req.windowId } : {}),
     ...(req.windowIndex !== undefined ? { windowIndex: req.windowIndex } : {}),
     ...(req.elementIndex !== undefined ? { elementIndex: req.elementIndex } : {}),
+    ...(req.elementLabel ? { elementLabel: req.elementLabel } : {}),
     ...(req.value !== undefined ? { value: req.value } : {}),
     ...(req.text !== undefined ? { text: req.text } : {}),
     ...(req.key !== undefined ? { key: req.key } : {}),

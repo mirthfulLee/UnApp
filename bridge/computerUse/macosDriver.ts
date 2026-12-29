@@ -308,6 +308,30 @@ if (op === "list_windows") {
       se.keystroke(mainKey, { using: mods });
     }
     JSON.stringify({ ok: true, action, verification: "unverified_synthetic", detail: "Dispatched synthetic keyboard event." });
+  } else if (action === "click_xy") {
+    const x = Number(req.x);
+    const y = Number(req.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      JSON.stringify({ ok: false, action, verification: "unverified_noop", detail: "Valid numeric x and y coordinates are required for click_xy." });
+    } else {
+      proc.frontmost = true;
+      safeCall(() => win.actions.byName("AXRaise").perform(), null);
+      delay(0.08);
+      const pt = $.CGPointMake(x, y);
+      const down = $.CGEventCreateMouseEvent(null, $.kCGEventLeftMouseDown, pt, $.kCGMouseButtonLeft);
+      const up = $.CGEventCreateMouseEvent(null, $.kCGEventLeftMouseUp, pt, $.kCGMouseButtonLeft);
+      $.CGEventPost($.kCGHIDEventTap, down);
+      delay(0.03);
+      $.CGEventPost($.kCGHIDEventTap, up);
+      delay(0.15);
+      JSON.stringify({
+        ok: true,
+        action,
+        verification: "unverified_synthetic",
+        detail: "Clicked screen coordinate (" + Math.round(x) + ", " + Math.round(y) + ").",
+        ...(req.elementLabel ? { targetLabel: String(req.elementLabel) } : {})
+      });
+    }
   } else {
     JSON.stringify({ ok: false, action, verification: "unverified_noop", detail: "Unsupported macOS action." });
   }
@@ -327,6 +351,7 @@ export function buildMacosActionStdinPayload(
     ...(req.windowId ? { windowId: req.windowId } : {}),
     ...(req.windowIndex !== undefined ? { windowIndex: req.windowIndex } : {}),
     ...(req.elementIndex !== undefined ? { elementIndex: req.elementIndex } : {}),
+    ...(req.elementLabel ? { elementLabel: req.elementLabel } : {}),
     ...(req.value !== undefined ? { value: req.value } : {}),
     ...(req.text !== undefined ? { text: req.text } : {}),
     ...(req.key !== undefined ? { key: req.key } : {}),

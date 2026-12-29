@@ -26,6 +26,99 @@ export type WindowInfo = {
   isFocused: boolean;
 };
 
+export type ElementSource = "ax" | "ocr";
+
+export type OcrMode = "auto" | "always" | "never";
+
+export type OcrTextBlock = {
+  text: string;
+  confidence: number;
+  bounds: WindowBounds;
+};
+
+export type OcrEngineName = "macos_vision" | "windows_winrt" | "mock" | "none";
+
+export type OcrRecognitionResult = {
+  engine: OcrEngineName;
+  imageWidth: number;
+  imageHeight: number;
+  durationMs: number;
+  blocks: OcrTextBlock[];
+};
+
+export type OcrRecognizeOptions = {
+  languages?: string[];
+  signal?: AbortSignal;
+  windowContext?: {
+    appName?: string;
+    windowTitle?: string;
+    bundleIdOrProcess?: string;
+  };
+};
+
+export interface WindowOcrEngine {
+  readonly name: OcrEngineName;
+  recognizeFile(
+    imagePath: string,
+    opts?: OcrRecognizeOptions,
+  ): Promise<OcrRecognitionResult>;
+  recognizeBuffer(
+    buffer: Buffer,
+    mimeType: "image/png" | "image/svg+xml" | "image/jpeg" | "image/webp",
+    opts?: OcrRecognizeOptions,
+  ): Promise<OcrRecognitionResult>;
+}
+
+export type OcrFusionMeta = {
+  mode: OcrMode;
+  triggered: boolean;
+  reason: string;
+  engine?: OcrEngineName;
+  durationMs?: number;
+  rawOcrCount: number;
+  fusedOcrCount: number;
+  dedupedCount: number;
+};
+
+export type AppSkillStrategy =
+  | "hybrid-ax-ocr"
+  | "browser-bridge"
+  | "native-api";
+
+export type AppSkillMatchRule = {
+  appNames: string[];
+  bundleIds: string[];
+  processNames: string[];
+  domains: string[];
+};
+
+export type AppSkill = {
+  id: string;
+  title: string;
+  match: AppSkillMatchRule;
+  preferredStrategy: AppSkillStrategy;
+  shortcuts: Record<string, string>;
+  verificationInvariants: string[];
+  confirmRequiredActions: string[];
+  blockedActions: string[];
+  body: string;
+  sourcePath: string;
+  origin: "builtin" | "user";
+};
+
+export type AppSkillMatchSummary = {
+  id: string;
+  title: string;
+  preferredStrategy: AppSkillStrategy;
+  matchedBy: string[];
+  score: number;
+  shortcuts: Record<string, string>;
+  verificationInvariants: string[];
+  confirmRequiredActions: string[];
+  blockedActions: string[];
+  guideSnippet?: string;
+};
+
 export type AccessibilityElement = {
   index: number;
   role: string;
@@ -35,6 +128,10 @@ export type AccessibilityElement = {
   enabled: boolean;
   focused: boolean;
   bounds?: WindowBounds;
+  source?: ElementSource;
+  text?: string;
+  confidence?: number;
+  relativeBounds?: WindowBounds;
 };
 
 export type GateDetection = "captcha" | "password" | null;
@@ -44,6 +141,7 @@ export type WindowSelector = {
   windowId?: string;
   windowIndex?: number;
   maxElements?: number;
+  ocrMode?: OcrMode;
 };
 
 export type WindowInspection = {
@@ -51,6 +149,8 @@ export type WindowInspection = {
   elements: AccessibilityElement[];
   treeText: string;
   gateDetected: GateDetection;
+  ocr?: OcrFusionMeta;
+  matchedSkill?: AppSkillMatchSummary;
 };
 
 export type CapturedFrameBinary = {

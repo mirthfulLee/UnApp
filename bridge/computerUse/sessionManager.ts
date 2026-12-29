@@ -15,6 +15,20 @@ import {
   isTerminalHighRiskAction,
 } from "./guards.ts";
 import {
+  AppSkillRegistry,
+  type AppSkillMatchQuery,
+  type AppSkillMatchResult,
+} from "./appSkills.ts";
+import {
+  fuseAxAndOcrElements,
+  shouldTriggerAutoOcr,
+} from "./hybridFusion.ts";
+import {
+  assertOcrWindowAllowed,
+  LocalWindowOcrEngine,
+  readPngDimensions,
+} from "./ocrEngine.ts";
+import {
   sanitizeActivityText,
   type ActivityStep,
   type ComputerUseLiveSnapshot,
@@ -25,6 +39,8 @@ import { MacosComputerUseDriver } from "./macosDriver.ts";
 import { MockComputerUseDriver } from "./mockDriver.ts";
 import { EphemeralScreenshotStore } from "./screenshotStore.ts";
 import type {
+  AccessibilityElement,
+  CapturedFrameBinary,
   ComputerUseActionRequest,
   ComputerUseActionResult,
   ComputerUseActionType,
@@ -34,9 +50,12 @@ import type {
   ComputerUseSessionControlAction,
   ComputerUseSessionSnapshot,
   GateDetection,
+  OcrFusionMeta,
+  OcrMode,
   WindowCapture,
   WindowInfo,
   WindowInspection,
+  WindowOcrEngine,
   WindowSelector,
 } from "./types.ts";
 import { WindowsComputerUseDriver } from "./windowsDriver.ts";
@@ -48,6 +67,7 @@ const READ_COMPUTER_USE_TOOLS = new Set([
   "computer_use.capture_window",
   "computer_use.screenshot",
   "computer_use.check_permissions",
+  "computer_use.match_skill",
 ]);
 
 const ACTION_BY_TOOL_NAME: Record<string, ComputerUseActionType> = {
@@ -135,8 +155,12 @@ export function classifyComputerUseAction(
     };
   }
 
-  // Hard deny #3: App allowlist check (skip only for unfiltered list_windows / check_permissions)
-  if (appName || toolName !== "computer_use.list_windows") {
+  // Hard deny #3: App allowlist check (skip only for unfiltered list_windows / check_permissions / match_skill)
+  if (
+    appName ||
+    (toolName !== "computer_use.list_windows" &&
+      toolName !== "computer_use.match_skill")
+  ) {
     const appCheck = isAppAllowedByConfig(appName, config, windowTitle, bundle);
     if (!appCheck.allowed) {
       return {
@@ -279,6 +303,8 @@ type InternalComputerUseSession = ComputerUseSessionSnapshot & {
 
 export class ComputerUseController {
   private readonly driver: ComputerUseDriver;
+  private readonly ocrEngine: WindowOcrEngine;
+  private readonly skillRegistry: AppSkillRegistry;
   private readonly screenshotStore: EphemeralScreenshotStore;
   private readonly sessions = new Map<string, InternalComputerUseSession>();
   private readonly activeControllers = new Set<AbortController>();
@@ -288,11 +314,15 @@ export class ComputerUseController {
 
   constructor(opts?: {
     driver?: ComputerUseDriver;
+    ocrEngine?: WindowOcrEngine;
+    skillRegistry?: AppSkillRegistry;
     getConfig?: () => ComputerUseConfig;
     taskRegistry?: TaskExecutionRegistry;
     screenshotStore?: EphemeralScreenshotStore;
   }) {
     this.driver = opts?.driver ?? selectComputerUseDriver(process.env);
+    this.ocrEngine = opts?.ocrEngine ?? new LocalWindowOcrEngine();
+    this.skillRegistry = opts?.skillRegistry ?? new AppSkillRegistry();
     this.getConfig =
       opts?.getConfig ?? (() => ({ ...DEFAULT_COMPUTER_USE_CONFIG }));
     this.taskRegistry = opts?.taskRegistry;
@@ -302,6 +332,18 @@ export class ComputerUseController {
 
   getDriver(): ComputerUseDriver {
     return this.driver;
+  }
+
+  getOcrEngine(): WindowOcrEngine {
+    return this.ocrEngine;
+  }
+
+  getSkillRegistry(): AppSkillRegistry {
+    return this.skillRegistry;
+  }
+
+  matchSkill(query: AppSkillMatchQuery): AppSkillMatchResult | null {
+    return this.skillRegistry.match(query);
   }
 
   getScreenshotStore(): EphemeralScreenshotStore {
@@ -595,16 +637,145 @@ export class ComputerUseController {
       ? AbortSignal.any([selector.signal, ctrl.signal])
       : ctrl.signal;
     try {
-      const inspection = await this.driver.inspectWindow({
+      const rawInspection = await this.driver.inspectWindow({
         ...selector,
         signal,
       });
-      // Re-verify resolved window app/title against blacklist & allowlist!
+      // Re-verify resolved window app/title against blacklist & allowlist BEFORE screenshot/OCR!
       this.assertEnabledAndAllowed(
-        inspection.window.appName,
-        inspection.window.title,
-        inspection.window.bundleIdOrProcess,
+        rawInspection.window.appName,
+        rawInspection.window.title,
+        rawInspection.window.bundleIdOrProcess,
       );
+      assertOcrWindowAllowed({
+        appName: rawInspection.window.appName,
+        windowTitle: rawInspection.window.title,
+        bundleIdOrProcess: rawInspection.window.bundleIdOrProcess,
+      });
+
+      const ocrMode: OcrMode = selector.ocrMode ?? "auto";
+      const matchedSkill = this.skillRegistry.matchSummary({
+        appName: rawInspection.window.appName,
+        bundleId: rawInspection.window.bundleIdOrProcess,
+        processName: rawInspection.window.bundleIdOrProcess,
+        windowTitle: rawInspection.window.title,
+      });
+
+      const autoDecision = shouldTriggerAutoOcr(
+        rawInspection.elements,
+        rawInspection.window,
+        {
+          ocrMode,
+          gateDetected: rawInspection.gateDetected,
+        },
+      );
+
+      let capturedBin: CapturedFrameBinary | undefined;
+      let frame: WindowCapture | undefined;
+      if (selector.capturePreview !== false || autoDecision.trigger) {
+        try {
+          capturedBin = await this.driver.captureWindowBinary({
+            app: rawInspection.window.appName,
+            windowId: rawInspection.window.windowId,
+            signal,
+          });
+          if (selector.capturePreview !== false) {
+            frame = this.screenshotStore.put(capturedBin);
+          }
+        } catch {
+          /* preview / OCR capture is optional if screen recording not yet granted */
+        }
+      }
+
+      let inspection: WindowInspection = {
+        ...rawInspection,
+        ...(matchedSkill ? { matchedSkill } : {}),
+      };
+
+      let ocrMeta: OcrFusionMeta = {
+        mode: ocrMode,
+        triggered: false,
+        reason: autoDecision.reason,
+        engine: this.ocrEngine.name,
+        rawOcrCount: 0,
+        fusedOcrCount: 0,
+        dedupedCount: 0,
+      };
+
+      if (autoDecision.trigger) {
+        if (!capturedBin) {
+          ocrMeta = {
+            ...ocrMeta,
+            reason: "capture_unavailable",
+          };
+        } else if (
+          capturedBin.mimeType === "image/svg+xml" &&
+          this.ocrEngine.name !== "mock"
+        ) {
+          ocrMeta = {
+            ...ocrMeta,
+            reason: "non_raster_frame",
+          };
+        } else {
+          try {
+            const ocrRes = await this.ocrEngine.recognizeBuffer(
+              capturedBin.buffer,
+              capturedBin.mimeType,
+              {
+                signal,
+                windowContext: {
+                  appName: rawInspection.window.appName,
+                  windowTitle: rawInspection.window.title,
+                  bundleIdOrProcess: rawInspection.window.bundleIdOrProcess,
+                },
+              },
+            );
+            const pngDims =
+              capturedBin.mimeType === "image/png"
+                ? readPngDimensions(capturedBin.buffer)
+                : null;
+            const imgW =
+              ocrRes.imageWidth || pngDims?.width || capturedBin.width;
+            const imgH =
+              ocrRes.imageHeight || pngDims?.height || capturedBin.height;
+            const fused = fuseAxAndOcrElements({
+              window: rawInspection.window,
+              axElements: rawInspection.elements,
+              ocrBlocks: ocrRes.blocks,
+              imageWidth: imgW,
+              imageHeight: imgH,
+              maxElements: selector.maxElements
+                ? Math.max(selector.maxElements, 120)
+                : 120,
+            });
+            inspection = {
+              ...inspection,
+              elements: fused.elements,
+              treeText: fused.treeText,
+              gateDetected: rawInspection.gateDetected ?? fused.gateDetected,
+            };
+            ocrMeta = {
+              mode: ocrMode,
+              triggered: true,
+              reason: autoDecision.reason,
+              engine: ocrRes.engine,
+              durationMs: ocrRes.durationMs,
+              rawOcrCount: fused.rawOcrCount,
+              fusedOcrCount: fused.fusedOcrCount,
+              dedupedCount: fused.dedupedCount,
+            };
+          } catch (err) {
+            ocrMeta = {
+              ...ocrMeta,
+              triggered: false,
+              reason:
+                err instanceof Error ? `ocr_error: ${err.message}` : "ocr_error",
+            };
+          }
+        }
+      }
+
+      inspection.ocr = ocrMeta;
 
       const sessSnap = this.ensureSession({
         sessionId: selector.sessionId,
@@ -622,39 +793,30 @@ export class ComputerUseController {
       sess.gateDetected = inspection.gateDetected;
       const focusedEl =
         inspection.elements.find((e) => e.focused && e.bounds) ??
+        inspection.elements.find((e) => e.source === "ocr" && e.bounds) ??
         inspection.elements.find((e) => e.bounds);
       if (focusedEl) {
         sess.targetElement = {
           index: focusedEl.index,
           role: focusedEl.role,
           label: focusedEl.label,
-          actionLabel: "Inspect",
+          actionLabel: focusedEl.source === "ocr" ? "OCR Inspect" : "Inspect",
           ...(focusedEl.bounds ? { bounds: { ...focusedEl.bounds } } : {}),
         };
       }
-      sess.updatedAt = new Date().toISOString();
-
-      let frame: WindowCapture | undefined;
-      if (selector.capturePreview !== false) {
-        try {
-          const bin = await this.driver.captureWindowBinary({
-            app: inspection.window.appName,
-            windowId: inspection.window.windowId,
-            signal,
-          });
-          frame = this.screenshotStore.put(bin);
-          sess.frameId = frame.frameId;
-          sess.frameUrl = frame.url;
-          sess.frameWidth = frame.width;
-          sess.frameHeight = frame.height;
-        } catch {
-          /* preview capture is optional if screen recording not yet granted */
-        }
+      if (frame) {
+        sess.frameId = frame.frameId;
+        sess.frameUrl = frame.url;
+        sess.frameWidth = frame.width;
+        sess.frameHeight = frame.height;
       }
+      sess.updatedAt = new Date().toISOString();
 
       this.appendRecentAction(sess, {
         label: `Inspect ${inspection.window.appName}`,
-        detail: `${inspection.elements.length} controls detected`,
+        detail: ocrMeta.triggered
+          ? `${inspection.elements.length} controls (${ocrMeta.fusedOcrCount} OCR)`
+          : `${inspection.elements.length} controls detected`,
         verification: inspection.gateDetected ? undefined : "verified",
         status: inspection.gateDetected ? "waiting_approval" : "done",
       });
@@ -671,15 +833,16 @@ export class ComputerUseController {
         status: inspection.gateDetected ? "takeover" : "done",
         detail: inspection.gateDetected
           ? sess.note
-          : `${inspection.window.title} · ${inspection.elements.length} controls`,
+          : `${inspection.window.title} · ${inspection.elements.length} controls${ocrMeta.triggered ? ` (${ocrMeta.fusedOcrCount} OCR)` : ""}`,
         chips: [
           inspection.window.appName,
           `${inspection.elements.length} controls`,
+          ...(ocrMeta.triggered ? ["Hybrid OCR"] : []),
           ...(inspection.gateDetected ? ["Takeover"] : ["Verified ✓"]),
         ],
         startedAt: nowMs,
         finishedAt: nowMs,
-        durationMs: 0,
+        durationMs: ocrMeta.durationMs ?? 0,
       });
 
       return {
@@ -845,7 +1008,63 @@ export class ComputerUseController {
       }
 
       const startedAtMs = Date.now();
-      const result = await this.driver.performAction({ ...req, signal });
+      const existingSession = req.sessionId
+        ? this.sessions.get(req.sessionId)
+        : undefined;
+      const priorElements: AccessibilityElement[] =
+        existingSession?.latestInspection?.elements ?? [];
+
+      // Resolve virtual OCR element targets so Agents can click OCR text semantically
+      // and highlight the exact OCR bounding box in ComputerUseViewport!
+      const matchedOcrTarget =
+        req.action === "click_element"
+          ? priorElements.find(
+              (el) =>
+                el.source === "ocr" &&
+                Boolean(el.bounds) &&
+                ((req.elementIndex !== undefined &&
+                  el.index === req.elementIndex) ||
+                  (req.elementIndex === undefined &&
+                    req.elementLabel &&
+                    el.label
+                      .toLowerCase()
+                      .includes(req.elementLabel.toLowerCase()))),
+            )
+          : undefined;
+
+      let effectiveReq: ComputerUseActionRequest = { ...req, signal };
+      if (matchedOcrTarget?.bounds) {
+        const cx = Math.round(
+          matchedOcrTarget.bounds.x + matchedOcrTarget.bounds.width / 2,
+        );
+        const cy = Math.round(
+          matchedOcrTarget.bounds.y + matchedOcrTarget.bounds.height / 2,
+        );
+        effectiveReq = {
+          ...req,
+          action: "click_xy",
+          x: cx,
+          y: cy,
+          elementLabel: matchedOcrTarget.label,
+          signal,
+        };
+      }
+
+      const rawResult = await this.driver.performAction(effectiveReq);
+      const result: ComputerUseActionResult = matchedOcrTarget?.bounds
+        ? {
+            ...rawResult,
+            targetLabel: rawResult.targetLabel || matchedOcrTarget.label,
+            targetElement: {
+              index: matchedOcrTarget.index,
+              role: matchedOcrTarget.role,
+              label: matchedOcrTarget.label,
+              actionLabel: "Click",
+              bounds: { ...matchedOcrTarget.bounds },
+            },
+          }
+        : rawResult;
+
       const resolvedApp = result.window?.appName || req.app || "Desktop";
       const s = this.ensureSession({
         sessionId: req.sessionId,
@@ -857,7 +1076,7 @@ export class ComputerUseController {
         status: "active",
       });
       const internal = this.sessions.get(s.sessionId)!;
-      if (preInspection) {
+      if (preInspection && !matchedOcrTarget) {
         internal.latestInspection = preInspection;
         internal.elementCount = preInspection.elements.length;
       }
@@ -1158,14 +1377,48 @@ export class ComputerUseController {
         return { status: "ok", windows };
       }
 
+      if (toolName === "computer_use.match_skill") {
+        const match = this.matchSkill({
+          appName: app,
+          bundleId:
+            typeof args.bundleId === "string" ? args.bundleId : undefined,
+          processName:
+            typeof args.processName === "string" ? args.processName : undefined,
+          windowTitle:
+            typeof args.windowTitle === "string" ? args.windowTitle : undefined,
+          url: typeof args.url === "string" ? args.url : undefined,
+          domain: typeof args.domain === "string" ? args.domain : undefined,
+          query: typeof args.query === "string" ? args.query : undefined,
+        });
+        return {
+          status: "ok",
+          matched: Boolean(match),
+          ...(match
+            ? {
+                skill: match.skill,
+                score: match.score,
+                matchedBy: match.matchedBy,
+              }
+            : {}),
+          availableSkillIds: this.skillRegistry.list().map((s) => s.id),
+        };
+      }
+
       if (
         toolName === "computer_use.inspect_window" ||
         toolName === "computer_use.inspect"
       ) {
+        const ocrMode =
+          args.ocrMode === "auto" ||
+          args.ocrMode === "always" ||
+          args.ocrMode === "never"
+            ? args.ocrMode
+            : undefined;
         const res = await this.inspectWindow({
           app,
           windowId,
           windowIndex,
+          ...(ocrMode ? { ocrMode } : {}),
           sessionId,
           taskId,
           runId,
@@ -1177,6 +1430,10 @@ export class ComputerUseController {
           elements: res.inspection.elements,
           treeText: res.inspection.treeText,
           gateDetected: res.inspection.gateDetected,
+          ...(res.inspection.ocr ? { ocr: res.inspection.ocr } : {}),
+          ...(res.inspection.matchedSkill
+            ? { matchedSkill: res.inspection.matchedSkill }
+            : {}),
           session: res.session,
           ...(res.frame ? { frame: res.frame } : {}),
         };

@@ -309,7 +309,18 @@ export function formatCompactAxTree(
   if (elements.length === 0) {
     return `${header}\n  (no interactive accessibility elements found)`;
   }
-  const lines = elements.slice(0, 80).map((el) => {
+  const lines = elements.slice(0, 120).map((el) => {
+    if (el.source === "ocr") {
+      const conf =
+        typeof el.confidence === "number"
+          ? ` conf=${el.confidence.toFixed(2)}`
+          : "";
+      const box = el.relativeBounds ?? el.bounds;
+      const boxStr = box
+        ? ` @${Math.round(box.x)},${Math.round(box.y)} ${Math.round(box.width)}x${Math.round(box.height)}`
+        : "";
+      return `  [${el.index}] ${el.role} ${JSON.stringify(el.text || el.label || "")} [ocr${conf}${boxStr}]`;
+    }
     const flags: string[] = [];
     if (!el.enabled) flags.push("disabled");
     if (el.focused) flags.push("focused");
